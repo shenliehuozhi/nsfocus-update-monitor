@@ -152,19 +152,36 @@ class NsfocusCollector(BaseCollector):
     DEFAULT_MAX_DEPTH = 6
 
     def __init__(self):
-        self.session = requests.Session()
-        self.session.headers.update({
+        self.session = self._new_session()
+        # Separate client session for discover. Note: this only isolates the
+        # cookie jar client-side — the vendor binds context to the PHPSESSID,
+        # so a 302 to /upLic pollutes that session server-side regardless.
+        self._discover_session = self._new_session()
+
+    @staticmethod
+    def _new_session() -> requests.Session:
+        sess = requests.Session()
+        sess.headers.update({
             'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
             'Accept-Language': 'zh-CN,zh;q=0.9',
         })
-        # Separate session for discover (may hit /upLic redirects — must not pollute collect session)
-        self._discover_session = requests.Session()
-        self._discover_session.headers.update({
-            'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36',
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-            'Accept-Language': 'zh-CN,zh;q=0.9',
-        })
+        return sess
+
+    def reset_session(self):
+        """Rebuild both HTTP sessions at the start of a collection cycle.
+
+        Pages can set extra context cookies (e.g. VM/license mode) that would
+        otherwise ride along in this long-lived collector and make the next
+        pre-flight see a polluted session even though the DB cookie is clean.
+        """
+        for sess in (self.session, self._discover_session):
+            try:
+                sess.close()
+            except Exception:
+                pass
+        self.session = self._new_session()
+        self._discover_session = self._new_session()
 
     # ROLLBACK MARKER — strategy field cleanup
     # If rolling back, restore the full method body from git history commit ~957494c.
@@ -529,6 +546,14 @@ class NsfocusCollector(BaseCollector):
                 if full_url not in url_cache:
                     self._delay()
                     resp = self.session.get(full_url, timeout=TIMEOUT, stream=True)
+
+                    # /upLic 上下文切换: 绿盟站点可能先 302 到授权页再弹回原页,
+                    # 最终 URL 和内容都不变, 但服务端已把该 PHPSESSID 切到 VM/License
+                    # 模式。必须看 redirect 链, 否则会静默污染整个采集 session。
+                    if self._hits_up_lic(resp):
+                        resp.close()
+                        raise RedirectToLicenseError(
+                            f'跳转 /update/upLic（上下文被切换为 VM/License 模式）: {full_url}')
                     content_length = resp.headers.get('Content-Length', '')
                     last_modified = resp.headers.get('Last-Modified', '')
 
@@ -747,6 +772,8 @@ class NsfocusCollector(BaseCollector):
 
             except SessionExpiredError:
                 raise
+            except RedirectToLicenseError:
+                raise
             except Exception as e:
                 stats['url_failures'] += 1
                 logger.warning(f'Quick {product_name}: {full_url}: {e}')
@@ -770,6 +797,14 @@ class NsfocusCollector(BaseCollector):
         return items, ({} if items else zero_hashes)
 
     # ── Internal ──────────────────────────────────────────────
+
+    @staticmethod
+    def _hits_up_lic(resp) -> bool:
+        """True if the request (or any hop in its redirect chain) touched /update/upLic."""
+        if '/update/upLic' in (getattr(resp, 'url', '') or ''):
+            return True
+        return any('/update/upLic' in (r.headers.get('Location', '') or '')
+                   for r in (getattr(resp, 'history', None) or []))
 
     def _set_cookie(self, cookie: str):
         self.session.cookies.set('PHPSESSID', cookie, domain='update.nsfocus.com')
@@ -803,7 +838,7 @@ class NsfocusCollector(BaseCollector):
                 resp.raise_for_status()
                 if '/portal/index' in resp.url:
                     raise SessionExpiredError('Session expired')
-                if '/update/upLic' in resp.url:
+                if self._hits_up_lic(resp):
                     raise RedirectToLicenseError('Redirected to /update/upLic — session context switched')
                 chunks = []
                 total = 0
@@ -868,8 +903,8 @@ class NsfocusCollector(BaseCollector):
         url = health_url or '/update/listBvsV6/v/bvssys'
         try:
             resp = self.session.get(f'{BASE_URL}{url}', timeout=15, allow_redirects=True)
-            # Pollution #1: 重定向到 Vm/license 上传页
-            if '/update/upLic' in resp.url:
+            # Pollution #1: 跳转/经由 Vm/license 授权页
+            if self._hits_up_lic(resp):
                 return ('污染', 'redirect → /update/upLic')
             # Pollution #2: 响应 body 含 downloadsVm/id — 跟心跳 line 1715 完全一致
             if resp.status_code == 200 and 'downloadsVm/id' in resp.text:
@@ -902,7 +937,7 @@ class NsfocusCollector(BaseCollector):
                 resp.raise_for_status()
                 if '/portal/index' in resp.url:
                     raise SessionExpiredError('Session expired')
-                if '/update/upLic' in resp.url:
+                if self._hits_up_lic(resp):
                     raise RedirectToLicenseError('Redirected to /update/upLic — session context switched')
                 return resp.text
             except SessionExpiredError:

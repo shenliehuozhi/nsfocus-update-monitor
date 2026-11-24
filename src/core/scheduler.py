@@ -14,7 +14,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from src.core.logger import get_logger
-from src.collectors.nsfocus import NsfocusCollector, SessionExpiredError, _get_products as _collector_products
+from src.collectors.nsfocus import (
+    NsfocusCollector, SessionExpiredError, RedirectToLicenseError,
+    _get_products as _collector_products,
+)
 from src.detector.change import run_detection, get_new_for_subscription
 from src.notifiers.router import route_notifications, process_delayed_queue
 from src.models.user_session import (
@@ -493,6 +496,25 @@ def get_job_status() -> list:
     return jobs
 
 
+def _mark_session_polluted(sess: dict, reason: str):
+    """Mark a collect session as polluted after a /update/upLic traversal and notify."""
+    try:
+        update_status(sess['id'], '污染')
+        update_heartbeat(sess['id'], '污染')
+        log_heartbeat(sess['id'], '污染', error_msg=reason,
+                      purpose=sess.get('purpose', 'collect'),
+                      collect_mode=sess.get('collect_mode', ''))
+    except Exception as e:
+        logger.warning(f'Session {sess["id"]} DB 更新失败（采集 upLic 污染）: {e}')
+    logger.warning(f'Session {sess["id"]} 污染: {reason}')
+    from src.core.event_handler import emit_session_error
+    emit_session_error(
+        username=sess.get('username', ''),
+        product_name=sess.get('product_name', ''),
+        reason=f'Session 污染（采集跳转 /update/upLic）: {reason}',
+    )
+
+
 def run_now(mode: str = 'delta', progress_callback=None) -> dict:
     """Execute a collection+detection+notification cycle.
 
@@ -557,6 +579,10 @@ def run_now(mode: str = 'delta', progress_callback=None) -> dict:
     }
 
     try:
+        # 0. Rebuild HTTP sessions so context cookies picked up in a previous
+        # cycle (e.g. vendor VM/license mode) cannot leak into this one.
+        _collector.reset_session()
+
         # 1. Pre-flight-validate ALL active sessions (both discover and collect).
         # All sessions get their heartbeat updated regardless of purpose.
         # Collection MUST use a collect-purpose session.
@@ -646,13 +672,17 @@ def run_now(mode: str = 'delta', progress_callback=None) -> dict:
 
         cycle_withdrawn_by_src: dict = {}  # source_id -> [snap_dict, ...]
 
-        if mode == 'quick':
-            all_items, zero_hashes_by_name, cycle_withdrawn_by_src = _collect_quick(existing_sources, cookie, _emit)
-        elif mode == 'delta':
-            # Legacy: redirect delta to quick
-            all_items, zero_hashes_by_name, cycle_withdrawn_by_src = _collect_quick(existing_sources, cookie, _emit)
-        else:
-            all_items, cycle_withdrawn_by_src = _collect_full(existing_sources, list(collect_sessions.values()), cookie, _emit)
+        try:
+            if mode == 'quick':
+                all_items, zero_hashes_by_name, cycle_withdrawn_by_src = _collect_quick(existing_sources, cookie, _emit)
+            elif mode == 'delta':
+                # Legacy: redirect delta to quick
+                all_items, zero_hashes_by_name, cycle_withdrawn_by_src = _collect_quick(existing_sources, cookie, _emit)
+            else:
+                all_items, cycle_withdrawn_by_src = _collect_full(existing_sources, list(collect_sessions.values()), cookie, _emit)
+        except RedirectToLicenseError as e:
+            _mark_session_polluted(valid_session, str(e))
+            raise
 
         # 进度只统计已启用产品：existing_sources 含已停用源，而采集循环只遍历
         # _collector_products()，用全量 source 数会让进度出现 83/79 这种倒挂
@@ -985,6 +1015,10 @@ def _collect_quick(existing_sources: dict, cookie: str, emit) -> list:
             # Bump last_seen_at for unchanged packages too (reflects collection ran)
             touched_source_ids.append(src['id'])
 
+        except RedirectToLicenseError:
+            # Session 已被服务端切到 VM/License 模式,继续采其它产品只会扩大污染。
+            # 直接冒泡到 run_now,由上层标记 session 并中止本轮。
+            raise
         except SessionExpiredError:
             logger.error(f'Quick {name}: Session expired')
             emit('collecting', product=name, version='SESSION EXPIRED')
@@ -1060,6 +1094,9 @@ def _collect_full(existing_sources: dict, sessions: list, cookie: str, emit) -> 
                 update_source_health(src['id'], 'ok', datetime.utcnow().isoformat())
                 touched_source_ids.append(src['id'])
                 break  # success, move to next product
+            except RedirectToLicenseError:
+                # 换 session 也没用——污染的是 session 本身,继续尝试会污染备选。
+                raise
             except SessionExpiredError:
                 session_idx += 1
                 if session_idx < len(sessions):
@@ -1187,6 +1224,8 @@ def run_for_source(source_id: int, mode: str = 'quick', progress_callback=None) 
 
         valid_session = list(collect_sessions.values())[0]
         cookie = valid_session['cookie_value']
+        # 重建 HTTP session,避免上一轮残留的上下文 cookie(如 VM/License 模式)干扰
+        _collector.reset_session()
         _collector._set_cookie(cookie)
         _push_log(f'✓ session 已就绪')
 
@@ -1194,12 +1233,17 @@ def run_for_source(source_id: int, mode: str = 'quick', progress_callback=None) 
         _set_phase('collecting')
         _push_log(f'🔍 采集阶段: 抓取已知 URL 并比对 page_hash...')
         per_src_withdrawn: list = []
-        items, zhash = _collector._collect_quick(
-            source_id, src['name'],
-            shared_url_cache={},
-            shared_url_sids={},
-            shared_stats={'fetches': 0, 'in_product_hits': 0, 'cross_sid_hits': 0},
-            out_withdrawn=per_src_withdrawn)
+        try:
+            items, zhash = _collector._collect_quick(
+                source_id, src['name'],
+                shared_url_cache={},
+                shared_url_sids={},
+                shared_stats={'fetches': 0, 'in_product_hits': 0, 'cross_sid_hits': 0},
+                out_withdrawn=per_src_withdrawn)
+        except RedirectToLicenseError as e:
+            _mark_session_polluted(valid_session, str(e))
+            _push_log(f'❌ Session 污染: 采集跳转 /update/upLic,已中止')
+            raise
         if per_src_withdrawn:
             cycle_withdrawn_by_src[source_id] = per_src_withdrawn
         logger.info(f'Single product collection done: source_id={source_id} items={len(items)}')

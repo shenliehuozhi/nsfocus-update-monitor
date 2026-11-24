@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 2026-11-24
+
+- 修复采集/发现跳转 `/update/upLic` 后 Session 被静默污染的问题：采集每次抓取检查完整 redirect 链，命中即中止本轮并将 Session 标记为「污染」；`/validate` 改用与预检一致的污染检测（upLic 链 + 响应含 `downloadsVm/id`），不再把污染 Session 恢复为 active；每个采集周期开始时重建 collector 的 HTTP 会话，避免上下文 cookie 跨轮残留。
+
 ### 2026-11-18
 
 - Windows exe 增加默认图标（`assets/nsfocus-monitor.ico`，CI 打包参数与 PyInstaller spec 同步）；网页 title / favicon / Apple touch icon 使用同一图标。

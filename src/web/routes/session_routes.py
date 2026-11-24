@@ -191,11 +191,17 @@ def heartbeat_history(session_id: int):
 @require_auth
 def validate_session(session_id: int):
     """Re-validate a stored session with an immediate heartbeat.
-    Supports both active and expired sessions — if expired and still valid,
-    it will be restored to active status.
+
+    Uses the same pollution detection as the collection pre-flight
+    (NsfocusCollector.check_session_status): a redirect chain through
+    /update/upLic or a body containing downloadsVm/id means the vendor
+    switched this PHPSESSID to VM/License context. Such a session must NOT
+    be restored to active — the old 302-only check did exactly that and let
+    a polluted session be re-used by collection.
     """
-    import requests
+    from src.collectors.nsfocus import NsfocusCollector
     from src.core.crypto import decrypt
+    from src.core.scheduler import _get_setting
 
     sessions = user_session.get_by_user(g.user_id)
     target = next((s for s in sessions if s['id'] == session_id), None)
@@ -204,47 +210,69 @@ def validate_session(session_id: int):
 
     # Get decrypted cookie (get_by_user returns encrypted, need to decrypt)
     cookie_value = decrypt(target['cookie_value'])
+    health_url = _get_setting('heartbeat_url', HEALTH_URL)
+    purpose = target.get('purpose', 'collect')
+    collect_mode = target.get('collect_mode') or ''
 
+    collector = NsfocusCollector()
+    collector._set_cookie(cookie_value)
     start = time.time()
+    status, reason = collector.check_session_status(health_url)
+    latency_ms = int((time.time() - start) * 1000)
     try:
-        resp = requests.get(
-            BASE_URL + HEALTH_URL,
-            cookies={'PHPSESSID': cookie_value},
-            timeout=10,
-            allow_redirects=False
+        collector.session.close()
+    except Exception:
+        pass
+
+    if status == 'ok':
+        user_session.update_status(session_id, 'active')
+        user_session.update_heartbeat(session_id, '正常')
+        user_session.log_heartbeat(session_id, '正常', latency_ms=latency_ms,
+                                   error_msg='200 OK，session 存活',
+                                   purpose=purpose, collect_mode=collect_mode)
+        return jsonify({
+            'code': 0,
+            'data': {'status': 'active', 'latency_ms': latency_ms},
+            'message': f'验证通过 ({latency_ms}ms)',
+        })
+
+    if status == '污染':
+        user_session.update_status(session_id, '污染')
+        user_session.update_heartbeat(session_id, '污染')
+        user_session.log_heartbeat(session_id, '污染', latency_ms=latency_ms,
+                                   error_msg=f'验证检出污染: {reason}',
+                                   purpose=purpose, collect_mode=collect_mode)
+        from src.core.event_handler import emit_session_error
+        emit_session_error(
+            username=g.username,
+            product_name='',
+            reason=f'Session 污染（手动验证检出）: {reason}',
         )
-        latency_ms = int((time.time() - start) * 1000)
-
-        # Session expiry: 302 redirect → expired
-        if resp.status_code == 302:
-            loc = resp.headers.get('Location', '')
-            if '/portal/index' in loc:
-                user_session.update_status(session_id, 'expired')
-                user_session.update_heartbeat(session_id, '过期')
-                user_session.log_heartbeat(session_id, '过期', error_msg=f'302 跳转 {loc}，session 已失效')
-                return jsonify({'code': 40001, 'message': 'Session 已过期（302 跳转到登录页）'}), 400
-
-        # 200 OK → session alive
-        if resp.status_code != 200:
-            user_session.update_heartbeat(session_id, '错误')
-            user_session.log_heartbeat(session_id, '错误', error_msg=f'HTTP {resp.status_code}')
-            return jsonify({'code': 40001, 'message': f'绿盟站点返回异常状态码: {resp.status_code}'}), 400
-
-    except requests.RequestException as e:
-        user_session.update_heartbeat(session_id, '错误')
-        user_session.log_heartbeat(session_id, '错误', error_msg=str(e)[:200])
         return jsonify({
             'code': 40001,
-            'message': f'无法连接绿盟站点: {str(e)[:100]}',
+            'data': {'status': '污染', 'latency_ms': latency_ms},
+            'message': f'Session 已污染（{reason}），请重新登录获取新 Session',
         }), 400
 
-    # Session still valid — restore to active if it was expired
-    user_session.update_status(session_id, 'active')
-    user_session.update_heartbeat(session_id, '正常')
-    user_session.log_heartbeat(session_id, '正常', latency_ms=latency_ms, error_msg='200 OK，session 存活')
+    if status == 'expired':
+        user_session.update_status(session_id, 'expired')
+        user_session.update_heartbeat(session_id, '过期')
+        user_session.log_heartbeat(session_id, '过期', latency_ms=latency_ms,
+                                   error_msg=f'验证失败: {reason}',
+                                   purpose=purpose, collect_mode=collect_mode)
+        return jsonify({
+            'code': 40001,
+            'data': {'status': 'expired', 'latency_ms': latency_ms},
+            'message': f'Session 已过期（{reason}）',
+        }), 400
 
+    # 网络/站点异常:只记心跳错误,不把可能有效的 session 标成过期
+    user_session.update_heartbeat(session_id, '错误')
+    user_session.log_heartbeat(session_id, '错误', latency_ms=latency_ms,
+                               error_msg=f'验证异常: {reason}',
+                               purpose=purpose, collect_mode=collect_mode)
     return jsonify({
-        'code': 0,
-        'data': {'status': 'active', 'latency_ms': latency_ms},
-        'message': f'验证通过 ({latency_ms}ms)',
-    })
+        'code': 40001,
+        'message': f'验证失败: {reason}',
+    }), 400
+
