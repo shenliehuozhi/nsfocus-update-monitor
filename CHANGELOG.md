@@ -6,6 +6,10 @@
 
 - 修复采集/发现跳转 `/update/upLic` 后 Session 被静默污染的问题：采集每次抓取检查完整 redirect 链，命中即中止本轮并将 Session 标记为「污染」；`/validate` 改用与预检一致的污染检测（upLic 链 + 响应含 `downloadsVm/id`），不再把污染 Session 恢复为 active；每个采集周期开始时重建 collector 的 HTTP 会话，避免上下文 cookie 跨轮残留。
 
+### 2026-11-23
+
+- CVE 情报（仪表盘卡片与明细列表）从升级包描述中提取中文漏洞名称（如「Mailu 认证绕过漏洞」），名称与 CVE 编号同行并排展示；取不到时回退 CNVD 中文名称与英文描述。解析器升级到 v2，启动后按 10 分钟增量任务自动回填历史快照的 `snapshot_cve.name_zh`，列表搜索同步支持该字段。
+
 ### 2026-11-18
 
 - Windows exe 增加默认图标（`assets/nsfocus-monitor.ico`，CI 打包参数与 PyInstaller spec 同步）；网页 title / favicon / Apple touch icon 使用同一图标。

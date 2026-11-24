@@ -17,13 +17,33 @@ from src.core.logger import get_logger
 logger = get_logger('cve_extract')
 
 # 解析器版本：规则变化时递增，扫描会重算已入库快照
-PARSER_VERSION = 'v1'
+PARSER_VERSION = 'v2'
 
 # CVE-YYYY-NNNN（编号 4–7 位）；前后不能紧邻字母数字，避免 XCVE- 误匹配
 CVE_RE = re.compile(r'(?<![A-Za-z0-9])CVE-(\d{4})-(\d{4,7})(?!\d)', re.IGNORECASE)
+CNVD_RE = re.compile(r'(?<![A-Za-z0-9])CNVD-(\d{4})-(\d+)(?!\d)', re.IGNORECASE)
 
 CONTEXT_RADIUS = 80
 MAX_EVIDENCE = 300
+MAX_NAME = 80
+
+# 名称提取：只从 CVE 前的同一列表项/句子取词，避免把整段描述当名称。
+# 中文序号（一、二、）和冒号也视为边界：升级包描述常用「1. 增加…漏洞（CVE-xxx）」。
+NAME_BOUNDARY_RE = re.compile(r'[；;。\n]|[一二三四五六七八九十]{1,3}、|[:：]')
+ENUM_PREFIX_RE = re.compile(r'^\s*(?:\d{1,3}\s*[.、)）]\s*|[（(]\s*\d{1,3}\s*[)）]\s*)')
+LABEL_PREFIX_RE = re.compile(
+    r'^(?:攻击\s*\[\s*\d+\s*\]\s*[:：]?|'
+    r'包括但不限于\s*[:：]?|'
+    r'(?:增加|新增|添加|更新|修改|删除|修复|覆盖|支持|针对|检测|防护)(?:规则|插件)?\s*|'
+    r'规则\s*|插件\s*)'
+)
+# 「Web插件漏洞防护规则防护」这类规则模板前缀，去掉后才能拿到真正的漏洞名
+RULE_TEMPLATE_PREFIX_RE = re.compile(r'^.*?漏洞防护规则(?:防护)?\s*')
+TRAILING_SUFFIX_RE = re.compile(
+    r'(?:扫描插件|检测插件|防护规则|检测规则|扫描规则|规则|插件|扫描|检测)\s*$'
+)
+DANGLING_PAREN_RE = re.compile(r'[（(][^（）()]*$')
+GENERIC_NAMES = {'漏洞', '安全漏洞', '扫描插件', '防护规则', '规则', '插件', '攻击', '检测规则'}
 
 POSITIVE_KEYWORDS = (
     '修复', '漏洞', '防护', '远程', '执行', '攻击', '注入', '绕过', '溢出',
@@ -32,7 +52,7 @@ POSITIVE_KEYWORDS = (
     'denial of service', 'privilege',
 )
 # 明确排除的上下文：命中后降权，避免「不受影响/不涉及」被算成关联漏洞
-NEGATIVE_KEYWORDS = ('不受影响', '不涉及', '无关', '未受')
+NEGATIVE_KEYWORDS = ('不受影响', '不涉及', '无关', '未受', '无需', '不需')
 
 BASE_CONFIDENCE = 0.6
 KEYWORD_BONUS = 0.2
@@ -64,6 +84,7 @@ def extract_cves(text: str) -> list:
                 'cve_id': cve_id,
                 'evidence': evidence,
                 'confidence': confidence,
+                'name_zh': _name_zh(text, match.start(), match.end()),
             }
     return [found[key] for key in sorted(found)]
 
@@ -100,9 +121,10 @@ def scan_pending(limit: int = None, force: bool = False) -> dict:
             if items:
                 executemany(
                     "INSERT OR REPLACE INTO snapshot_cve "
-                    "(snapshot_id, cve_id, evidence, confidence, parser_version) "
-                    "VALUES (?, ?, ?, ?, ?)",
-                    [(snapshot_id, it['cve_id'], it['evidence'], it['confidence'], PARSER_VERSION)
+                    "(snapshot_id, cve_id, evidence, confidence, name_zh, parser_version) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    [(snapshot_id, it['cve_id'], it['evidence'], it['confidence'],
+                      it.get('name_zh', ''), PARSER_VERSION)
                      for it in items],
                 )
             execute(
@@ -149,6 +171,61 @@ def _candidate_rows(query, limit: int, force: bool) -> list:
         base += " LIMIT ?"
         params = params + (int(limit),)
     return query(base, params)
+
+
+def _name_zh(text: str, start: int, end: int) -> str:
+    """从升级包描述中提取 CVE 对应的中文漏洞名称（尽力而为）。
+
+    典型条目：
+      - 3. 增加Mailu 认证绕过漏洞（CVE-2026-85751）扫描插件；
+      - 9. 攻击[10139]:Linux Kernel SNMP NAT Helper远程拒绝服务攻击漏洞(CVE-2006-2444)
+    名称通常位于 CVE 前的同一列表项内；取不到时再尝试 CVE 后的短片段。
+    """
+    window = text[max(0, start - 200):start]
+    cut = 0
+    for match in NAME_BOUNDARY_RE.finditer(window):
+        cut = match.end()
+    name = _clean_name(CVE_RE.sub('', CNVD_RE.sub('', window[cut:])))
+    if _valid_name(name):
+        return name
+
+    right = NAME_BOUNDARY_RE.split(text[end:end + 120], 1)[0]
+    name = _clean_name(CVE_RE.sub('', CNVD_RE.sub('', right)))
+    return name if _valid_name(name) else ''
+
+
+def _clean_name(raw: str) -> str:
+    name = re.sub(r'[\u200c\u200d]', ' ', raw or '')
+    name = re.sub(r'\s+', ' ', name).strip()
+    name = re.sub(r'^[：:，,、；;\-—\s]+', '', name)
+    name = re.sub(r'[：:，,、；;\-—\s]+$', '', name)
+    name = RULE_TEMPLATE_PREFIX_RE.sub('', name)
+    for _ in range(3):
+        before = name
+        name = ENUM_PREFIX_RE.sub('', name)
+        name = LABEL_PREFIX_RE.sub('', name).strip()
+        if name == before:
+            break
+    name = DANGLING_PAREN_RE.sub('', name).strip()
+    for _ in range(2):
+        before = name
+        name = TRAILING_SUFFIX_RE.sub('', name).strip()
+        name = re.sub(r'[：:，,、；;\-—\s]+$', '', name)
+        if name == before:
+            break
+    return name[:MAX_NAME].strip()
+
+
+def _valid_name(name: str) -> bool:
+    if not name or not (3 <= len(name) <= MAX_NAME):
+        return False
+    if not re.search(r'[\u4e00-\u9fff]', name):
+        return False
+    if name in GENERIC_NAMES or '漏洞防护规则' in name:
+        return False
+    if any(keyword in name for keyword in NEGATIVE_KEYWORDS):
+        return False
+    return True
 
 
 def _evidence(text: str, start: int, end: int) -> str:

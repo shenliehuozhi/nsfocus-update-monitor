@@ -33,6 +33,7 @@ def _window_cte() -> str:
                 sc.cve_id,
                 sc.evidence,
                 sc.confidence,
+                sc.name_zh AS snap_name_zh,
                 s.product_name,
                 s.package_type,
                 s.version_branch,
@@ -144,6 +145,7 @@ def cve_summary():
                MAX(cvss_score) AS cvss_score,
                MAX(cvss_version) AS cvss_version,
                MAX(description_en) AS description_en,
+               MAX(snap_name_zh) AS snap_name_zh,
                MAX(name_zh) AS name_zh,
                MAX(description_zh) AS description_zh,
                MAX(cnvd_id) AS cnvd_id,
@@ -183,6 +185,7 @@ def cve_summary():
                 'cvss_score': row['cvss_score'],
                 'cvss_version': row['cvss_version'] or '',
                 'description': row['description_en'] or '',
+                'snap_name_zh': row['snap_name_zh'] or '',
                 'name_zh': row['name_zh'] or '',
                 'description_zh': row['description_zh'] or '',
                 'cnvd_id': row['cnvd_id'] or '',
@@ -270,11 +273,12 @@ def cve_list():
         like = f'%{_escape_like(keyword)}%'
         where.append(
             "(cve_id LIKE ? ESCAPE '\\' OR description_en LIKE ? ESCAPE '\\' "
-            "OR name_zh LIKE ? ESCAPE '\\' OR description_zh LIKE ? ESCAPE '\\' "
+            "OR name_zh LIKE ? ESCAPE '\\' OR snap_name_zh LIKE ? ESCAPE '\\' "
+            "OR description_zh LIKE ? ESCAPE '\\' "
             "OR cnvd_id LIKE ? ESCAPE '\\' "
             "OR file_name LIKE ? ESCAPE '\\' OR package_version LIKE ? ESCAPE '\\')"
         )
-        params.extend([like, like, like, like, like, like, like])
+        params.extend([like, like, like, like, like, like, like, like])
     where_sql = ('WHERE ' + ' AND '.join(where)) if where else ''
 
     total = query(_window_cte() + f"SELECT COUNT(*) AS n FROM cve_window {where_sql}", tuple(params))[0]['n']
@@ -284,7 +288,7 @@ def cve_list():
                product_name, package_type, pkg_kind,
                version_branch, file_name, package_version, source_url,
                released_at, severity, cvss_score, cvss_version,
-               description_en AS description, name_zh, description_zh,
+               description_en AS description, snap_name_zh, name_zh, description_zh,
                cnvd_id, meta_status
         FROM cve_window
         {where_sql}

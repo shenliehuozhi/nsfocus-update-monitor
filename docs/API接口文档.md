@@ -888,7 +888,8 @@ data: {"processed": 3, "errors": 0}
     "top_cves": [{"cve_id": "CVE-2026-1234", "cvss_score": 9.8,
                   "cvss_version": "3.1", "severity": "critical",
                   "description": "Remote code execution in an example product.",
-                  "name_zh": "示例产品远程代码执行漏洞",
+                  "snap_name_zh": "示例产品远程代码执行漏洞",
+                  "name_zh": "",
                   "description_zh": "攻击者可构造请求执行任意命令。",
                   "cnvd_id": "CNVD-2026-10001",
                   "cnvd_url": "https://www.cnvd.org.cn/flaw/show/CNVD-2026-10001",
@@ -901,7 +902,7 @@ data: {"processed": 3, "errors": 0}
 }
 ```
 
-口径：同一 CVE 跨产品/升级包会出现多条 `snapshot_cve` 行，`totals.links` 为行数、`totals.distinct_cves` 为去重 CVE 数、`totals.cnvd_cves` 为已关联 CNVD 编号的去重 CVE 数；`by_device` 的 `sys_links` / `rule_links` 按包类型是否含「规则」/`rule` 划分；`top_cves` 最多 10 条，按严重度、CVSS 分数、最近出现时间排序；`trend` 覆盖窗口内每日去重 CVE 数。`description` 为 NVD 英文漏洞描述（`cve_meta.description_en`），`name_zh` / `description_zh` / `cnvd_id` 来自本地导入的 CNVD/CNNVD 数据，缺失时为空字符串；前端名称优先 `name_zh`，其次 `description_zh`，最后回退英文 `description`，CVE 编号始终为主标识。
+口径：同一 CVE 跨产品/升级包会出现多条 `snapshot_cve` 行，`totals.links` 为行数、`totals.distinct_cves` 为去重 CVE 数、`totals.cnvd_cves` 为已关联 CNVD 编号的去重 CVE 数；`by_device` 的 `sys_links` / `rule_links` 按包类型是否含「规则」/`rule` 划分；`top_cves` 最多 10 条，按严重度、CVSS 分数、最近出现时间排序；`trend` 覆盖窗口内每日去重 CVE 数。`description` 为 NVD 英文漏洞描述（`cve_meta.description_en`），`snap_name_zh` 为升级包描述中解析出的中文漏洞名称，`name_zh` / `description_zh` / `cnvd_id` 来自本地导入的 CNVD/CNNVD 数据，缺失时为空字符串；前端名称优先 `snap_name_zh`，其次 `name_zh`，再次 `description_zh`，最后回退英文 `description`，CVE 编号始终为主标识。
 
 ### GET /api/cve/list
 
@@ -914,6 +915,7 @@ data: {"processed": 3, "errors": 0}
     "items": [{
       "snapshot_id": 123, "cve_id": "CVE-2026-1234",
       "description": "Remote code execution in an example product.",
+      "snap_name_zh": "Mailu 认证绕过漏洞",
       "name_zh": "示例产品远程代码执行漏洞",
       "description_zh": "攻击者可构造请求执行任意命令。",
       "cnvd_id": "CNVD-2026-10001",
@@ -930,7 +932,7 @@ data: {"processed": 3, "errors": 0}
 }
 ```
 
-`source_url` 可能为相对路径，前端展示时补 `https://update.nsfocus.com` 前缀。`meta_status` 为 `pending` / `ok` / `not_found` / `error` / `rejected`，由 `nsfocus_cve_meta` 任务异步补齐 CVSS 评分与英文 `description`；评分缺失时 `cvss_score` 为 `null`、`severity` 为 `unknown`。中文名称与 CNVD 编号由 `nsfocus_cnvd_import` 从本地导出文件补充，未导入时为空字符串。
+`source_url` 可能为相对路径，前端展示时补 `https://update.nsfocus.com` 前缀。`meta_status` 为 `pending` / `ok` / `not_found` / `error` / `rejected`，由 `nsfocus_cve_meta` 任务异步补齐 CVSS 评分与英文 `description`；评分缺失时 `cvss_score` 为 `null`、`severity` 为 `unknown`。`snap_name_zh` 是解析升级包描述时抽出的中文漏洞名称（如「Mailu 认证绕过漏洞」，`snapshot_cve.name_zh`），CVE 列表紧跟 CVE 编号展示；`name_zh` / `description_zh` / `cnvd_id` 由 `nsfocus_cnvd_import` 从本地导出文件补充，未导入时为空字符串。前端名称优先级为 `snap_name_zh` → `name_zh`，描述优先 `description_zh`，最后回退英文 `description`。
 
 ### 中文名称与 CNVD 导入
 

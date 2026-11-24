@@ -12,11 +12,18 @@ CREATE TABLE IF NOT EXISTS snapshot_cve (
     cve_id TEXT NOT NULL,
     evidence TEXT DEFAULT '',
     confidence REAL DEFAULT 0,
+    name_zh TEXT DEFAULT '',
     parser_version TEXT DEFAULT 'v1',
     extracted_at TEXT DEFAULT (datetime('now')),
     PRIMARY KEY (snapshot_id, cve_id)
 )
 """
+
+# name_zh: 从升级包描述里抽出的中文漏洞名称（如「Mailu 认证绕过漏洞」），
+# 与 cve_meta.name_zh（CNVD 官方名称）分开存，前者更贴近本次升级内容。
+EXPECTED_SNAPSHOT_CVE_COLUMNS = [
+    ('name_zh', 'TEXT', "''"),
+]
 
 SCHEMA_CVE_META = """
 CREATE TABLE IF NOT EXISTS cve_meta (
@@ -88,5 +95,6 @@ def create_tables(db):
     db.execute(SCHEMA_CVE_SCAN_STATE)
     db.execute(SCHEMA_CNVD_IMPORT_STATE)
     sync_table_columns(db, 'cve_meta', EXPECTED_CVE_META_COLUMNS)
+    sync_table_columns(db, 'snapshot_cve', EXPECTED_SNAPSHOT_CVE_COLUMNS)
     for idx in CVE_INDEXES:
         db.execute(idx)

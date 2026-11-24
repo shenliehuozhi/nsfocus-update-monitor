@@ -260,12 +260,12 @@ function _obsCveCard(cve){
       <div class="cve-top-line">
         ${_cveSevBadge(c.severity)}
         <span class="cve-top-id" data-on-click="cveOpenFor" data-args='${_dataArgs(c.cve_id)}' title="在弹窗中筛选 ${escHtml(c.cve_id)}">${escHtml(c.cve_id)}</span>
+        <span class="cve-top-name${name ? '' : ' pending'}" title="${escHtml(_cveNameHint(c) || '名称待同步')}">${escHtml(name || '名称待同步')}</span>
         <span class="cve-top-score">${_cveScore(c.cvss_score)}</span>
         <span class="cve-top-links">${c.links || 0} 条</span>
       </div>
       <div class="cve-top-sub">
         ${_cveCnvdLink(c)}
-        <span class="cve-top-name${name ? '' : ' pending'}" title="${escHtml(_cveNameHint(c) || '名称待同步')}">${escHtml(name || '名称待同步')}</span>
         <span class="cve-top-meta">${c.device_count || 0} 个产品${kinds ? ' · ' + escHtml(kinds) : ''} · 最近 ${_obsTime(c.latest_at)}</span>
       </div>
     </div>`;
@@ -299,9 +299,18 @@ function _cveWindowLabel(){
   return days === 1 ? '最近 1 天' : '最近 ' + days + ' 天';
 }
 
-function _cveName(item){
+function _cveCnName(item){
   if (!item) return '';
-  return _cveClean(item.name_zh) || _cveClean(item.description_zh) || _cveClean(item.description);
+  return _cveClean(item.snap_name_zh) || _cveClean(item.name_zh);
+}
+
+function _cveDesc(item){
+  if (!item) return '';
+  return _cveClean(item.description_zh) || _cveClean(item.description);
+}
+
+function _cveName(item){
+  return _cveCnName(item) || _cveDesc(item);
 }
 
 function _cveClean(value){
@@ -309,8 +318,8 @@ function _cveClean(value){
 }
 
 function _cveNameHint(item){
-  const zh = _cveClean(item && item.name_zh);
-  const en = _cveClean(item && item.description);
+  const zh = _cveCnName(item);
+  const en = _cveDesc(item);
   const hint = (zh && en && zh !== en) ? zh + ' · ' + en : (zh || en);
   return hint.slice(0, 300);
 }
@@ -507,7 +516,9 @@ function _cveTableHtml(items){
     const meta = it.cvss_version ? 'CVSS ' + escHtml(it.cvss_version)
       : (it.meta_status === 'pending' ? '待补评分' : '');
     const confidence = Math.round((Number(it.confidence) || 0) * 100);
-    const name = _cveName(it);
+    const cnName = _cveCnName(it);
+    const desc = _cveDesc(it);
+    const nameTitle = _cveClean(it.snap_name_zh) ? '升级包描述中的漏洞名称' : (cnName ? 'CNVD 中文名称' : '');
     const sourceUrl = _cveSourceUrl(it.source_url);
     const file = it.file_name
       ? (sourceUrl
@@ -517,10 +528,13 @@ function _cveTableHtml(items){
     const version = escHtml(it.version_branch || it.package_version || '—');
     return `<tr>
       <td>
-        <div class="cve-id">${escHtml(it.cve_id)}</div>
-        <div class="cve-name-row">
-          <div class="cve-name${name ? '' : ' pending'}" title="${escHtml(_cveNameHint(it) || '名称待同步')}">${escHtml(name || '名称待同步')}</div>
+        <div class="cve-id-row">
+          <span class="cve-id">${escHtml(it.cve_id)}</span>
+          ${cnName ? `<span class="cve-name-inline${_cveClean(it.snap_name_zh) ? '' : ' meta'}" title="${escHtml(nameTitle)}">${escHtml(cnName)}</span>` : ''}
           ${_cveCnvdLink(it)}
+        </div>
+        <div class="cve-name-row">
+          <div class="cve-name${desc ? '' : ' pending'}" title="${escHtml(_cveNameHint(it) || '暂无描述')}">${escHtml(desc || '暂无描述')}</div>
         </div>
         <div class="cve-evidence" title="${escHtml(it.evidence || '')}">${escHtml(it.evidence || '')}</div>
       </td>

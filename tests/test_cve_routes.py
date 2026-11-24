@@ -132,6 +132,19 @@ def test_summary_aggregates_same_cve_across_devices(client):
     assert data['top_cves'][0]['cve_id'] == 'CVE-2026-1111'
 
 
+def test_summary_top_cves_include_package_description_name(client):
+    from src.models.database import execute
+
+    execute(
+        "UPDATE snapshot_cve SET name_zh = '示例产品认证绕过漏洞' "
+        "WHERE cve_id = 'CVE-2026-1111'"
+    )
+    data = _get(client, 'summary', days=30).get_json()['data']
+    top = {row['cve_id']: row for row in data['top_cves']}
+    assert top['CVE-2026-1111']['snap_name_zh'] == '示例产品认证绕过漏洞'
+    assert top['CVE-2026-2222']['snap_name_zh'] == ''
+
+
 def test_summary_by_device_and_package_type(client):
     data = _get(client, 'summary', days=30).get_json()['data']
     by_device = {row['product_name']: row for row in data['by_device']}
@@ -170,6 +183,23 @@ def test_list_keeps_one_row_per_snapshot_link(client):
     assert first['description_zh'] == '示例产品存在远程代码执行漏洞，攻击者可执行任意命令。'
     assert first['cnvd_id'] == 'CNVD-2026-10001'
     assert first['cnvd_url'] == 'https://www.cnvd.org.cn/flaw/show/CNVD-2026-10001'
+
+
+def test_list_returns_package_description_name_and_searches_it(client):
+    from src.models.database import execute
+
+    execute(
+        "UPDATE snapshot_cve SET name_zh = 'Mailu 认证绕过漏洞' "
+        "WHERE snapshot_id = 1 AND cve_id = 'CVE-2026-1111'"
+    )
+    data = _get(client, 'list', days=30).get_json()['data']
+    item = next(i for i in data['items']
+                if i['cve_id'] == 'CVE-2026-1111' and i['snapshot_id'] == 1)
+    assert item['snap_name_zh'] == 'Mailu 认证绕过漏洞'
+
+    found = _get(client, 'list', days=30, q='认证绕过').get_json()['data']
+    assert found['total'] == 1
+    assert found['items'][0]['cve_id'] == 'CVE-2026-1111'
 
 
 def test_list_excludes_rejected_and_out_of_window(client):

@@ -64,6 +64,42 @@ def test_extract_negative_context_lowers_confidence():
     assert items[0]['confidence'] < LOW_CONFIDENCE
 
 
+def test_extract_chinese_name_from_package_description():
+    from src.core.cve_extract import extract_cves
+
+    text = (
+        '该升级包共增加扫描插件7个，包括但不限于： '
+        '1. 增加Apache DolphinScheduler 远程代码执行漏洞（CVE-2024-43115）扫描插件； '
+        '2. 增加Mailu 认证绕过漏洞（CVE-2026-85751）扫描插件； '
+        '9. 攻击[10139]:Linux Kernel SNMP NAT Helper远程拒绝服务攻击漏洞(CVE-2006-2444)'
+    )
+    names = {it['cve_id']: it['name_zh'] for it in extract_cves(text)}
+    assert names['CVE-2024-43115'] == 'Apache DolphinScheduler 远程代码执行漏洞'
+    assert names['CVE-2026-85751'] == 'Mailu 认证绕过漏洞'
+    assert names['CVE-2006-2444'] == 'Linux Kernel SNMP NAT Helper远程拒绝服务攻击漏洞'
+
+
+def test_extract_name_shared_for_multi_cve_item():
+    from src.core.cve_extract import extract_cves
+
+    items = extract_cves('攻击[25475]:Apache Log4j2 远程代码执行漏洞(CVE-2021-44228/CVE-2021-45046)')
+    names = {it['cve_id']: it['name_zh'] for it in items}
+    assert names == {
+        'CVE-2021-44228': 'Apache Log4j2 远程代码执行漏洞',
+        'CVE-2021-45046': 'Apache Log4j2 远程代码执行漏洞',
+    }
+
+
+def test_extract_name_skips_english_and_negative_context():
+    from src.core.cve_extract import extract_cves
+
+    english = extract_cves('Authentication bypass fixed in Mailu (CVE-2026-85751).')
+    assert english[0]['name_zh'] == ''
+
+    negative = extract_cves('本次更新不受影响 CVE-2026-1111，无需升级。')
+    assert negative[0]['name_zh'] == ''
+
+
 def test_extract_ignores_malformed_ids():
     from src.core.cve_extract import extract_cves
 
@@ -89,6 +125,7 @@ def test_scan_inserts_links_and_state(db):
 
     links = query('SELECT * FROM snapshot_cve WHERE snapshot_id = 1')
     assert [row['cve_id'] for row in links] == ['CVE-2026-1111']
+    assert links[0]['name_zh'] == '远程执行漏洞'
     state = query('SELECT * FROM cve_scan_state WHERE snapshot_id = 1')[0]
     assert state['cve_count'] == 1
     assert state['parser_version'] == PARSER_VERSION
