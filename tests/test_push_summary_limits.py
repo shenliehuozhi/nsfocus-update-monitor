@@ -115,9 +115,32 @@ def test_summary_of_live_batch_fits_wecom_limit():
 
     msg = _build_push_summary_message(summaries)
     assert len(msg.encode('utf-8')) < 4096
-    # 每组只有一行头
+    # 同一客户同一渠道合并为一行头（chain 不再各占一行）
     headers = [ln for ln in msg.split('\n') if ln.startswith('─ ')]
-    assert len(headers) == len(summaries)
+    assert len(headers) == 1
+
+
+def test_summary_merges_same_customer_channel_into_one_header():
+    """同一规则/客户/渠道的多个 chain 组只打印一次头，明细合并。"""
+    summaries = [_summary('绿盟企业微信', i, 1) for i in range(4)]
+
+    msg = _build_push_summary_message(summaries)
+    headers = [ln for ln in msg.split('\n') if ln.startswith('─ ')]
+
+    assert len(headers) == 1
+    assert '4✓' in headers[0]
+    assert msg.count('  update.pkg.') == 4
+
+
+def test_summary_keeps_distinct_customers_separate():
+    """不同客户或不同渠道仍各自成组。"""
+    a = _summary('绿盟企业微信', 1, 1)
+    b = _summary('绿盟企业微信', 2, 1)
+    b['customer_name'] = '另一个客户'
+
+    msg = _build_push_summary_message([a, b])
+    headers = [ln for ln in msg.split('\n') if ln.startswith('─ ')]
+    assert len(headers) == 2
 
 
 def test_summary_folds_long_success_list_but_keeps_failures():
@@ -129,7 +152,8 @@ def test_summary_folds_long_success_list_but_keeps_failures():
     folded = 20 - SUMMARY_MAX_ITEMS_PER_GROUP
     assert f'另有 {folded} 个成功' in msg
     assert msg.count('  ✗ ') == 2, '失败条目必须全量保留'
-    assert msg.count('  ✓ ') == SUMMARY_MAX_ITEMS_PER_GROUP
+    # 成功行以文件名开头（失败行带 ✗ 前缀），只展示上限条数
+    assert sum(1 for ln in lines if ln[2:].startswith('update.pkg.')) == SUMMARY_MAX_ITEMS_PER_GROUP
     # 折叠提示在最后
     assert lines[-1].strip().startswith('… 另有')
 

@@ -214,16 +214,48 @@ def emit_push(snap: dict, rule: dict, success: bool, error: str = None,
             logger.error(f'Failed to send event notification: {e}')
 
 
+def _merge_push_summary_groups(summaries: list) -> list:
+    """Collapse groups sharing rule/customer/channel into one header line.
+
+    累加器按 (rule, channel, chain) 分组以保留事件日志里的 chain 维度，但消息
+    只展示 规则/客户/渠道 —— 同一客户同一渠道每个 chain 各占一行头会造成
+    重复（2026-11-24 用户反馈）。合并后计数相加、明细按出现顺序拼接，
+    时间取最早一条。
+    """
+    merged = {}
+    order = []
+    for s in summaries:
+        key = (s.get('rule_name', ''), s.get('customer_name', ''),
+               s.get('channel_type', ''), s.get('channel_name', ''))
+        if key not in merged:
+            m = dict(s)
+            m['items'] = list(s.get('items', []))
+            merged[key] = m
+            order.append(key)
+            continue
+        m = merged[key]
+        for field in ('total', 'success', 'failed', 'fallback'):
+            m[field] = m.get(field, 0) + s.get(field, 0)
+        m['items'].extend(s.get('items', []))
+        prev = m.get('pushed_at') or ''
+        cur = s.get('pushed_at') or ''
+        if cur and (not prev or cur < prev):
+            m['pushed_at'] = cur
+    return [merged[k] for k in order]
+
+
 def _build_push_summary_message(summaries: list) -> str:
     """Build a consolidated push summary message from all channel summaries.
 
-    每组压成一行头（规则/客户/渠道/计数/时间），明细每行一个包；每组成功/失败
-    条目各有上限，超出的折叠成一行提示。消息整体仍可能超过渠道上限，由各
-    notifier 负责分片。
+    每组压成一行头（规则/客户/渠道/计数），明细每行一个包、带上该包的推送
+    时间；每组成功/失败条目各有上限，超出的折叠成一行提示。消息整体仍可能
+    超过渠道上限，由各 notifier 负责分片。
 
     计数口径: total 是「渠道交付次数」（同一包发 N 个渠道 = N 条），不是包数。
     邮件故障转移里被备用渠道补发的失败尝试单独记 fallback,不计入失败。
     """
+    summaries = _merge_push_summary_groups(summaries)
+
     total_all = sum(s['total'] for s in summaries)
     success_all = sum(s['success'] for s in summaries)
     failed_all = sum(s['failed'] for s in summaries)
@@ -239,8 +271,6 @@ def _build_push_summary_message(summaries: list) -> str:
         customer_name = s.get('customer_name', '')
         channel_type = s.get('channel_type', '')
         channel_name = s.get('channel_name', '')
-        pushed_at = s.get('pushed_at', '')
-        pushed_cst = _utc_to_cst_display(pushed_at) or pushed_at
 
         success = s.get('success', 0)
         failed = s.get('failed', 0)
@@ -257,7 +287,7 @@ def _build_push_summary_message(summaries: list) -> str:
             counts += f" {failed}✗"
         if fallback:
             counts += f" {fallback}↻"
-        lines.append(f"─ {rule_name} / {customer_name} / {channel_display} · {counts} · {pushed_cst}")
+        lines.append(f"─ {rule_name} / {customer_name} / {channel_display} · {counts}")
 
         shown_success = 0
         shown_failed = 0
@@ -275,12 +305,17 @@ def _build_push_summary_message(summaries: list) -> str:
                     continue
                 shown_failed += 1
             fn = item.get('file_name', '')
-            ok = '✓' if item.get('success') else '✗'
+            item_ts = _utc_to_cst_display(item.get('pushed_at', '')) or ''
+            ts_prefix = f"{item_ts} " if item_ts else ''
             err = item.get('error', '')
             note = ' | ' + err if err else ''
             if item.get('failover'):
                 note += '（已由备用渠道补发）'
-            lines.append(f"  {ok} {fn}{note}")
+            # 每个包一行: 推送时间 + 文件名; 失败行用 ✗ 与错误信息区分
+            if item.get('success'):
+                lines.append(f"  {ts_prefix}{fn}{note}")
+            else:
+                lines.append(f"  {ts_prefix}✗ {fn}{note}")
         if folded_success:
             lines.append(f"  … 另有 {folded_success} 个成功（详见推送历史）")
         if folded_failed:

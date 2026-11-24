@@ -38,7 +38,8 @@ def _summary(**over):
         'rule_name': 'R', 'customer_name': 'C',
         'channel_type': 'wecom', 'channel_name': 'W',
         'pushed_at': '2026-11-10T16:10:10+00:00',
-        'items': [{'file_name': 'a.pkg', 'success': True, 'error': ''}],
+        'items': [{'file_name': 'a.pkg', 'success': True, 'error': '',
+                   'pushed_at': '2026-11-10T16:10:10+00:00'}],
     }
     s.update(over)
     return s
