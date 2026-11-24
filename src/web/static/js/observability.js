@@ -510,42 +510,62 @@ function _cveSourceUrl(url){
   return 'https://update.nsfocus.com' + (url.charAt(0) === '/' ? '' : '/') + url;
 }
 
-function _cveTableHtml(items){
-  const rows = items.map(it => {
-    const kind = it.pkg_kind === 'rule' ? '规则包' : '系统包';
-    const meta = it.cvss_version ? 'CVSS ' + escHtml(it.cvss_version)
-      : (it.meta_status === 'pending' ? '待补评分' : '');
-    const confidence = Math.round((Number(it.confidence) || 0) * 100);
-    const cnName = _cveCnName(it);
-    const desc = _cveDesc(it);
-    const nameTitle = _cveClean(it.snap_name_zh) ? '升级包描述中的漏洞名称' : (cnName ? 'CNVD 中文名称' : '');
-    const sourceUrl = _cveSourceUrl(it.source_url);
-    const file = it.file_name
-      ? (sourceUrl
-        ? `<a class="text-primary" href="${escHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">${escHtml(it.file_name)}</a>`
-        : escHtml(it.file_name))
-      : '—';
-    const version = escHtml(it.version_branch || it.package_version || '—');
-    return `<tr>
-      <td>
+function _cveLinkCells(it){
+  const kind = it.pkg_kind === 'rule' ? '规则包' : '系统包';
+  const confidence = Math.round((Number(it.confidence) || 0) * 100);
+  const sourceUrl = _cveSourceUrl(it.source_url);
+  const file = it.file_name
+    ? (sourceUrl
+      ? `<a class="text-primary" href="${escHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">${escHtml(it.file_name)}</a>`
+      : escHtml(it.file_name))
+    : '—';
+  const version = escHtml(it.version_branch || it.package_version || '—');
+  const evidence = _cveClean(it.evidence);
+  return `<td>${escHtml(it.product_name || '—')}<div class="cve-cell-sub">${kind}</div></td>
+      <td>${escHtml(it.package_type || '—')}</td>
+      <td><div>${version}</div><div class="cve-cell-sub">${file}</div><div class="cve-cell-sub">${_obsTime(it.released_at)}</div>${evidence ? `<div class="cve-evidence" title="${escHtml(evidence)}">${escHtml(evidence)}</div>` : ''}</td>
+      <td class="ta-right"><span class="cve-conf${confidence < 60 ? ' low' : ''}">${confidence}%</span></td>`;
+}
+
+function _cveHeadCells(head, span){
+  const cnName = _cveCnName(head);
+  const desc = _cveDesc(head);
+  const nameTitle = _cveClean(head.snap_name_zh) ? '升级包描述中的漏洞名称' : (cnName ? 'CNVD 中文名称' : '');
+  const meta = head.cvss_version ? 'CVSS ' + escHtml(head.cvss_version)
+    : (head.meta_status === 'pending' ? '待补评分' : '');
+  return `<td rowspan="${span}">
         <div class="cve-id-row">
-          <span class="cve-id">${escHtml(it.cve_id)}</span>
-          ${cnName ? `<span class="cve-name-inline${_cveClean(it.snap_name_zh) ? '' : ' meta'}" title="${escHtml(nameTitle)}">${escHtml(cnName)}</span>` : ''}
-          ${_cveCnvdLink(it)}
+          <span class="cve-id">${escHtml(head.cve_id)}</span>
+          ${cnName ? `<span class="cve-name-inline${_cveClean(head.snap_name_zh) ? '' : ' meta'}" title="${escHtml(nameTitle)}">${escHtml(cnName)}</span>` : ''}
+          ${_cveCnvdLink(head)}
+          ${span > 1 ? `<span class="cve-link-count" title="${span} 个升级包关联此 CVE">×${span}</span>` : ''}
         </div>
         <div class="cve-name-row">
-          <div class="cve-name${desc ? '' : ' pending'}" title="${escHtml(_cveNameHint(it) || '暂无描述')}">${escHtml(desc || '暂无描述')}</div>
+          <div class="cve-name${desc ? '' : ' pending'}" title="${escHtml(_cveNameHint(head) || '暂无描述')}">${escHtml(desc || '暂无描述')}</div>
         </div>
-        <div class="cve-evidence" title="${escHtml(it.evidence || '')}">${escHtml(it.evidence || '')}</div>
       </td>
-      <td class="cve-cell-score">${_cveScore(it.cvss_score)}
-        <div class="cve-cell-sub">${_cveSevBadge(it.severity)}${meta ? ' <span>' + meta + '</span>' : ''}</div>
-      </td>
-      <td>${escHtml(it.product_name || '—')}<div class="cve-cell-sub">${kind}</div></td>
-      <td>${escHtml(it.package_type || '—')}</td>
-      <td><div>${version}</div><div class="cve-cell-sub">${file}</div><div class="cve-cell-sub">${_obsTime(it.released_at)}</div></td>
-      <td class="ta-right"><span class="cve-conf${confidence < 60 ? ' low' : ''}">${confidence}%</span></td>
-    </tr>`;
+      <td class="cve-cell-score" rowspan="${span}">${_cveScore(head.cvss_score)}
+        <div class="cve-cell-sub">${_cveSevBadge(head.severity)}${meta ? ' <span>' + meta + '</span>' : ''}</div>
+      </td>`;
+}
+
+function _cveTableHtml(items){
+  // 同一 CVE 跨产品/升级包会出现多条关联：合并显示，CVE/评分单元格纵向跨行，
+  // 右侧按包逐行列出产品、包类型、版本/发布与置信度。
+  const groups = [];
+  const seen = {};
+  (items || []).forEach(it => {
+    const key = it.cve_id || '';
+    if (!seen[key]){
+      seen[key] = {head: it, links: []};
+      groups.push(seen[key]);
+    }
+    seen[key].links.push(it);
+  });
+  const rows = groups.map(g => {
+    const span = g.links.length;
+    const rest = g.links.slice(1).map(it => `<tr>${_cveLinkCells(it)}</tr>`).join('');
+    return `<tr class="cve-group-start">${_cveHeadCells(g.head, span)}${_cveLinkCells(g.links[0])}</tr>${rest}`;
   }).join('');
   return `<div class="obs-scroll"><table class="cve-table">
     <thead><tr><th>CVE</th><th>评分 / 严重度</th><th>设备（产品线）</th><th>升级包类型</th><th>版本 / 发布</th><th class="ta-right">置信度</th></tr></thead>

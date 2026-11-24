@@ -263,14 +263,14 @@ assert.ok(html.includes('<b>33%</b>'));
 assert.ok(html.includes('data-h="100"'));
 assert.ok(html.includes('cve-spark-critical'));
 assert.ok(html.includes('CVE-2024-0001'));
-assert.ok(html.includes('Apache &lt;Log4j&gt; remote code execution'));
+// 顶部行优先展示中文名称，英文描述仅在 title 提示中出现
 assert.ok(!html.includes('Apache <Log4j>'));
 assert.ok(html.includes('cve-top-name'));
 assert.ok(html.includes('Apache Log4j 远程代码执行漏洞'));
 assert.ok(html.includes('class="cve-cnvd"'));
 assert.ok(html.includes('href="https://www.cnvd.org.cn/flaw/show/CNVD-2024-10001"'));
 assert.ok(html.includes('CNVD-2024-10001'));
-assert.ok(!html.includes('攻击者可利用该漏洞执行任意代码。'));
+assert.ok(html.includes('攻击者可利用该漏洞执行任意代码。'));
 assert.ok(html.indexOf('cve-stats') < html.indexOf('cve-spark-wrap'));
 assert.ok(html.includes('9.8'));
 assert.ok(html.includes('2 个产品 · 系统包 + 规则包'));
@@ -315,6 +315,30 @@ assert.ok(_cveTableHtml([{cve_id:'CVE-1', source_url:'/campus/x.zip', file_name:
   .includes('https://update.nsfocus.com/campus/x.zip'));
 assert.ok(!_cveTableHtml([{cve_id:'CVE-1', cnvd_id:'javascript:alert(1)'}])
   .includes('javascript:alert(1)'));
+""")
+
+
+def test_cve_table_merges_same_cve_links():
+    """同一 CVE 的多条关联合并为一个块：CVE/评分单元格 rowspan，明细按包逐行。"""
+    _run_js("""
+const base = {package_type:'系统升级包', pkg_kind:'sys', version_branch:'5.6',
+  released_at:'2026-11-14T01:00:00Z', severity:'high', cvss_score:8.1};
+const table = _cveTableHtml([
+  {...base, cve_id:'CVE-2024-0001', description:'desc one', confidence:0.9,
+   product_name:'P1', file_name:'a.zip'},
+  {...base, cve_id:'CVE-2024-0002', description:'desc two', confidence:0.8,
+   product_name:'P2', file_name:'b.zip'},
+  {...base, cve_id:'CVE-2024-0001', description:'desc one', confidence:0.7,
+   product_name:'P3', file_name:'c.zip'},
+]);
+// CVE 单元格与评分单元格各一个 rowspan=2
+assert.equal((table.match(/rowspan="2"/g) || []).length, 2);
+// 两个 CVE 各只渲染一次头部
+assert.equal((table.match(/class="cve-id-row"/g) || []).length, 2);
+assert.equal((table.match(/class="cve-name-row"/g) || []).length, 2);
+// 同一 CVE 的第二条关联被并入第一块（P3 出现在另一个 CVE 的 P2 之前）
+assert.ok(table.indexOf('P3') < table.indexOf('P2'));
+assert.ok(table.includes('×2'));
 """)
 
 
