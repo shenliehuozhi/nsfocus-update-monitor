@@ -147,12 +147,6 @@ class EmailNotifier(BaseNotifier):
         # ── 6. 附件处理（新增详细日志）─────────────────────────
         sender_contact = self._load_sender_contact()
 
-
-        email_msg = MIMEMultipart('mixed')
-        email_msg['Subject'] = subject
-        email_msg['From'] = formataddr((from_name, smtp_user))
-        email_msg['To'] = ', '.join(to_list)
-
         # 判断是否可能附加
         attachment_possible = (
             message.file_size > 0
@@ -172,55 +166,65 @@ class EmailNotifier(BaseNotifier):
         elif message.file_size <= 0:
             log.warn('⚠️ 文件大小为0，跳过附件')
 
-        attachment_attached = False
-        if attachment_possible:
-            log.info('📥 开始下载附件...')
-            attachment_attached = self._attach_file(email_msg, message, max_attach, log)
-            if attachment_attached:
-                log.ok(f'✅ 附件已成功附加: {message.file_name}')
-                logger.info(f'[EMAIL] Attachment attached: {message.file_name}')
+        def compose(with_attachment: bool):
+            """构建邮件。with_attachment=False 时与「包大小超限」路径一致：走下载链接。"""
+            email_msg = MIMEMultipart('mixed')
+            email_msg['Subject'] = subject
+            email_msg['From'] = formataddr((from_name, smtp_user))
+            email_msg['To'] = ', '.join(to_list)
+
+            attached = False
+            if with_attachment and attachment_possible:
+                log.info('📥 开始下载附件...')
+                attached = self._attach_file(email_msg, message, max_attach, log)
+                if attached:
+                    log.ok(f'✅ 附件已成功附加: {message.file_name}')
+                    logger.info(f'[EMAIL] Attachment attached: {message.file_name}')
+                else:
+                    log.warn(f'⚠️ 附件下载失败，将在正文中显示下载链接')
+                    logger.warning(f'[EMAIL] Attachment download failed: {message.file_name}')
+            elif with_attachment:
+                log.info('⏭️ 不满足附件附加条件，跳过')
+
+            # ── 7. 构建HTML正文（含下载提示）─────────────────────
+            # 按钮只在无附件时显示;有附件时改为在 MD5 校验段后用文字提示兜底
+            if message.product_name:
+                html_body = _format_html_body(message, message.is_rollback, sender_contact=sender_contact, show_download_btn=not attached)
             else:
-                log.warn(f'⚠️ 附件下载失败，将在正文中显示下载链接')
-                logger.warning(f'[EMAIL] Attachment download failed: {message.file_name}')
-        else:
-            log.info('⏭️ 不满足附件附加条件，跳过')
-
-        # ── 7. 构建HTML正文（含下载提示）─────────────────────
-        # 按钮只在无附件时显示;有附件时改为在 MD5 校验段后用文字提示兜底
-        if message.product_name:
-            html_body = _format_html_body(message, message.is_rollback, sender_contact=sender_contact, show_download_btn=not attachment_attached)
-        else:
-            # 系统通知:纯文本正文,不渲染产品元数据/MD5 校验段
-            import html as _html
-            html_body = message.description_html or (
-                '<div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\','
-                'sans-serif;font-size:14px;color:#333;line-height:1.6">'
-                + _html.escape(message.description_full or '').replace('\n', '<br/>')
-                + '</div>'
-            )
-        if message.product_name and not message.is_rollback:
-            md5_guide = f'''
-            <div style="margin-top:12px;padding:12px;background:#f0f8ff;border-radius:4px;border-left:4px solid #1e90ff;font-size:13px;color:#333">
-                <strong style="color:#1e90ff">🔍 MD5 校验</strong><br/>
-                <span style="color:#666">建议下载后校验文件完整性：</span><br/>
-                <strong>Linux/macOS：</strong><code style="background:#e8e8e8;padding:2px 6px;border-radius:3px;font-family:monospace">md5sum {message.file_name}</code><br/>
-                <strong>Windows：</strong><code style="background:#e8e8e8;padding:2px 6px;border-radius:3px;font-family:monospace">certutil -hashfile {message.file_name} MD5</code><br/>
-                预期值：<code style="background:#e8e8e8;padding:2px 6px;border-radius:3px;font-family:monospace">{message.md5_hash}</code>
-            </div>
-            '''
-            # 兜底文字:仅在有附件时显示,告诉用户附件有问题可走链接(替代按钮)
-            fallback_note = ''
-            if attachment_attached and message.download_url:
-                fallback_note = f'''
-                <p style="color:#d0021b;font-size:14px;margin:16px 0 8px 0;padding:10px;background:#fff3cd;border-radius:4px;border-left:4px solid #d0021b">
-                ⚠️ 如果附件下载失败或者校验异常，可以通过此链接直接下载附件：<a href="{message.download_url}" style="color:#d0021b;font-weight:bold">点此下载</a>
-                </p>
+                # 系统通知:纯文本正文,不渲染产品元数据/MD5 校验段
+                import html as _html
+                html_body = message.description_html or (
+                    '<div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\','
+                    'sans-serif;font-size:14px;color:#333;line-height:1.6">'
+                    + _html.escape(message.description_full or '').replace('\n', '<br/>')
+                    + '</div>'
+                )
+            if message.product_name and not message.is_rollback:
+                md5_guide = f'''
+                <div style="margin-top:12px;padding:12px;background:#f0f8ff;border-radius:4px;border-left:4px solid #1e90ff;font-size:13px;color:#333">
+                    <strong style="color:#1e90ff">🔍 MD5 校验</strong><br/>
+                    <span style="color:#666">建议下载后校验文件完整性：</span><br/>
+                    <strong>Linux/macOS：</strong><code style="background:#e8e8e8;padding:2px 6px;border-radius:3px;font-family:monospace">md5sum {message.file_name}</code><br/>
+                    <strong>Windows：</strong><code style="background:#e8e8e8;padding:2px 6px;border-radius:3px;font-family:monospace">certutil -hashfile {message.file_name} MD5</code><br/>
+                    预期值：<code style="background:#e8e8e8;padding:2px 6px;border-radius:3px;font-family:monospace">{message.md5_hash}</code>
+                </div>
                 '''
+                # 兜底文字:仅在有附件时显示,告诉用户附件有问题可走链接(替代按钮)
+                fallback_note = ''
+                if attached and message.download_url:
+                    fallback_note = f'''
+                    <p style="color:#d0021b;font-size:14px;margin:16px 0 8px 0;padding:10px;background:#fff3cd;border-radius:4px;border-left:4px solid #d0021b">
+                    ⚠️ 如果附件下载失败或者校验异常，可以通过此链接直接下载附件：<a href="{message.download_url}" style="color:#d0021b;font-weight:bold">点此下载</a>
+                    </p>
+                    '''
 
-            combined = md5_guide + fallback_note
-            html_body = html_body.replace('</table>\n</td></tr>', f'</table>\n{combined}\n</td></tr>', 1)
+                combined = md5_guide + fallback_note
+                html_body = html_body.replace('</table>\n</td></tr>', f'</table>\n{combined}\n</td></tr>', 1)
 
-        email_msg.attach(MIMEText(html_body, 'html', 'utf-8'))
+            email_msg.attach(MIMEText(html_body, 'html', 'utf-8'))
+            return email_msg, attached
+
+        email_msg, attachment_attached = compose(True)
 
         # ── 8. SMTP 发送（已有日志）─────────────────────────────
         log.info(f'📤 开始SMTP发送: {smtp_host}:{smtp_port} (加密: {config.get("smtp_encryption", "ssl")})')
@@ -264,14 +268,32 @@ class EmailNotifier(BaseNotifier):
             server.login(smtp_user, smtp_password)
             log.info(f'✅ 登录成功 ({(time.monotonic()-t_login)*1000:.0f}ms)')
 
-            payload_size = len(email_msg.as_string().encode('utf-8'))
-            log.info(f'📨 发送邮件 (大小: {payload_size//1024}KB, 附件: {"有" if attachment_attached else "无"})')
-            t_send = time.monotonic()
-            logger.info('[EMAIL] Before sendmail')
+            def send_once(msg, attached):
+                payload_size = len(msg.as_string().encode('utf-8'))
+                log.info(f'📨 发送邮件 (大小: {payload_size//1024}KB, 附件: {"有" if attached else "无"})')
+                t_send = time.monotonic()
+                logger.info('[EMAIL] Before sendmail')
+                refused = server.sendmail(smtp_user, to_list, msg.as_string())
+                logger.info('[EMAIL] After sendmail, refused=' + str(refused))
+                log.info(f'✅ 发送完成 ({(time.monotonic()-t_send)*1000:.0f}ms)')
+                return refused
 
-            refused = server.sendmail(smtp_user, to_list, email_msg.as_string())
-            logger.info('[EMAIL] After sendmail, refused=' + str(refused))
-            log.info(f'✅ 发送完成 ({(time.monotonic()-t_send)*1000:.0f}ms)')
+            try:
+                refused = send_once(email_msg, attachment_attached)
+            except smtplib.SMTPDataError as e:
+                # 对端以尺寸类错误拒收带附件的邮件时，去掉附件重发一次（与「包大小超限」同等效果）。
+                # 仅在系统日志记录降级，不在正文里提示，避免收件人看到额外的降级说明。
+                if not attachment_attached or not self._is_size_reject(e):
+                    raise
+                log.warn(f'⚠️ 对端拒收带附件邮件({e.smtp_code})，按附件超限处理，改为无附件重发')
+                logger.warning(f'[EMAIL] DATA rejected with attachment ({e.smtp_code} {e.smtp_error}); '
+                               f'retrying without attachment')
+                try:
+                    server.rset()
+                except Exception:
+                    pass
+                email_msg, attachment_attached = compose(False)
+                refused = send_once(email_msg, False)
 
             if refused:
                 refused_str = '; '.join(f'{rcpt}={code} {msg}' for rcpt, (code, msg) in refused.items())
@@ -325,6 +347,21 @@ class EmailNotifier(BaseNotifier):
                     server.quit()
                 except Exception:
                     pass
+
+    @staticmethod
+    def _is_size_reject(exc) -> bool:
+        """DATA 阶段被拒是否可归因于邮件/附件体积超限。
+
+        552 是 RFC 823 的「存储/尺寸超限」；部分对端用 550/554 并在文本里说明
+        size / too large / exceed / limit 等，一并识别。
+        """
+        code = getattr(exc, 'smtp_code', 0) or 0
+        if code == 552:
+            return True
+        text = str(getattr(exc, 'smtp_error', '') or '').lower()
+        return any(k in text for k in (
+            'size', 'large', 'exceed', 'limit', 'too big', 'capacity', 'quota',
+        ))
 
     def check_credentials(self, config: dict) -> tuple[bool, str]:
         """只做 SMTP 连接 + 登录，不发任何邮件。供每日渠道体检调用。

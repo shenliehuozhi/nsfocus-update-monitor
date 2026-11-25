@@ -484,6 +484,95 @@ def test_no_attachment_when_file_too_large(email_notifier, base_msg, base_config
 
 
 # ============================================================================
+# 附件被对端以尺寸超限拒收 → 去掉附件重发一次
+# ============================================================================
+
+def _attachment_count(raw):
+    from email import message_from_string
+    parsed = message_from_string(raw)
+    return sum(1 for p in parsed.get_payload() if p.get_content_maintype() == 'application')
+
+
+def test_size_reject_retries_without_attachment(email_notifier, base_msg, base_config, in_memory_db):
+    """552 尺寸超限 → 第二次发不附件,正文保留下载链接,且不暴露降级提示。"""
+    base_config['attachment_max_mb'] = 40
+    server = MagicMock()
+    server.sendmail.side_effect = [smtplib.SMTPDataError(552, b'message too large'), {}]
+    resp_mock = MagicMock()
+    resp_mock.status_code = 200
+    resp_mock.headers = {}
+    resp_mock.content = b'fake-attachment-content'
+
+    with patch('src.notifiers.email.smtplib.SMTP_SSL', return_value=server), \
+         patch('src.notifiers.email.requests.get', return_value=resp_mock):
+        result = email_notifier.send(base_msg, base_config)
+
+    assert result.success is True
+    assert server.sendmail.call_count == 2
+    server.rset.assert_called_once()
+    first_raw = server.sendmail.call_args_list[0][0][2]
+    second_raw = server.sendmail.call_args_list[1][0][2]
+    assert _attachment_count(first_raw) == 1
+    assert _attachment_count(second_raw) == 0
+    from email import message_from_string
+    body = message_from_string(second_raw).get_payload(0).get_payload(decode=True).decode('utf-8')
+    assert base_msg.download_url in body
+    assert '降级' not in body
+    assert '超限' not in body
+
+
+def test_size_reject_keyword_on_550_also_retries(email_notifier, base_msg, base_config, in_memory_db):
+    """非 552 但错误文本说明 size exceeded 也按超限降级重发。"""
+    server = MagicMock()
+    server.sendmail.side_effect = [smtplib.SMTPDataError(550, b'5.2.3 message size exceeded'), {}]
+    resp_mock = MagicMock()
+    resp_mock.status_code = 200
+    resp_mock.headers = {}
+    resp_mock.content = b'x' * 64
+
+    with patch('src.notifiers.email.smtplib.SMTP_SSL', return_value=server), \
+         patch('src.notifiers.email.requests.get', return_value=resp_mock):
+        result = email_notifier.send(base_msg, base_config)
+
+    assert result.success is True
+    assert server.sendmail.call_count == 2
+    assert _attachment_count(server.sendmail.call_args_list[1][0][2]) == 0
+
+
+def test_non_size_data_error_not_retried(email_notifier, base_msg, base_config, in_memory_db):
+    """与尺寸无关的 DATA 拒绝不重发，直接返回失败。"""
+    server = MagicMock()
+    server.sendmail.side_effect = smtplib.SMTPDataError(550, b'blocked as spam')
+    resp_mock = MagicMock()
+    resp_mock.status_code = 200
+    resp_mock.headers = {}
+    resp_mock.content = b'x' * 64
+
+    with patch('src.notifiers.email.smtplib.SMTP_SSL', return_value=server), \
+         patch('src.notifiers.email.requests.get', return_value=resp_mock):
+        result = email_notifier.send(base_msg, base_config)
+
+    assert result.success is False
+    assert server.sendmail.call_count == 1
+    server.rset.assert_not_called()
+
+
+def test_size_reject_without_attachment_not_retried(email_notifier, base_msg, base_config, in_memory_db):
+    """本来就没附件时，552 不触发重发。"""
+    base_msg.file_size = 0
+    server = MagicMock()
+    server.sendmail.side_effect = smtplib.SMTPDataError(552, b'message too large')
+
+    with patch('src.notifiers.email.smtplib.SMTP_SSL', return_value=server), \
+         patch('src.notifiers.email.requests.get') as mock_get:
+        result = email_notifier.send(base_msg, base_config)
+
+    assert result.success is False
+    assert server.sendmail.call_count == 1
+    mock_get.assert_not_called()
+
+
+# ============================================================================
 # _attach_file — direct tests
 # ============================================================================
 

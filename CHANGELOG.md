@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 2026-11-25
+
+- 邮件推送：对端在 DATA 阶段以体积超限拒收带附件邮件（552，或 550/554 且文本含 size/too large/exceed/limit 等）时，自动去掉附件重发一次，正文回退为下载链接——与「包大小超过附件限制」时的不带附件邮件一致；降级只在系统日志记录，不在邮件正文加任何提示。与尺寸无关的拒收不重发，避免无谓重复投递。
+
 ### 2026-11-24
 
 - 修复采集/发现跳转 `/update/upLic` 后 Session 被静默污染的问题：采集每次抓取检查完整 redirect 链，命中即中止本轮并将 Session 标记为「污染」；`/validate` 改用与预检一致的污染检测（upLic 链 + 响应含 `downloadsVm/id`），不再把污染 Session 恢复为 active；每个采集周期开始时重建 collector 的 HTTP 会话，避免上下文 cookie 跨轮残留。
