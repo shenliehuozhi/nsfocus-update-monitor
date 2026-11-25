@@ -305,6 +305,8 @@ function renderEventsTableRow(e, scope){
   else if(t === 'push_success') title = (m.product_name||'')+(m.file_name?` ${m.file_name}`:'')+(m.success===false?' 推送失败':' 推送成功');
   else if(t === 'login_bruteforce') title = `IP ${m.ip||'?'} 失败 ${m.count||0} 次`;
   else if(t === 'channel_error') title = '渠道体检失败: '+(m.failures||[]).length+' 个'+((m.failures&&m.failures[0])?` (${m.failures[0].channel_name||m.failures[0].channel_type||''})`:'');
+  else if(t === 'release_overdue') title = m.title || '升级包发布超期';
+  else if(t === 'release_recovered') title = m.title || '升级包已恢复发布';
   else if(t === 'site_unavailable') title = '站点不可用: '+(m.error||m.url||'update.nsfocus.com');
   else if(t === 'site_recovered') title = '站点已恢复: '+(m.url||'update.nsfocus.com');
   else if(typeof e.message === 'string') title = e.message.split('\n')[0].slice(0, 100);
@@ -334,6 +336,9 @@ function renderEventsTableRow(e, scope){
       ${m.source?`<span><b>来源:</b> ${escHtml(m.source)}</span>`:''}
       ${m.ip?`<span><b>IP:</b> ${escHtml(m.ip)}</span>`:''}
       ${m.count?`<span><b>失败次数:</b> ${m.count}</span>`:''}
+      ${m.expected_days?`<span><b>预期间隔:</b> ${m.expected_days} 天</span>`:''}
+      ${m.overdue_days?`<span><b>超期/观察:</b> ${m.overdue_days} 天</span>`:''}
+      ${m.last_published_at?`<span><b>最后发布:</b> ${escHtml(String(m.last_published_at).slice(0,10))}</span>`:''}
       ${e.acked_at?`<span><b>已读:</b> ${escHtml(serverTime(e.acked_at, true))}</span>`:''}
       ${e.resolved_at?`<span><b>已解决:</b> ${escHtml(serverTime(e.resolved_at, true))}${e.resolved_by?' · '+escHtml(e.resolved_by):''}</span>`:''}
     </div>

@@ -315,6 +315,8 @@ async function settings(){
               <label class="cfg-event-label"><input type="checkbox" class="cfg-event-type" value="session_error" ${(cfg.event_types||[]).includes('session_error')?'checked':''}> Session异常</label>
               <label class="cfg-event-label"><input type="checkbox" class="cfg-event-type" value="channel_error" ${(cfg.event_types||[]).includes('channel_error')?'checked':''}> 渠道体检失败</label>
               <label class="cfg-event-label"><input type="checkbox" class="cfg-event-type" value="delivery_error" ${(cfg.event_types||[]).includes('delivery_error')?'checked':''}> 投递终止</label>
+              <label class="cfg-event-label"><input type="checkbox" class="cfg-event-type" value="release_overdue" ${(cfg.event_types||[]).includes('release_overdue')?'checked':''}> 升级包超期</label>
+              <label class="cfg-event-label"><input type="checkbox" class="cfg-event-type" value="release_recovered" ${(cfg.event_types||[]).includes('release_recovered')?'checked':''}> 升级包恢复</label>
             </div>
             <p class="cfg-hint">推送汇总合并本 cycle 所有推送成功/失败详情(单条不再发);采集完成=cycle 末汇总;空=全部启用</p>
           </div>

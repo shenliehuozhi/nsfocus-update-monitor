@@ -1145,6 +1145,108 @@ def emit_network_error(errors: list, source: str = 'collector'):
             logger.error(f'Failed to send network error notification: {e}')
 
 
+def _build_release_watch_message(overdue: list, recovered: list) -> str:
+    from src.notifiers.base import _utc_to_cst_display
+    cst_now = _utc_to_cst_display(datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%S'))
+
+    lines = []
+    if overdue:
+        lines.append('【升级包发布超期】')
+        lines.append(f'检测时间：{cst_now}')
+        lines.append('')
+        ordered = sorted(
+            overdue,
+            key=lambda a: (a.get('severity') != 'CRITICAL',
+                           -float(a.get('overdue_days') or 0)),
+        )
+        for i, a in enumerate(ordered[:30], 1):
+            icon = '🔴' if a.get('severity') == 'CRITICAL' else '⚠️'
+            lines.append(f"{i}. {icon} {a.get('severity')} {a.get('title', '')}")
+            if a.get('kind') == 'never_collected':
+                lines.append(f"   已观察 {float(a.get('overdue_days') or 0):.0f} 天，"
+                             f"仍未采到任何包")
+            else:
+                lines.append(f"   预期间隔 {float(a.get('expected_days') or 0):.0f} 天，"
+                             f"已 {float(a.get('overdue_days') or 0):.0f} 天未发布；"
+                             f"最后发布 {str(a.get('last_published_at') or '')[:10]}")
+            lines.append(f"   URL: {a.get('source_url', '')}")
+        if len(ordered) > 30:
+            lines.append(f"... 还有 {len(ordered) - 30} 条")
+        lines.extend(['',
+                      '建议：先核对产品管理里的路径是否变更；若厂商已停止该版本发布，'
+                      '可在事件中心将该告警标记为已解决。'])
+
+    if recovered:
+        if lines:
+            lines.append('')
+        lines.append('【已恢复发布】')
+        for a in recovered[:20]:
+            lines.append(f"- {a.get('title', a.get('source_url', ''))}")
+        if len(recovered) > 20:
+            lines.append(f"... 还有 {len(recovered) - 20} 条")
+
+    return '\n'.join(lines)
+
+
+def emit_release_watch(overdue: list, recovered: list = (), *, send: bool = True):
+    """记录发布节奏告警/恢复事件，并按需发送一条汇总通知。
+
+    事件记录始终写入（事件中心可见）；send/is_event_enabled 只控制 IM 通知。
+    """
+    for a in overdue or []:
+        log_event(
+            event_type='release_overdue',
+            severity=a.get('severity', 'WARNING'),
+            product_name=a.get('product_name', ''),
+            source_url=a.get('source_url', ''),
+            message={
+                'title': a.get('title', ''),
+                'kind': a.get('kind', ''),
+                'source_id': a.get('source_id'),
+                'chain': a.get('chain', []),
+                'expected_days': a.get('expected_days', 0),
+                'overdue_days': a.get('overdue_days', 0),
+                'last_published_at': a.get('last_published_at', ''),
+                'sample_count': a.get('sample_count', 0),
+                'first_seen_at': a.get('first_seen_at', ''),
+            },
+        )
+    for a in recovered or []:
+        log_event(
+            event_type='release_recovered',
+            severity='INFO',
+            product_name=a.get('product_name', ''),
+            source_url=a.get('source_url', ''),
+            message={
+                'title': a.get('title', ''),
+                'kind': 'recovered',
+                'source_id': a.get('source_id'),
+                'chain': a.get('chain', []),
+                'last_published_at': a.get('last_published_at', ''),
+            },
+        )
+
+    if not send or not (overdue or recovered):
+        return
+    notify_overdue = [a for a in overdue
+                      if is_event_enabled('release_overdue')]
+    notify_recovered = [a for a in recovered
+                        if is_event_enabled('release_recovered')]
+    if not notify_overdue and not notify_recovered:
+        return
+    channel = get_notify_channel()
+    if not channel:
+        return
+
+    text = _build_release_watch_message(notify_overdue, notify_recovered)
+    result = _deliver_event(channel, '绿盟监控 - 升级包发布提醒', text,
+                            tag='Release watch')
+    if result is not None and result.success:
+        logger.info(f'Release watch notification sent: '
+                    f'overdue={len(notify_overdue)}, '
+                    f'recovered={len(notify_recovered)}')
+
+
 def emit_login_bruteforce(ip: str, count: int, recent_failures: list):
     """检测到同一 IP 连续登录失败 ≥3 次时调用（由 log_scanner 触发）"""
     event_type = 'login_bruteforce'

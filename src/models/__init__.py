@@ -35,6 +35,9 @@ def init_all_tables():
     from src.models import event_log
     event_log.create_tables(db)
 
+    from src.models import release_watch
+    release_watch.create_tables(db)
+
     from src.models import site_probe
     site_probe.create_tables(db)
 

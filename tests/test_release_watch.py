@@ -1,0 +1,291 @@
+"""发布节奏学习与超期告警。"""
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from src.core.release_watch import (
+    _full_url, learn_cadence, never_collected_severity, overdue_thresholds,
+    severity_for,
+)
+
+NOW = datetime(2026, 11, 25, 8, 0, tzinfo=timezone.utc)
+BASE = 'https://update.nsfocus.com'
+
+
+@pytest.fixture
+def db(tmp_path, monkeypatch):
+    import src.models.database as db_mod
+
+    monkeypatch.setattr(db_mod, 'DB_PATH', str(tmp_path / 'nsfocus.db'))
+    if hasattr(db_mod._local, 'conn'):
+        monkeypatch.setattr(db_mod._local, 'conn', None)
+    db_mod.get_db()
+    from src.models import init_all_tables
+    init_all_tables()
+    # 种子会灌入真实产品，测试里只要自建数据
+    db_mod.execute("DELETE FROM content_sources")
+    return db_mod
+
+
+def _dt(days, hours=0):
+    return NOW + timedelta(days=days, hours=hours)
+
+
+def _seed_source(sid=1, name='测试产品', paths=None, last_collected=None,
+                 health='ok'):
+    from src.models.database import execute
+
+    pkg = {'types': ['rule'], 'paths': paths or [], 'modes': {}}
+    execute(
+        "INSERT INTO content_sources "
+        "(id, name, source_type, is_active, created_at, last_collected_at, "
+        " health_status, package_type_discovered) "
+        "VALUES (?, ?, 'nsfocus', 1, '2026-01-01 00:00:00', ?, ?, ?)",
+        (sid, name, (last_collected or NOW).strftime('%Y-%m-%d %H:%M:%S'),
+         health, json.dumps(pkg, ensure_ascii=False)),
+    )
+
+
+def _path(slug, version='V1', pkg='规则升级包', types=None):
+    return {
+        'url': f'/update/test/{slug}',
+        'chain': ['测试产品', '列表', version, pkg],
+        'types': types or ['rule'],
+    }
+
+
+def _seed_snapshot(sid, slug, published, status='active'):
+    from src.models.database import execute
+
+    url = _full_url(f'/update/test/{slug}')
+    execute(
+        "INSERT INTO snapshots "
+        "(source_id, product_name, version_branch, package_type, file_name, "
+        " md5_hash, published_at, source_url, path_id, status, "
+        " first_seen_at, last_seen_at) "
+        "VALUES (?, '测试产品', 'V1', 'rule', ?, ?, ?, ?, 'pid', ?, "
+        "        ?, ?)",
+        (sid, f'{slug}-{published}.bin', f'md5-{slug}-{published}', published,
+         url, status,
+         published, published),
+    )
+
+
+def _make_overdue_source(sid=1):
+    _seed_source(sid, paths=[_path('rule')], last_collected=NOW)
+    for days in (-50, -40, -30, -20):
+        _seed_snapshot(sid, 'rule', _dt(days).strftime('%Y-%m-%d %H:%M:%S'))
+
+
+def _events(event_type=None):
+    from src.models.database import query
+    sql = "SELECT * FROM system_event_log"
+    params = ()
+    if event_type:
+        sql += " WHERE event_type = ?"
+        params = (event_type,)
+    sql += " ORDER BY id"
+    return query(sql, params)
+
+
+def _update_health(sid, now):
+    from src.models.database import execute
+    execute("UPDATE content_sources SET last_collected_at=?, health_status='ok' "
+            "WHERE id=?", (now.strftime('%Y-%m-%d %H:%M:%S'), sid))
+
+
+# ── 纯函数 ────────────────────────────────────────────────────────────────
+
+def test_learn_cadence_uses_median_gap():
+    dates = ['2026-01-01', '2026-01-08', '2026-01-15', '2026-01-22',
+             '2026-01-29']
+    assert learn_cadence(dates) == (7.0, 5)
+
+
+def test_learn_cadence_collapses_same_day_and_orders():
+    dates = ['2026-01-08', '2026-01-01', '2026-01-01', '2026-01-15',
+             '2026-01-22']
+    assert learn_cadence(dates) == (7.0, 4)
+
+
+def test_learn_cadence_needs_four_distinct_dates():
+    assert learn_cadence(['2026-01-01', '2026-01-08', '2026-01-15']) == (None, 3)
+    assert learn_cadence([]) == (None, 0)
+
+
+def test_severity_bands():
+    assert overdue_thresholds(1) == (6.0, 30.0)
+    assert severity_for(5, 1) == ''
+    assert severity_for(7, 1) == 'WARNING'
+    assert severity_for(31, 1) == 'CRITICAL'
+    assert severity_for(44, 30) == ''
+    assert severity_for(46, 30) == 'WARNING'
+    assert severity_for(91, 30) == 'CRITICAL'
+
+
+def test_never_collected_severity():
+    assert never_collected_severity(13) == ''
+    assert never_collected_severity(14) == 'WARNING'
+    assert never_collected_severity(30) == 'CRITICAL'
+
+
+def test_full_url_matches_collector_rules():
+    assert _full_url('/update/a') == BASE + '/update/a'
+    assert _full_url('update/a') == BASE + '/update/a'
+    assert _full_url('https://example.com/a') == 'https://example.com/a'
+    assert _full_url('//example.com/a') == '//example.com/a'
+
+
+# ── 集成：超期 → 升级 → 恢复 ──────────────────────────────────────────────
+
+def test_overdue_warning_escalates_then_recovers(db):
+    from src.core.release_watch import check_release_cadence
+
+    _make_overdue_source()
+
+    stats = check_release_cadence(now=NOW, notify=False)
+    assert stats['overdue'] == 1
+    events = _events('release_overdue')
+    assert len(events) == 1
+    assert events[0]['severity'] == 'WARNING'
+    msg = json.loads(events[0]['message'])
+    assert msg['kind'] == 'overdue'
+    assert msg['expected_days'] == 10.0
+    assert msg['overdue_days'] == 20.0
+
+    # 同一级别 7 天内不重发
+    check_release_cadence(now=NOW + timedelta(days=1), notify=False)
+    assert len(_events('release_overdue')) == 1
+
+    # 超过 3 倍间隔且 >= 30 天 → CRITICAL，旧告警自动关闭
+    later = NOW + timedelta(days=15)
+    _update_health(1, later)
+    stats = check_release_cadence(now=later, notify=False)
+    assert stats['overdue'] == 1
+    events = _events('release_overdue')
+    assert len(events) == 2
+    assert events[0]['resolved_at'] is not None
+    assert events[1]['severity'] == 'CRITICAL'
+    assert events[1]['resolved_at'] is None
+
+    # 收到新包 → 自动恢复
+    recovered_at = later + timedelta(days=1)
+    _seed_snapshot(1, 'rule', recovered_at.strftime('%Y-%m-%d %H:%M:%S'))
+    _update_health(1, recovered_at)
+    stats = check_release_cadence(now=recovered_at, notify=False)
+    assert stats['recovered'] == 1
+    assert len(_events('release_recovered')) == 1
+    assert all(e['resolved_at'] is not None for e in _events('release_overdue'))
+    from src.models.database import query
+    state = query("SELECT * FROM release_watch_state")[0]
+    assert state['severity'] == ''
+
+
+def test_old_branch_with_newer_sibling_is_ignored(db):
+    from src.core.release_watch import check_release_cadence
+
+    _seed_source(1, paths=[_path('old', 'V1'), _path('new', 'V2')],
+                 last_collected=NOW)
+    # 旧分支停在 200 天前
+    for days in (-230, -220, -210, -200):
+        _seed_snapshot(1, 'old', _dt(days).strftime('%Y-%m-%d %H:%M:%S'))
+    # 同类型新分支仍在更新
+    for days in (-40, -20, -10, -1):
+        _seed_snapshot(1, 'new', _dt(days).strftime('%Y-%m-%d %H:%M:%S'))
+
+    stats = check_release_cadence(now=NOW, notify=False)
+    assert stats['overdue'] == 0
+    assert _events('release_overdue') == []
+
+
+def test_history_chain_is_skipped(db):
+    from src.core.release_watch import check_release_cadence
+
+    path = _path('hist')
+    path['chain'] = ['测试产品', '历史版本列表', 'V0', '规则升级包']
+    _seed_source(1, paths=[path], last_collected=NOW)
+    for days in (-50, -40, -30, -20):
+        _seed_snapshot(1, 'hist', _dt(days).strftime('%Y-%m-%d %H:%M:%S'))
+
+    stats = check_release_cadence(now=NOW, notify=False)
+    assert stats['overdue'] == 0
+
+
+def test_unhealthy_source_does_not_alert_or_recover(db):
+    from src.models.database import query
+    from src.core.release_watch import check_release_cadence
+
+    _make_overdue_source()
+    check_release_cadence(now=NOW, notify=False)
+    assert query("SELECT severity FROM release_watch_state")[0]['severity'] == 'WARNING'
+
+    # 采集停摆 10 天：不新增、不恢复
+    stopped = NOW + timedelta(days=10)
+    from src.models.database import execute
+    execute("UPDATE content_sources SET last_collected_at=? WHERE id=1",
+            ((NOW - timedelta(days=10)).strftime('%Y-%m-%d %H:%M:%S'),))
+    stats = check_release_cadence(now=stopped, notify=False)
+    assert stats['overdue'] == 0
+    assert stats['recovered'] == 0
+    assert query("SELECT severity FROM release_watch_state")[0]['severity'] == 'WARNING'
+
+
+# ── 集成：从未采到数据 ────────────────────────────────────────────────────
+
+def test_never_collected_only_watches_urls_added_after_baseline(db):
+    from src.models.database import execute
+    from src.core.release_watch import check_release_cadence
+
+    data_path = _path('data', 'V1')
+    empty_path = _path('empty', 'V1')
+    _seed_source(1, paths=[data_path, empty_path], last_collected=NOW)
+    for days in (-40, -30, -20, -1):
+        _seed_snapshot(1, 'data', _dt(days).strftime('%Y-%m-%d %H:%M:%S'))
+
+    # 首次运行：两条路径都静默建基线
+    stats = check_release_cadence(now=NOW, notify=False)
+    assert stats['overdue'] == 0
+    assert stats['baselined'] == 2
+
+    # 即使等 60 天，上线时已存在的空路径也不报
+    day60 = NOW + timedelta(days=60)
+    _seed_snapshot(1, 'data', day60.strftime('%Y-%m-%d %H:%M:%S'))
+    _update_health(1, day60)
+    stats = check_release_cadence(now=day60, notify=False)
+    assert stats['overdue'] == 0
+
+    # 新出现的空路径（例如厂商改 URL 后被重新发现）进入观察期
+    new_empty = _path('new-empty', 'V1')
+    pkg = {'types': ['rule'], 'paths': [data_path, empty_path, new_empty],
+           'modes': {}}
+    execute("UPDATE content_sources SET package_type_discovered=? WHERE id=1",
+            (json.dumps(pkg, ensure_ascii=False),))
+    day61 = NOW + timedelta(days=61)
+    _seed_snapshot(1, 'data', day61.strftime('%Y-%m-%d %H:%M:%S'))
+    _update_health(1, day61)
+    check_release_cadence(now=day61, notify=False)
+    assert _events('release_overdue') == []
+
+    # 观察 15 天仍为空 → WARNING
+    day76 = NOW + timedelta(days=76)
+    _seed_snapshot(1, 'data', day76.strftime('%Y-%m-%d %H:%M:%S'))
+    _update_health(1, day76)
+    stats = check_release_cadence(now=day76, notify=False)
+    assert stats['overdue'] == 1
+    events = _events('release_overdue')
+    assert len(events) == 1
+    assert events[0]['severity'] == 'WARNING'
+    msg = json.loads(events[0]['message'])
+    assert msg['kind'] == 'never_collected'
+
+    # 观察 31 天 → CRITICAL
+    day92 = NOW + timedelta(days=92)
+    _seed_snapshot(1, 'data', day92.strftime('%Y-%m-%d %H:%M:%S'))
+    _update_health(1, day92)
+    stats = check_release_cadence(now=day92, notify=False)
+    assert stats['overdue'] == 1
+    events = _events('release_overdue')
+    assert len(events) == 2
+    assert events[1]['severity'] == 'CRITICAL'
+    assert events[0]['resolved_at'] is not None

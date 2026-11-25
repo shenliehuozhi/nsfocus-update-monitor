@@ -1,0 +1,88 @@
+"""升级包发布节奏的学习状态。
+
+每 (source_id, url) 一行：
+- first_seen_at  本功能首次看到该路径的时间（"从未采到数据"的宽限期基线）
+- baseline       1=功能上线时已存在的路径，静默建立基线，不报"从未采到数据"
+                 0=上线后新增 / URL 变更后的路径，宽限期内仍为空才告警
+- last_package_at / cadence_days / sample_count  最近一次学习结果
+- severity / last_alert_at  当前告警级别和上次通知时间（升级 / 去重 / 恢复用）
+
+状态表不参与业务采集，只服务于超期提醒；删掉后下一次运行会重新建立基线。
+"""
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS release_watch_state (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    product_name TEXT DEFAULT '',
+    chain TEXT DEFAULT '[]',
+    first_seen_at TEXT NOT NULL,
+    last_package_at TEXT DEFAULT '',
+    cadence_days REAL DEFAULT 0,
+    sample_count INTEGER DEFAULT 0,
+    baseline INTEGER DEFAULT 1,
+    severity TEXT DEFAULT '',
+    last_alert_at TEXT DEFAULT '',
+    last_checked_at TEXT DEFAULT '',
+    UNIQUE(source_id, url)
+)
+"""
+
+INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_release_watch_severity "
+    "ON release_watch_state(severity, last_checked_at)",
+]
+
+
+def create_tables(db):
+    db.execute(SCHEMA)
+    for idx in INDEXES:
+        db.execute(idx)
+
+
+def load_states() -> dict:
+    """返回 {(source_id, url): row}，供一次检查批量读写。"""
+    from src.models.database import query
+    rows = query("SELECT * FROM release_watch_state")
+    return {(int(r['source_id']), r['url']): r for r in rows}
+
+
+def save_state(source_id: int, url: str, *, product_name: str,
+               chain: list, first_seen_at: str, baseline: int,
+               last_package_at: str, cadence_days: float, sample_count: int,
+               severity: str, last_alert_at: str, last_checked_at: str) -> None:
+    import json
+    from src.models.database import execute
+
+    execute(
+        """INSERT INTO release_watch_state
+           (source_id, url, product_name, chain, first_seen_at,
+            last_package_at, cadence_days, sample_count, baseline,
+            severity, last_alert_at, last_checked_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(source_id, url) DO UPDATE SET
+               product_name = excluded.product_name,
+               chain = excluded.chain,
+               last_package_at = excluded.last_package_at,
+               cadence_days = excluded.cadence_days,
+               sample_count = excluded.sample_count,
+               severity = excluded.severity,
+               last_alert_at = excluded.last_alert_at,
+               last_checked_at = excluded.last_checked_at""",
+        (source_id, url, product_name or '',
+         json.dumps(chain or [], ensure_ascii=False),
+         first_seen_at, last_package_at or '', float(cadence_days or 0),
+         int(sample_count or 0), int(baseline), severity or '',
+         last_alert_at or '', last_checked_at or ''),
+    )
+
+
+def clear_all() -> int:
+    """测试 / 重置用：清空学习状态。"""
+    from src.models.database import query, execute
+    rows = query("SELECT COUNT(*) AS c FROM release_watch_state")
+    count = rows[0]['c'] if rows else 0
+    if count:
+        execute("DELETE FROM release_watch_state")
+    return count

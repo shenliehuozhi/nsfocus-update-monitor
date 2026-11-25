@@ -1728,11 +1728,21 @@ def refresh_scheduler_jobs():
         elif _scheduler.get_job('nsfocus_channel_health'):
             _scheduler.remove_job('nsfocus_channel_health')
             logger.info('[CHANNEL-HEALTH] job REMOVED (channel_health_enabled=0)')
+        # 发布节奏守护：每 6 小时按历史发包间隔检查超期路径。
+        # 首次注册后 3 分钟先跑一次，让部署/重启后尽快看到存量超期。
+        if not _scheduler.get_job('nsfocus_release_watch'):
+            _scheduler.add_job(_run_release_watch, 'interval', hours=6,
+                               id='nsfocus_release_watch',
+                               name='Release Cadence Watch',
+                               next_run_time=datetime.now() + timedelta(minutes=3))
+            logger.info('[RELEASE-WATCH] job ADDED (every 6h)')
+        else:
+            _scheduler.reschedule_job('nsfocus_release_watch', trigger='interval', hours=6)
         # nsfocus_health removed: _health_check is disabled
     else:
         for job_id in ['nsfocus_collect', 'nsfocus_heartbeat', 'nsfocus_digest',
                        'nsfocus_delivery_queue', 'nsfocus_db_cleanup',
-                       'nsfocus_channel_health']:
+                       'nsfocus_channel_health', 'nsfocus_release_watch']:
             job = _scheduler.get_job(job_id)
             if job:
                 _scheduler.remove_job(job_id)
@@ -2161,6 +2171,20 @@ def _channel_health_check():
             logger.info(f'[CHANNEL-HEALTH] All {len(channels)} email channel(s) authenticated OK')
     except Exception as e:
         logger.error(f'[CHANNEL-HEALTH] check failed: {e}')
+
+
+# ── Release cadence watch ────────────────────────────────────────────────────
+
+def _run_release_watch():
+    """按历史发包节奏检查各升级包路径是否超期，异常只记日志不打断调度。"""
+    try:
+        from src.core.release_watch import check_release_cadence
+        stats = check_release_cadence()
+        logger.info('[RELEASE-WATCH] paths=%d checked=%d overdue=%d recovered=%d',
+                    stats.get('paths', 0), stats.get('checked', 0),
+                    stats.get('overdue', 0), stats.get('recovered', 0))
+    except Exception as e:
+        logger.error(f'[RELEASE-WATCH] check failed: {e}')
 
 
 # ── Site availability check ───────────────────────────────────────────────────
