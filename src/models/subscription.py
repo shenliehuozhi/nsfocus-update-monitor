@@ -155,6 +155,8 @@ def list_rules(user_id: int = None) -> list:
     else:
         rows = query("SELECT * FROM subscription_rules ORDER BY name")
     rules = [_parse_rule(r) for r in rows]
+    from src.models.attachment_alert import recent_for_rules, default_attachment_mb
+    attach_alerts = recent_for_rules([r['id'] for r in rules])
     for rule in rules:
         ch_rows = query("SELECT * FROM rule_channels WHERE rule_id = ?", (rule['id'],))
         # 2026-07-11: 返回完整 rule_channels 行 (per-channel 字段),前端编辑规则时回填
@@ -185,7 +187,7 @@ def list_rules(user_id: int = None) -> list:
         customers_by_id = {}
         if cust_ids:
             placeholders = ','.join('?' * len(cust_ids))
-            for cu in query(f"SELECT id, name, email FROM customers WHERE id IN ({placeholders})", tuple(cust_ids)):
+            for cu in query(f"SELECT id, name, email, attachment_max_mb FROM customers WHERE id IN ({placeholders})", tuple(cust_ids)):
                 customers_by_id[cu['id']] = cu
         groups = []
         for r in ch_rows:
@@ -210,7 +212,10 @@ def list_rules(user_id: int = None) -> list:
                 # 机器人:收件人=渠道名(对接群里就是这个机器人)
                 recipients = [ch_name]
             attach_mb = int(r.get('attachment_max_mb') or 0)
-            groups.append({
+            effective_mb = (attach_mb
+                            or int((cust or {}).get('attachment_max_mb') or 0)
+                            or default_attachment_mb())
+            group = {
                 'channel_id': cid,
                 'channel_type': ch_type,
                 'channel_name': ch_name,
@@ -219,7 +224,18 @@ def list_rules(user_id: int = None) -> list:
                 'customer_name': (cust or {}).get('name', '') if cust else '',
                 'recipients': recipients,
                 'attachment_max_mb': attach_mb,
-            })
+            }
+            # 附件上限告警只有在上限口径未变时才展示：用户下调后提示自动消失
+            alert = attach_alerts.get((int(rule['id']), int(cid or 0), int(cust_id or 0)))
+            if alert and int(alert.get('attachment_mb') or 0) == effective_mb:
+                group['attachment_alert'] = {
+                    'attachment_mb': int(alert.get('attachment_mb') or 0),
+                    'count': int(alert.get('count') or 0),
+                    'smtp_code': int(alert.get('smtp_code') or 0),
+                    'file_name': alert.get('file_name') or '',
+                    'last_at': alert.get('last_at') or '',
+                }
+            groups.append(group)
         rule['notification_groups'] = groups
         # 保留旧字段兼容(只读路径/history 等可能引用),合并为扁平邮箱列表,无 binding 时给空数组
         flat = []

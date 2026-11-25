@@ -289,6 +289,18 @@ class EmailNotifier(BaseNotifier):
                 logger.warning(f'[EMAIL] DATA rejected with attachment ({e.smtp_code} {e.smtp_error}); '
                                f'retrying without attachment')
                 try:
+                    from src.models.attachment_alert import record_reject
+                    record_reject(
+                        rule_id=int(config.get('_rule_id') or 0),
+                        channel_id=ch_id,
+                        customer_id=cust_id,
+                        attachment_mb=max_attach // 1048576,
+                        smtp_code=int(getattr(e, 'smtp_code', 0) or 0),
+                        file_name=message.file_name or '',
+                    )
+                except Exception as alert_exc:
+                    logger.debug(f'[EMAIL] record attachment alert failed: {alert_exc}')
+                try:
                     server.rset()
                 except Exception:
                     pass

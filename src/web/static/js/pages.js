@@ -988,7 +988,7 @@ async function subscriptions(){
   PROD=(oR.data||[]);if(!PROD.length)PROD=['WEB应用防护系统(WAF)','网络入侵防护系统(IPS)','网络入侵检测系统(IDS)','远程安全评估系统(RSAS)','下一代防火墙(NF/SG)','绿盟综合威胁探针(UTS)'];
   let chOpts=channels.map(c=>`<option value="${c.id}">${escHtml(c.name)} (${escHtml(c.type)})</option>`).join('');
 
-let rows=rules.map(r=>{let f=r.filter_conditions||{};let digestLabel={'weekly':'每周','monthly':'每月','quarterly':'每季'}[r.digest_mode]||'即时';let rb=r.notify_rollback!==0?'📢':'';let chains=f.chains||[];let isAll=!chains.length&&!(f.products||[]).length&&!(f.versions||[]).length&&!(f.package_types||[]).length;let condHtml=isAll?'<span class="text-primary fw600">📡 全部产品</span>':(chains.length>0?chains.map(c=>{let pathStr=c.chain.join(' › ');let isLeaf=c.match!=='subtree';let staleBadge=isChainStale(c.chain, c.match)?chainWarnBadge(c.chain, c.match):'';return `<span class="pill-tip" data-tip="${escHtml(pathStr)}\n匹配: ${isLeaf ? 'leaf (精确到该节点)' : 'subtree (含子节点)'}">${staleBadge}<span class="cond-pill tree-tag"><span class="tree-label">${escHtml(pathStr)}</span><span class="match-badge-sm ${isLeaf?'match-leaf':'match-sub'}">${isLeaf?'leaf':'sub'}</span></span></span>`;}).join(''):`<span class="text-muted">—</span>`);let cust=list.find(c=>c.id==r.customer_id);let custName=cust?escHtml(cust.name):'<span class="text-muted">—</span>';let custEmail=cust&&cust.email?'<span class="muted-11 d-block ellipsis" title="'+escHtml(cust.email)+'">'+escHtml(cust.email)+'</span>':'<span class="muted-11">—</span>';return `<tr class="${r.enabled?'':'rule-row-off'}"><td class="muted-12-w50">${r.id}</td><td class="rule-status-cell"><span class="badge ${r.enabled?'badge-ok':'badge-grey'} pointer" data-on-click="toggleRule" data-args='${_dataArgs(r.id)}' title="点击${r.enabled?'停用':'启用'}规则">${r.enabled?'● 启用':'⏸ 已停用'}</span></td><td class="max-w140 ellipsis">${r.enabled?'':'<span class="rule-off-chip">已停用</span>'}${rb} ${escHtml(r.name)}</td><td class="max-w130 ellipsis fs11"><div class="ellipsis" title="${custName}">${custName}</div>${custEmail}</td><td class="max-w320 fs11 lh15">${(r.notification_groups&&r.notification_groups.length?r.notification_groups:[{type_label:"",recipients:[],customer_name:"",attachment_max_mb:0}]).map(g=>{const rc=(g.recipients&&g.recipients.length)?g.recipients.join(", "):"";const custTag=g.customer_name?` (${escHtml(g.customer_name)})`:"";const mb=g.attachment_max_mb>0?` <span class="text-muted">(${g.attachment_max_mb}MB)</span>`:"";const titleParts=[g.type_label, g.channel_name, ...(g.recipients||[]), g.customer_name].filter(Boolean).join(" | ");return `<div class="ellipsis" title="${escHtml(titleParts)}">${chTypeChip(g.channel_type||'').replace(/企业微信/g,'企微')}${rc?escHtml(rc):`<span class="text-muted">—</span>`}${custTag}${mb}</div>`;}).join("")||`<span class="text-muted">—</span>`}</td><td class="fs11 max-w200 overflow-visible">${condHtml}</td><td class="nowrap-11">${_rulePushCell(r.id)}</td><td class="nowrap-11">${digestLabel}</td><td class="nowrap-11">${renderRuleTemplateSummary(r,channels)}</td><td class="nowrap-11">${escHtml(r.valid_until||'—')}</td><td class="rule-actions-cell"><button class="btn btn-xs btn-outline" data-on-click="openRModal" data-args='${_dataArgs(r.id)}'>编辑</button> <button class="btn btn-danger btn-xs" data-on-click="delRule" data-args='${_dataArgs(r.id)}'>删除</button></td></tr>`;}).join('');
+let rows=rules.map(r=>{let f=r.filter_conditions||{};let digestLabel={'weekly':'每周','monthly':'每月','quarterly':'每季'}[r.digest_mode]||'即时';let rb=r.notify_rollback!==0?'📢':'';let chains=f.chains||[];let isAll=!chains.length&&!(f.products||[]).length&&!(f.versions||[]).length&&!(f.package_types||[]).length;let condHtml=isAll?'<span class="text-primary fw600">📡 全部产品</span>':(chains.length>0?chains.map(c=>{let pathStr=c.chain.join(' › ');let isLeaf=c.match!=='subtree';let staleBadge=isChainStale(c.chain, c.match)?chainWarnBadge(c.chain, c.match):'';return `<span class="pill-tip" data-tip="${escHtml(pathStr)}\n匹配: ${isLeaf ? 'leaf (精确到该节点)' : 'subtree (含子节点)'}">${staleBadge}<span class="cond-pill tree-tag"><span class="tree-label">${escHtml(pathStr)}</span><span class="match-badge-sm ${isLeaf?'match-leaf':'match-sub'}">${isLeaf?'leaf':'sub'}</span></span></span>`;}).join(''):`<span class="text-muted">—</span>`);let cust=list.find(c=>c.id==r.customer_id);let custName=cust?escHtml(cust.name):'<span class="text-muted">—</span>';let custEmail=cust&&cust.email?'<span class="muted-11 d-block ellipsis" title="'+escHtml(cust.email)+'">'+escHtml(cust.email)+'</span>':'<span class="muted-11">—</span>';return `<tr class="${r.enabled?'':'rule-row-off'}"><td class="muted-12-w50">${r.id}</td><td class="rule-status-cell"><span class="badge ${r.enabled?'badge-ok':'badge-grey'} pointer" data-on-click="toggleRule" data-args='${_dataArgs(r.id)}' title="点击${r.enabled?'停用':'启用'}规则">${r.enabled?'● 启用':'⏸ 已停用'}</span></td><td class="max-w140 ellipsis">${r.enabled?'':'<span class="rule-off-chip">已停用</span>'}${rb} ${escHtml(r.name)}</td><td class="max-w130 ellipsis fs11"><div class="ellipsis" title="${custName}">${custName}</div>${custEmail}</td><td class="max-w320 fs11 lh15">${_notifyGroupsHtml(r)}</td><td class="fs11 max-w200 overflow-visible">${condHtml}</td><td class="nowrap-11">${_rulePushCell(r.id)}</td><td class="nowrap-11">${digestLabel}</td><td class="nowrap-11">${renderRuleTemplateSummary(r,channels)}</td><td class="nowrap-11">${escHtml(r.valid_until||'—')}</td><td class="rule-actions-cell"><button class="btn btn-xs btn-outline" data-on-click="openRModal" data-args='${_dataArgs(r.id)}'>编辑</button> <button class="btn btn-danger btn-xs" data-on-click="delRule" data-args='${_dataArgs(r.id)}'>删除</button></td></tr>`;}).join('');
   if(navStale(_seq))return;
   const firstCollectBanner=_subsNeedFirstCollect
     ? `<div class="warn-banner"><span class="fs16">⚠️</span><div class="flex-1">${_subsCollectRunning
@@ -1012,6 +1012,42 @@ function _rulePushAge(t){
   if(d>0)return d+'天前';
   const h=Math.floor(diff/3600000);
   return h>0?h+'小时前':'刚刚';
+}
+function _attachAlertTitle(a){
+  return [
+    `对端曾拒收 ${a.attachment_mb||''}MB 附件（${a.count||1} 次，最近 ${fmtTZ(a.last_at,true)}）`,
+    '邮件已自动降级为仅发下载链接；建议下调该规则的附件大小限制',
+  ].join('\n');
+}
+// 通知对象列：同一收件人组可能绑定多个邮箱发件渠道（主备），合并为一行展示，
+// 避免看起来像重复推送；对端拒收过超限附件时追加告警提示。
+function _notifyGroupsHtml(rule){
+  const groups=(rule&&rule.notification_groups&&rule.notification_groups.length)
+    ? rule.notification_groups
+    : [{type_label:"",recipients:[],customer_name:"",attachment_max_mb:0}];
+  const merged=[];
+  groups.forEach(g=>{
+    const key=[g.channel_type||'',(g.recipients||[]).join('\u0001'),g.customer_id||0,
+      g.customer_name||'',g.attachment_max_mb||0].join('\u0002');
+    let m=merged.find(x=>x.key===key);
+    if(!m){m={key,group:g,channels:[],alert:null};merged.push(m);}
+    if(g.channel_name&&m.channels.indexOf(g.channel_name)<0)m.channels.push(g.channel_name);
+    if(g.attachment_alert&&!m.alert)m.alert=g.attachment_alert;
+  });
+  return merged.map(m=>{
+    const g=m.group;
+    const rc=(g.recipients&&g.recipients.length)?g.recipients.join(", "):"";
+    const custTag=g.customer_name?` (${escHtml(g.customer_name)})`:"";
+    const mb=g.attachment_max_mb>0?` <span class="text-muted">(${g.attachment_max_mb}MB)</span>`:"";
+    const multi=m.channels.length>1
+      ?` <span class="muted-11" title="${escHtml(m.channels.join(' / '))}">主备 ${m.channels.length} 渠道</span>`
+      :"";
+    const alert=m.alert
+      ?` <span class="attach-limit-warn" title="${escHtml(_attachAlertTitle(m.alert))}">⚠️ 附件限制过大</span>`
+      :"";
+    const titleParts=[g.type_label,...m.channels,...(g.recipients||[]),g.customer_name].filter(Boolean).join(" | ");
+    return `<div class="ellipsis" title="${escHtml(titleParts)}">${chTypeChip(g.channel_type||'').replace(/企业微信/g,'企微')}${rc?escHtml(rc):`<span class="text-muted">—</span>`}${custTag}${mb}${multi}${alert}</div>`;
+  }).join("")||`<span class="text-muted">—</span>`;
 }
 function _rulePushCell(rid){
   if(_rulePushStats===null)return '<span class="disabled-11">—</span>';
@@ -1528,6 +1564,12 @@ function _sortedEmailChannels(emails){
     return p||String(a.name||'').localeCompare(String(b.name||''),'zh-Hans-CN');
   });
 }
+// 新建规则默认使用全部启用中的邮箱渠道，nsfocus.com / nsfocus.net 发件地址优先排前；
+// 用户仍可在「发件渠道」里逐个移除或调整主备顺序。
+function _defaultEmailSenderIds(){
+  const chData=window._chData||[];
+  return _sortedEmailChannels(chData.filter(c=>c&&c.type==='email'&&c.is_active!==0)).map(c=>c.id);
+}
 
 function _syncNotifyInputs(){
   const e=document.getElementById('remails');
@@ -1912,7 +1954,7 @@ async function openRModal(id){
       </div>
       <div class="grid2">
         <div class="form-group">
-          <label>发件渠道 <span class="muted-11">逐个添加，按顺序主备</span></label>
+          <label>发件渠道 <span class="muted-11">默认全部邮箱渠道，@nsfocus.com 优先，按顺序主备</span></label>
           <div class="email-chips" id="remailSenderChips"></div>
           <div class="pick-add-wrap">
             <button type="button" class="btn btn-xs btn-outline mt6" data-on-click="toggleSenderPicker">+ 添加发件渠道</button>
@@ -2021,7 +2063,7 @@ async function openRModal(id){
     onWinToggle();
   }else{
     // Reset form for new rule
-    document.getElementById('rid').value='';document.getElementById('rnm').value='';document.getElementById('rcust').value='';document.getElementById('rdl').value='0';document.getElementById('rvu').value='';document.getElementById('rdm').value='';document.getElementById('rnr').checked=false;document.getElementById('rall').checked=false;document.getElementById('rcondsWrap').classList.remove('hidden');document.getElementById('dcfg').classList.add('hidden');document.getElementById('dcfg').innerHTML='';document.getElementById('rwin').checked=false;document.getElementById('winCfg').classList.add('hidden');document.querySelectorAll('.win-day').forEach(c=>c.checked=false);document.getElementById('winStart').value='00:00';document.getElementById('winEnd').value='23:59';window._condChains=[];window._condChainsAuto=true;window._selChans=[];window._chanTpls={};window._chanCfg={};window._emailRecipients='';window._emailAttach='';renderCondPills();renderNotifyTargets();onDigestModeChange();onCustChange();
+    document.getElementById('rid').value='';document.getElementById('rnm').value='';document.getElementById('rcust').value='';document.getElementById('rdl').value='0';document.getElementById('rvu').value='';document.getElementById('rdm').value='';document.getElementById('rnr').checked=false;document.getElementById('rall').checked=false;document.getElementById('rcondsWrap').classList.remove('hidden');document.getElementById('dcfg').classList.add('hidden');document.getElementById('dcfg').innerHTML='';document.getElementById('rwin').checked=false;document.getElementById('winCfg').classList.add('hidden');document.querySelectorAll('.win-day').forEach(c=>c.checked=false);document.getElementById('winStart').value='00:00';document.getElementById('winEnd').value='23:59';window._condChains=[];window._condChainsAuto=true;window._selChans=_defaultEmailSenderIds();window._chanTpls={};window._chanCfg={};window._emailRecipients='';window._emailAttach='';renderCondPills();renderNotifyTargets();onDigestModeChange();onCustChange();
   }
 }
 

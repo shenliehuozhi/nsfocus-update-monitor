@@ -29,6 +29,9 @@ def init_all_tables():
     from src.models import subscription
     subscription.create_tables(db)
 
+    from src.models import attachment_alert
+    attachment_alert.create_tables(db)
+
     from src.models import audit
     audit.create_tables(db)
 

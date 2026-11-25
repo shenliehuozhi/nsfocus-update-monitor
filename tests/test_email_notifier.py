@@ -521,6 +521,36 @@ def test_size_reject_retries_without_attachment(email_notifier, base_msg, base_c
     assert '超限' not in body
 
 
+def test_size_reject_records_attachment_alert(email_notifier, base_msg, base_config,
+                                              in_memory_db, monkeypatch):
+    """降级重发时记录附件上限告警（规则列表提示用），键为规则/渠道/客户。"""
+    base_config['attachment_max_mb'] = 40
+    base_config['_rule_id'] = 1013
+    calls = []
+    import src.models.attachment_alert as alert_mod
+    monkeypatch.setattr(alert_mod, 'record_reject', lambda **kw: calls.append(kw))
+    server = MagicMock()
+    server.sendmail.side_effect = [smtplib.SMTPDataError(552, b'message too large'), {}]
+    resp_mock = MagicMock()
+    resp_mock.status_code = 200
+    resp_mock.headers = {}
+    resp_mock.content = b'x' * 64
+
+    with patch('src.notifiers.email.smtplib.SMTP_SSL', return_value=server), \
+         patch('src.notifiers.email.requests.get', return_value=resp_mock):
+        result = email_notifier.send(base_msg, base_config)
+
+    assert result.success is True
+    assert calls == [{
+        'rule_id': 1013,
+        'channel_id': 1,
+        'customer_id': 1,
+        'attachment_mb': 40,
+        'smtp_code': 552,
+        'file_name': 'sig.zip',
+    }]
+
+
 def test_size_reject_keyword_on_550_also_retries(email_notifier, base_msg, base_config, in_memory_db):
     """非 552 但错误文本说明 size exceeded 也按超限降级重发。"""
     server = MagicMock()

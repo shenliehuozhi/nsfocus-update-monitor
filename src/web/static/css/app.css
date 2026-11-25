@@ -1276,3 +1276,6 @@ table thead th{height:36px!important;min-height:0!important;max-height:36px!impo
 .banner-bar-fill{height:100%;background:rgba(255,255,255,0.85);border-radius:3px;transition:width .4s}
 .banner-bar-fill-white{height:100%;background:#fff;border-radius:4px;transition:width .4s}
 .progress-8-fill{background:var(--primary);height:100%;transition:width .3s;border-radius:6px}
+
+/* 订阅规则列表：附件上限告警（对端体积拒收后提示） */
+.attach-limit-warn{display:inline-block;margin-left:4px;padding:0 5px;border-radius:4px;background:#fff3cd;color:#b45309;font-size:10px;line-height:1.7;white-space:nowrap;cursor:help;border:1px solid #fde68a}

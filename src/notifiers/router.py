@@ -430,6 +430,7 @@ def _send_immediate(snap: dict, rule: dict, is_rollback: bool = False,
             # Inject rate-limit context
             ch_config['_channel_id'] = channel_id
             ch_config['_customer_id'] = binding.get('customer_id', 0)
+            ch_config['_rule_id'] = rule.get('id', 0)
             ch_config['_email_hourly_limit'] = channel.get('email_hourly_limit', 0)
             ch_config['_email_daily_limit'] = channel.get('email_daily_limit', 0)
             # Inject global/customer limits from system_settings
