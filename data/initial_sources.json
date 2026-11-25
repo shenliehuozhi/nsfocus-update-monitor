@@ -7229,7 +7229,7 @@
           "types": [
             "病毒特征库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/av2.0.0"
+          "url": "/update/listBsaUtsDetail/v/av1.0.0"
         },
         {
           "chain": [
@@ -7265,7 +7265,7 @@
           "types": [
             "病毒特征库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/av2.0.0"
+          "url": "/update/listBsaUtsDetail/v/av1.0.0"
         },
         {
           "chain": [
@@ -7277,7 +7277,7 @@
           "types": [
             "研判规则库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/judge2.0.0"
+          "url": "/update/listBsaUtsDetail/v/judge_V1.0"
         },
         {
           "chain": [
@@ -7349,7 +7349,7 @@
           "types": [
             "病毒特征库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/av2.0.0"
+          "url": "/update/listBsaUtsDetail/v/av1.0.0"
         },
         {
           "chain": [
@@ -7361,7 +7361,7 @@
           "types": [
             "研判规则库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/judge2.0.0"
+          "url": "/update/listBsaUtsDetail/v/judge_V1.0"
         },
         {
           "chain": [
@@ -7841,7 +7841,7 @@
           "types": [
             "入侵检测规则升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/rule3.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/rule3.0.0"
         },
         {
           "chain": [
@@ -7853,7 +7853,7 @@
           "types": [
             "病毒特征库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/av_V2.0R00F06-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/av_V2.0R00F06"
         },
         {
           "chain": [
@@ -7865,7 +7865,7 @@
           "types": [
             "研判规则库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/judge2.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/judge2.0.0"
         },
         {
           "chain": [
@@ -7877,7 +7877,7 @@
           "types": [
             "WEB应用规则升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/wcl2.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/wcl2.0.0"
         },
         {
           "chain": [
@@ -7889,7 +7889,7 @@
           "types": [
             "NTI威胁情报升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/nti_V2.0R01F02-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/nti2.0.0"
         },
         {
           "chain": [
@@ -7901,7 +7901,7 @@
           "types": [
             "地理库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/goe_V2.0R00F06-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/goe_V2.0R00F06"
         },
         {
           "chain": [
@@ -7925,7 +7925,7 @@
           "types": [
             "入侵检测规则升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/rule3.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/rule3.0.0"
         },
         {
           "chain": [
@@ -7937,7 +7937,7 @@
           "types": [
             "病毒特征库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/av_V2.0R00F06-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/av_V2.0R00F06"
         },
         {
           "chain": [
@@ -7949,7 +7949,7 @@
           "types": [
             "研判规则库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/judge2.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/judge2.0.0"
         },
         {
           "chain": [
@@ -7961,7 +7961,7 @@
           "types": [
             "WEB应用规则升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/wcl2.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/wcl2.0.0"
         },
         {
           "chain": [
@@ -7973,7 +7973,7 @@
           "types": [
             "NTI威胁情报升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/nti_V2.0R01F02-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/nti2.0.0"
         },
         {
           "chain": [
@@ -7985,7 +7985,7 @@
           "types": [
             "地理库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/goe_V2.0R00F06-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/goe_V2.0R00F06"
         },
         {
           "chain": [
@@ -8249,7 +8249,7 @@
           "types": [
             "入侵检测规则升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/rule3.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/rule3.0.0"
         },
         {
           "chain": [
@@ -8261,7 +8261,7 @@
           "types": [
             "病毒特征库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/av_V2.0R00F06-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/av_V2.0R00F06"
         },
         {
           "chain": [
@@ -8273,7 +8273,7 @@
           "types": [
             "研判规则库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/judge2.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/judge2.0.0"
         },
         {
           "chain": [
@@ -8285,7 +8285,7 @@
           "types": [
             "WEB应用规则升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/wcl2.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/wcl2.0.0"
         },
         {
           "chain": [
@@ -8297,7 +8297,7 @@
           "types": [
             "NTI威胁情报升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/nti_V2.0R01F02-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/nti2.0.0"
         },
         {
           "chain": [
@@ -8309,7 +8309,7 @@
           "types": [
             "地理库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/goe_V2.0R00F06-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/goe_V2.0R00F06"
         },
         {
           "chain": [
@@ -8360,7 +8360,7 @@
           "types": [
             "病毒特征库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/av2.0.0"
+          "url": "/update/listBsaUtsDetail/v/av1.0.0"
         },
         {
           "chain": [
@@ -8711,7 +8711,7 @@
           "types": [
             "入侵检测规则升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/rule3.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/rule3.0.0"
         },
         {
           "chain": [
@@ -8724,7 +8724,7 @@
           "types": [
             "病毒特征库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/av_V2.0R00F06-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/av_V2.0R00F06"
         },
         {
           "chain": [
@@ -8737,7 +8737,7 @@
           "types": [
             "研判规则库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/judge2.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/judge2.0.0"
         },
         {
           "chain": [
@@ -8750,7 +8750,7 @@
           "types": [
             "WEB应用规则升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/wcl2.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/wcl2.0.0"
         },
         {
           "chain": [
@@ -8763,7 +8763,7 @@
           "types": [
             "NTI威胁情报升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/nti_V2.0R01F02-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/nti2.0.0"
         },
         {
           "chain": [
@@ -8776,7 +8776,7 @@
           "types": [
             "地理库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/goe_V2.0R00F06-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/goe_V2.0R00F06"
         },
         {
           "chain": [
@@ -8818,7 +8818,7 @@
           "types": [
             "病毒特征库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/av1.0.0"
+          "url": "/update/listBsaUtsDetail/v/av1.0.0_arm"
         },
         {
           "chain": [
@@ -9207,7 +9207,7 @@
           "types": [
             "病毒特征库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/av1.0.0"
+          "url": "/update/listBsaUtsDetail/v/av1.0.0_arm"
         },
         {
           "chain": [
@@ -9557,7 +9557,7 @@
           "types": [
             "病毒特征库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/av2.0.0"
+          "url": "/update/listBsaUtsDetail/v/av1.0.0"
         },
         {
           "chain": [
@@ -9593,7 +9593,7 @@
           "types": [
             "病毒特征库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/av2.0.0"
+          "url": "/update/listBsaUtsDetail/v/av1.0.0"
         },
         {
           "chain": [
@@ -9605,7 +9605,7 @@
           "types": [
             "研判规则库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/judge2.0.0"
+          "url": "/update/listBsaUtsDetail/v/judge_V1.0"
         },
         {
           "chain": [
@@ -9677,7 +9677,7 @@
           "types": [
             "病毒特征库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/av2.0.0"
+          "url": "/update/listBsaUtsDetail/v/av1.0.0"
         },
         {
           "chain": [
@@ -9689,7 +9689,7 @@
           "types": [
             "研判规则库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/judge2.0.0"
+          "url": "/update/listBsaUtsDetail/v/judge_V1.0"
         },
         {
           "chain": [
@@ -10169,7 +10169,7 @@
           "types": [
             "入侵检测规则升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/rule3.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/rule3.0.0"
         },
         {
           "chain": [
@@ -10181,7 +10181,7 @@
           "types": [
             "病毒特征库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/av_V2.0R00F06-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/av_V2.0R00F06"
         },
         {
           "chain": [
@@ -10193,7 +10193,7 @@
           "types": [
             "研判规则库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/judge2.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/judge2.0.0"
         },
         {
           "chain": [
@@ -10205,7 +10205,7 @@
           "types": [
             "WEB应用规则升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/wcl2.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/wcl2.0.0"
         },
         {
           "chain": [
@@ -10217,7 +10217,7 @@
           "types": [
             "NTI威胁情报升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/nti_V2.0R01F02-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/nti2.0.0"
         },
         {
           "chain": [
@@ -10229,7 +10229,7 @@
           "types": [
             "地理库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/goe_V2.0R00F06-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/goe_V2.0R00F06"
         },
         {
           "chain": [
@@ -10253,7 +10253,7 @@
           "types": [
             "入侵检测规则升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/rule3.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/rule3.0.0"
         },
         {
           "chain": [
@@ -10265,7 +10265,7 @@
           "types": [
             "病毒特征库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/av_V2.0R00F06-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/av_V2.0R00F06"
         },
         {
           "chain": [
@@ -10277,7 +10277,7 @@
           "types": [
             "研判规则库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/judge2.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/judge2.0.0"
         },
         {
           "chain": [
@@ -10289,7 +10289,7 @@
           "types": [
             "WEB应用规则升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/wcl2.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/wcl2.0.0"
         },
         {
           "chain": [
@@ -10301,7 +10301,7 @@
           "types": [
             "NTI威胁情报升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/nti_V2.0R01F02-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/nti2.0.0"
         },
         {
           "chain": [
@@ -10313,7 +10313,7 @@
           "types": [
             "地理库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/goe_V2.0R00F06-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/goe_V2.0R00F06"
         },
         {
           "chain": [
@@ -10577,7 +10577,7 @@
           "types": [
             "入侵检测规则升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/rule3.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/rule3.0.0"
         },
         {
           "chain": [
@@ -10589,7 +10589,7 @@
           "types": [
             "病毒特征库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/av_V2.0R00F06-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/av_V2.0R00F06"
         },
         {
           "chain": [
@@ -10601,7 +10601,7 @@
           "types": [
             "研判规则库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/judge2.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/judge2.0.0"
         },
         {
           "chain": [
@@ -10613,7 +10613,7 @@
           "types": [
             "WEB应用规则升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/wcl2.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/wcl2.0.0"
         },
         {
           "chain": [
@@ -10625,7 +10625,7 @@
           "types": [
             "NTI威胁情报升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/nti_V2.0R01F02-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/nti2.0.0"
         },
         {
           "chain": [
@@ -10637,7 +10637,7 @@
           "types": [
             "地理库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/goe_V2.0R00F06-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/goe_V2.0R00F06"
         },
         {
           "chain": [
@@ -10688,7 +10688,7 @@
           "types": [
             "病毒特征库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/av2.0.0"
+          "url": "/update/listBsaUtsDetail/v/av1.0.0"
         },
         {
           "chain": [
@@ -11039,7 +11039,7 @@
           "types": [
             "入侵检测规则升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/rule3.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/rule3.0.0"
         },
         {
           "chain": [
@@ -11052,7 +11052,7 @@
           "types": [
             "病毒特征库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/av_V2.0R00F06-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/av_V2.0R00F06"
         },
         {
           "chain": [
@@ -11065,7 +11065,7 @@
           "types": [
             "研判规则库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/judge2.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/judge2.0.0"
         },
         {
           "chain": [
@@ -11078,7 +11078,7 @@
           "types": [
             "WEB应用规则升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/wcl2.0.0-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/wcl2.0.0"
         },
         {
           "chain": [
@@ -11091,7 +11091,7 @@
           "types": [
             "NTI威胁情报升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/nti_V2.0R01F02-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/nti2.0.0"
         },
         {
           "chain": [
@@ -11104,7 +11104,7 @@
           "types": [
             "地理库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/goe_V2.0R00F06-security-enhance"
+          "url": "/update/listBsaUtsDetail/v/goe_V2.0R00F06"
         },
         {
           "chain": [
@@ -11146,7 +11146,7 @@
           "types": [
             "病毒特征库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/av1.0.0"
+          "url": "/update/listBsaUtsDetail/v/av1.0.0_arm"
         },
         {
           "chain": [
@@ -11535,7 +11535,7 @@
           "types": [
             "病毒特征库升级包"
           ],
-          "url": "/update/listBsaUtsDetail/v/av1.0.0"
+          "url": "/update/listBsaUtsDetail/v/av1.0.0_arm"
         },
         {
           "chain": [

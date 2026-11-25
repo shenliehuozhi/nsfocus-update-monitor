@@ -1422,12 +1422,27 @@ def _save_last_quick_scan():
         pass
 
 
+def _pkg_paths_signature(paths) -> set:
+    """(chain, url) 指纹。
+
+    只比较 chain 集合会漏掉 URL 变更 —— 2026-11-25 UTS R01F02 的链没变，
+    但 URL 指向绿盟的空页，导致该分支永远采不到数据。
+    """
+    sig = set()
+    for p in paths or []:
+        if not isinstance(p, dict):
+            continue
+        sig.add((tuple(p.get('chain') or []), p.get('url') or ''))
+    return sig
+
+
 def _check_package_types_fresh(existing_sources: dict, cookie: str, emit):
     """Full scan 后检查各产品包类型是否有变化，写入 DB 供前端确认。
 
     流程: discover_package_types -> 对比 DB package_type
-    - 一致: 跳过
-    - 变化: 写入 package_type_discovered，标记 package_type_changed=1
+    - types 与 paths 都一致: 跳过
+    - 变化: 写入 package_type_discovered；chain 结构变化才标记
+      package_type_changed=1（仅 URL 修正不打扰用户）
     - 删减时: 查询受影响的订阅规则，存入 affected_rules 供前端警告
     """
     import json
@@ -1447,30 +1462,33 @@ def _check_package_types_fresh(existing_sources: dict, cookie: str, emit):
             # 兼容新旧格式，统一取 types 列表的集合
             try:
                 current_obj = json.loads(current_raw)
-                if isinstance(current_obj, dict):
-                    current_types = set(current_obj.get('types', []))
-                elif isinstance(current_obj, list):
-                    current_types = set(current_obj)
-                else:
-                    current_types = set()
             except Exception:
+                current_obj = None
+            if isinstance(current_obj, dict):
+                current_types = set(current_obj.get('types', []))
+                current_paths = current_obj.get('paths', []) or []
+                modes = dict(current_obj.get('modes', {}))
+            elif isinstance(current_obj, list):
+                current_types = set(current_obj)
+                current_paths = []
+                modes = {}
+            else:
                 current_types = set()
+                current_paths = []
+                modes = {}
 
             new_types_list = discovered.get('types', [])
             new_types = set(new_types_list)
+            new_paths = discovered.get('paths', []) or []
 
-            if new_types != current_types:
+            old_chains = {tuple(p.get('chain') or []) for p in current_paths if isinstance(p, dict)}
+            new_chains = {tuple(p.get('chain') or []) for p in new_paths if isinstance(p, dict)}
+            chain_changed = old_chains != new_chains
+            paths_changed = _pkg_paths_signature(current_paths) != _pkg_paths_signature(new_paths)
+
+            if new_types != current_types or paths_changed:
                 # 有变化: 构造新格式并存入 package_type_discovered
                 # 复用现有 modes（如果当前有的话），新增的 type 默认 auto
-                try:
-                    current_obj = json.loads(current_raw) if current_raw else {}
-                    if isinstance(current_obj, dict):
-                        modes = dict(current_obj.get('modes', {}))
-                    else:
-                        modes = {}
-                except Exception:
-                    modes = {}
-
                 for t in new_types_list:
                     if t not in modes:
                         modes[t] = 'auto'
@@ -1521,9 +1539,10 @@ def _check_package_types_fresh(existing_sources: dict, cookie: str, emit):
                 update_source(src['id'],
                               package_type=new_pkg,
                               package_type_discovered=new_pkg,
-                              package_type_changed=1)
+                              package_type_changed=1 if chain_changed else 0)
                 changed_products.append(name)
-                logger.info(f'[pkg_refresh] {name}: {current_types} -> {new_types}, '
+                logger.info(f'[pkg_refresh] {name}: types {current_types} -> {new_types}, '
+                            f'paths_changed={paths_changed}, chain_changed={chain_changed}, '
                             f'affected_rules={len(affected_rules)}')
         except Exception as e:
             logger.warning(f'[pkg_refresh] {name}: {e}')
