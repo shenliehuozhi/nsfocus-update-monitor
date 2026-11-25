@@ -7,7 +7,8 @@ first_seen == last_seen → detector 判 NEW → 客户收到十几年前的「�
 本文件锁定：
 1. 发布时间早于「开始监控该路径」的历史包以 superseded 入库，
    first_seen 回填为 published_at，不会被判 NEW；
-2. 与最新 active 包同批（≤7 天）的新包仍全部 active + NEW；
+2. 与最新 active 包同一发布日的新包仍全部 active + NEW；发布日更早的
+   （哪怕只差 1~6 天，如周更产品的上一版）降为 superseded；
 3. 第二查（superseded 命中）参数不再错位（旧代码把 page_hash 写进 status，
    触发 CHECK constraint failed），老包不会被误复活；
 4. 保存最新包时，同路径更老的 active 行降级为 superseded。
@@ -150,6 +151,50 @@ def test_same_batch_packages_all_active_and_new(fresh_db):
     from src.models.database import query
     old = query("SELECT status FROM snapshots WHERE file_name='OLD.bin'")[0]
     assert old['status'] == 'superseded'
+
+
+def test_previous_release_day_is_superseded(fresh_db):
+    """上一版周更包（只差 5 天）不再保留 active，也不判 NEW。"""
+    _insert_row('OLD.bin', 'o' * 32, '2026-01-01T00:00:00', '2026-01-01 00:00:00')
+    _insert_row('CUR.bin', 'c' * 32, '2026-11-18T12:40:27', '2026-11-18 12:40:27')
+
+    result = run_detection(1, [_item('PREV.bin', 'p' * 32, '2026-11-13T09:52:38')])
+
+    assert result.new_items == []
+    from src.models.database import query
+    statuses = {r['file_name']: r['status']
+                for r in query("SELECT file_name, status FROM snapshots")}
+    assert statuses['PREV.bin'] == 'superseded'
+    assert statuses['CUR.bin'] == 'active'
+
+
+def test_same_beijing_day_across_utc_midnight_is_one_batch(fresh_db):
+    """按北京时间算发布日：UTC 跨天但北京同一天的双架构包都保留 active。"""
+    _insert_row('OLD.bin', 'o' * 32, '2026-01-01T00:00:00', '2026-01-01 00:00:00')
+
+    result = run_detection(1, [
+        _item('x86.bin', 'x' * 32, '2026-11-18T23:30:00'),
+        _item('arm.bin', 'a' * 32, '2026-11-19T01:00:00'),
+    ])
+
+    assert len(result.new_items) == 2
+    assert {get_snapshot(sid)['status'] for sid, _ in result.new_items} == {'active'}
+
+
+def test_reconcile_release_batches_downgrades_older_days(fresh_db):
+    """存量校正：同路径多条 active 只保留最新发布日，重复执行不再变更。"""
+    from src.models.database import query
+    from src.models.snapshot import reconcile_release_batches
+
+    _insert_row('PREV.bin', 'p' * 32, '2026-11-13T09:52:38', '2026-11-13 09:52:38')
+    _insert_row('CUR.bin', 'c' * 32, '2026-11-18T12:40:27', '2026-11-18 12:40:27')
+    _insert_row('SAME.bin', 's' * 32, '2026-11-18T15:00:00', '2026-11-18 15:00:00')
+
+    assert reconcile_release_batches() == 1
+    statuses = {r['file_name']: r['status']
+                for r in query("SELECT file_name, status FROM snapshots")}
+    assert statuses == {'PREV.bin': 'superseded', 'CUR.bin': 'active', 'SAME.bin': 'active'}
+    assert reconcile_release_batches() == 0
 
 
 def test_new_path_old_backlog_is_not_pushed(fresh_db):

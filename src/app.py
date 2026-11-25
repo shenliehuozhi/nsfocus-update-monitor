@@ -57,6 +57,29 @@ def _migrate_email_channel_to_list():
         logger.debug("email channel to_list migration: nothing to do")
 
 
+def _reconcile_release_batches_if_needed():
+    """一次性校正存量「多条最新包」：同路径只保留最新发布日的 active。
+
+    2026-11-26 起同批判定改为「同一发布日」（原来 7 天窗口会把周更的上一版
+    也留在最新）。已入库的老数据需要一次收敛，marker 写入后不再重复执行。
+    """
+    from src.core.logger import get_logger
+    from src.models.database import execute, query
+    from src.models.snapshot import reconcile_release_batches
+
+    logger = get_logger('migration')
+    marker = 'snapshots_batch_day_reconcile'
+    if query("SELECT value FROM system_settings WHERE key = ?", (marker,)):
+        return
+    changed = reconcile_release_batches()
+    execute(
+        "INSERT INTO system_settings (key, value, updated_at) "
+        "VALUES (?, '1', datetime('now')) "
+        "ON CONFLICT(key) DO UPDATE SET value = '1', updated_at = datetime('now')",
+        (marker,))
+    logger.info(f'批次日收敛完成: {changed} 条旧 active 降级为 superseded')
+
+
 def _migrate_snapshots_url_based_if_needed():
     """One-time migration: snapshots.path_id 改成纯 URL hash + 部分 UNIQUE INDEX。
 
@@ -416,6 +439,11 @@ def create_app(config_path=None):
     from src.models import init_all_tables
     with app.app_context():
         init_all_tables()
+        try:
+            _reconcile_release_batches_if_needed()
+        except Exception as e:
+            from src.core.logger import get_logger
+            get_logger('migration').warning(f'批次日收敛 skipped: {e}')
 
     # Register routes
     from src.web.routes import register_routes

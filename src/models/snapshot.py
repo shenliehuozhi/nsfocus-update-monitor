@@ -322,9 +322,11 @@ def _add_column_if_missing(db, table: str, column: str, definition: str):
 # 回填抑制窗口：发布时间比「开始监控该路径」还早 N 天以上 → 历史包，
 # 入库但不判 NEW、不推送（解析器升级后首次看到的历史包不再刷屏）。
 BACKFILL_GRACE_DAYS = 7
-# 同批次窗口：与路径内最新 active 包的发布间隔在 N 天以内视为同一批发布，
-# 都保留 active；更老的包标记 superseded（已替代）。
-RELEASE_BATCH_WINDOW_DAYS = 7
+# 同批次判定：同一发布日（北京时间）内发布的多个文件视为同一批，
+# 都保留 active；发布日更早的包标记 superseded（已替代）。
+# 之前按「与最新包相差 ≤7 天」判定，周更产品（如 UTS 规则库，间隔 5~7 天）
+# 会把上一版也当成同批，同一路径下出现两条「最新包」。
+RELEASE_BATCH_TZ_HOURS = 8
 
 
 def _norm_ts(value) -> str:
@@ -345,6 +347,15 @@ def _parse_ts(value):
         return None
 
 
+def _release_day(value):
+    """发布时间换算成北京时间后的日期，用作「同批发布」的判定键。"""
+    from datetime import timedelta
+    dt = value if hasattr(value, 'date') else _parse_ts(value)
+    if not dt:
+        return None
+    return (dt + timedelta(hours=RELEASE_BATCH_TZ_HOURS)).date()
+
+
 def save_snapshot(snap: dict) -> int:
     """Insert or update a snapshot. Match on unique key. Returns snapshot id.
 
@@ -363,11 +374,11 @@ def save_snapshot(snap: dict) -> int:
            → detector 判 UNCHANGED,不推送 ✓
          → 冒泡接位者(is_resurrection): first_seen=cycle_resurrect_ts → UNCHANGED ✓
 
-    2026-11-10 多包页语义:
-      - 同一路径（同 URL）里只有「最新一批」发布包保持 active；
-        比最新 active 包早超过 RELEASE_BATCH_WINDOW_DAYS 的（典型是旧解析器
-        漏掉、现在才被全表解析看到的历史包）以 superseded 入库，不推 NEW。
-      - 同批发布（间隔 ≤ 窗口）全部 active，一次发 3 个包仍然 3 条 NEW。
+    多包页语义:
+      - 同一路径（同 URL）里只有「最新一个发布日」的包保持 active；
+        发布日更早的（典型是旧解析器漏掉、现在才被全表解析看到的历史包，
+        或周更产品的上一版）以 superseded 入库，不推 NEW。
+      - 同一发布日发布多个包（如 x86/ARM 双架构）全部 active、都判 NEW。
     """
     import json
     from datetime import datetime, timedelta
@@ -405,11 +416,11 @@ def save_snapshot(snap: dict) -> int:
         pub_dt and pub_dt < (watch_start or datetime.utcnow())
         - timedelta(days=BACKFILL_GRACE_DAYS))
 
-    # 比路径内最新 active 包早超过一个发布批次 → 已是历史包，不能算 active/最新
+    # 比路径内最新 active 包早一个发布日 → 已是上一批，不能算 active/最新
     target_status = 'active'
     if pub_dt and max_pub:
         max_dt = _parse_ts(max_pub)
-        if max_dt and pub_dt < max_dt - timedelta(days=RELEASE_BATCH_WINDOW_DAYS):
+        if max_dt and _release_day(pub_dt) < _release_day(max_dt):
             target_status = 'superseded'
 
     # ── 第一查: active (高频路径,99% 命中这里) ─────────────────────
@@ -511,18 +522,18 @@ def save_snapshot(snap: dict) -> int:
             target_status, first_seen_override,
         ))
 
-    # 保存了最新包 → 同路径更老的 active 行降级（窗口外的老 active 也要收口，
-    # 否则 track window 只处理最新 N 个，更老的 active 永远留在「最新包」）
+    # 保存了最新包 → 同路径更早发布日的 active 行降级（同一发布日的同批多文件保留）。
+    # 不按固定天数窗口：周更产品间隔 5~7 天，按天数会把上一版留在「最新包」。
     if sid and target_status == 'active' and pub_dt:
-        cutoff = (pub_dt - timedelta(days=RELEASE_BATCH_WINDOW_DAYS)).strftime(
-            '%Y-%m-%d %H:%M:%S')
+        newest_day = _release_day(pub_dt).isoformat()
         execute("""
             UPDATE snapshots SET status = 'superseded'
             WHERE source_id = ? AND source_url = ? AND path_id = ?
               AND status = 'active' AND id <> ?
               AND published_at <> ''
-              AND REPLACE(published_at, 'T', ' ') < ?
-        """, (source_id, source_url, path_id, sid, cutoff))
+              AND date(published_at, ?) < ?
+        """, (source_id, source_url, path_id, sid,
+              f'+{RELEASE_BATCH_TZ_HOURS} hours', newest_day))
 
     return sid
 
@@ -530,6 +541,35 @@ def save_snapshot(snap: dict) -> int:
 # 2026-07-27: 删除 mark_rollback_pending 跨 cycle 累积确认分支
 # (ad203e5 设计意图保留,但 seen_ids 错位 + DB 永远没真写过 rollback 状态;
 #  撤回事件统一改走 collector 当场识别 → status='withdrawn' 路径)
+
+
+def reconcile_release_batches() -> int:
+    """把每个路径的 active 快照收敛到最新一个发布日。
+
+    判定口径从「相差 ≤7 天」改为「同一发布日」后，存量库里同一路径可能留下
+    多条 active（如 UTS 规则库周更，上一版与新包只隔 5 天）。启动时跑一次，
+    只降级发布日更早的行，不改 first_seen/delivery 记录。
+    """
+    from src.models.database import execute_rowcount, query
+
+    groups = query("""
+        SELECT source_id, source_url, path_id,
+               MAX(date(published_at, ?)) AS newest_day
+        FROM snapshots
+        WHERE status = 'active' AND published_at <> ''
+        GROUP BY source_id, source_url, path_id
+        HAVING COUNT(*) > 1
+    """, (f'+{RELEASE_BATCH_TZ_HOURS} hours',))
+    total = 0
+    for g in groups:
+        total += execute_rowcount("""
+            UPDATE snapshots SET status = 'superseded'
+            WHERE source_id = ? AND source_url = ? AND path_id = ?
+              AND status = 'active' AND published_at <> ''
+              AND date(published_at, ?) < ?
+        """, (g['source_id'], g['source_url'], g['path_id'],
+              f'+{RELEASE_BATCH_TZ_HOURS} hours', g['newest_day']))
+    return total
 
 
 def get_active_snapshots(source_id: int) -> list:
