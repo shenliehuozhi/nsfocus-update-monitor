@@ -26,14 +26,27 @@ def test_settings_save_button_only_in_header():
 
 def test_settings_section_titles_keep_effect_hints():
     source = js_source()
-    for hint in ('即时生效', '下一轮采集生效', '保存后生效', '三项全填才展示'):
-        assert f'>{hint}</span>' in source
+    # 统一口径：要么「即时生效」，要么「保存后生效」，不允许分区缺标
+    assert source.count('保存后生效') >= 7
+    assert '>即时生效</span>' in source
+    assert 'cfg-effect">即时生效<' in source
+    assert '三项全填才展示' in source
+
+
+def test_settings_header_sticky_and_dirty_indicator():
+    source = js_source()
+    # 长表单滚动时保存按钮仍可见，并提示未保存修改
+    assert 'card-hd settings-hd items-center' in source
+    assert 'id="settings-save-state"' in source
+    assert '_settingsMarkDirty' in source
+    assert '_settingsSaved' in source
+    assert '.card-hd.settings-hd{position:sticky' in CSS
 
 
 def test_settings_tooltip_uses_body_overlay():
     source = js_source()
     # 长文案提示改走 core.js 追加到 body 的固定浮窗，避免 CSS 伪元素撑宽文档
-    assert "closest('.pill-tip,.tp')" in source
+    assert "closest('.pill-tip,.tp,[data-tip]')" in source
     assert '.tp::after' not in CSS
 
 

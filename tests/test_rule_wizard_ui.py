@@ -33,7 +33,7 @@ def test_disabled_rules_are_visually_distinct():
     assert 'rule-off-chip' in source
     assert '⏸ 已停用' in source
     assert "badge ${r.enabled?'badge-ok':'badge-grey'}" in source
-    assert "title=\"点击${r.enabled?'停用':'启用'}规则\"" in source
+    assert "data-tip=\"点击${r.enabled?'停用':'启用'}规则\"" in source
     assert 'class="rule-status-cell"' in source
     assert 'class="rule-actions-cell"' in source
     # 状态列紧跟 ID 列

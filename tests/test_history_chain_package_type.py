@@ -84,7 +84,9 @@ def _seed_db() -> sqlite3.Connection:
         retry_count INTEGER DEFAULT 0,
         recipient TEXT DEFAULT '',
         sender TEXT DEFAULT '',
-        chain_json TEXT DEFAULT '[]'
+        chain_json TEXT DEFAULT '[]',
+        attachment_status TEXT DEFAULT '',
+        attachment_size INTEGER DEFAULT 0
     );
     """)
 

@@ -41,8 +41,8 @@ function _eventsToolbarHtml(scope){
       <option value="acked">已读未解决</option>
       <option value="resolved">已解决</option>
     </select>
-    <button class="btn btn-xs btn-outline ml-auto" data-on-click="eventsAckCurrent" data-args='${_dataArgs(scope)}' title="按当前严重度和时间范围，把未确认事件批量标记为已读（不代表问题已解决）">批量确认</button>
-    <button class="btn btn-xs btn-soft-primary" data-on-click="eventsResolveCurrent" data-args='${_dataArgs(scope)}' title="按当前严重度和时间范围，把未解决事件标记为已解决">批量解决</button>
+    <button class="btn btn-xs btn-outline ml-auto" data-on-click="eventsAckCurrent" data-args='${_dataArgs(scope)}' data-tip="按当前严重度和时间范围，把未确认事件批量标记为已读（不代表问题已解决）">批量确认</button>
+    <button class="btn btn-xs btn-soft-primary" data-on-click="eventsResolveCurrent" data-args='${_dataArgs(scope)}' data-tip="按当前严重度和时间范围，把未解决事件标记为已解决">批量解决</button>
     <button class="btn btn-xs btn-outline" data-on-click="eventsReload" data-args='${_dataArgs(scope)}'>🔄 刷新</button>
   </div>`;
 }
@@ -316,8 +316,8 @@ function renderEventsTableRow(e, scope){
   const isUnread = (e.severity==='CRITICAL'||e.severity==='ERROR'||e.severity==='WARNING') && !isAcked && !isResolved;
   const productCell = e.product_name
     ? `<div>${escHtml(e.product_name)}</div>`
-    + (e.source_url ? `<div class="muted-10 mt2 ellipsis" title="${escHtml(e.source_url)}">${escHtml(e.source_url)}</div>` : '')
-    : (e.source_url ? `<div class="muted-10 ellipsis" title="${escHtml(e.source_url)}">${escHtml(e.source_url)}</div>` : '<span class="text-muted">—</span>');
+    + (e.source_url ? `<div class="muted-10 mt2 ellipsis" data-tip="${escHtml(e.source_url)}">${escHtml(e.source_url)}</div>` : '')
+    : (e.source_url ? `<div class="muted-10 ellipsis" data-tip="${escHtml(e.source_url)}">${escHtml(e.source_url)}</div>` : '<span class="text-muted">—</span>');
   const channelCell = e.channel_type
     ? `<div>${escHtml(e.channel_type)}</div>`
     + (e.channel_id ? `<div class="muted-10 mt2">#${e.channel_id}</div>` : '')
@@ -350,15 +350,15 @@ function renderEventsTableRow(e, scope){
   </td></tr>`;
   let statusCell;
   if(isResolved){
-    statusCell = `<span class="tag-purple-xs" title="已解决 ${escHtml(serverTime(e.resolved_at, true))}${e.resolved_by?' · '+escHtml(e.resolved_by):''}">已解决</span>`;
+    statusCell = `<span class="tag-purple-xs" data-tip="已解决 ${escHtml(serverTime(e.resolved_at, true))}${e.resolved_by?' · '+escHtml(e.resolved_by):''}">已解决</span>`;
   }else{
     const ackPart = isUnread
       ? `<button class="btn btn-xs btn-soft-success chip-xs" data-on-click="_ackEventAndReload" data-stop data-args='${_dataArgs(e.id, scope)}'>已读</button>`
       : '<span class="tag-purple-xs">已读</span>';
     statusCell = ackPart
-      + `<button class="btn btn-xs btn-soft-primary chip-xs ml4" data-on-click="_resolveEventAndReload" data-stop data-args='${_dataArgs(e.id, scope)}' title="标记为已解决（不等于删除）">解决</button>`;
+      + `<button class="btn btn-xs btn-soft-primary chip-xs ml4" data-on-click="_resolveEventAndReload" data-stop data-args='${_dataArgs(e.id, scope)}' data-tip="标记为已解决（不等于删除）">解决</button>`;
   }
-  return `<tr class="evt-row${isUnread?' evt-row-'+sevTone:''}" data-on-click="toggleEventsTableRow" data-args='${_dataArgs(e.id)}' title="点击展开详情">
+  return `<tr class="evt-row${isUnread?' evt-row-'+sevTone:''}" data-on-click="toggleEventsTableRow" data-args='${_dataArgs(e.id)}' data-tip="点击展开详情">
     <td class="log-ts-lg">${escHtml(serverTime(e.created_at, true))}</td>
     <td class="p8"><span class="sev-pill sev-${sevTone}">${sevIcon} ${escHtml(e.severity)}</span></td>
     <td class="p8 muted-11">${escHtml(t)}</td>

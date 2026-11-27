@@ -101,11 +101,14 @@ def never_collected_severity(observed_days: float) -> str:
     return ''
 
 
-def _load_paths(sources) -> dict:
+def _load_paths(sources, *, prefer_discovered: bool = True) -> dict:
     """收集 (source_id, full_url) → 展示信息；同一 URL 的多条 chain 合并类型。"""
     paths = {}
     for src in sources:
-        raw = src.get('package_type_discovered') or src.get('package_type')
+        if prefer_discovered:
+            raw = src.get('package_type_discovered') or src.get('package_type')
+        else:
+            raw = src.get('package_type') or src.get('package_type_discovered')
         if not raw:
             continue
         try:
@@ -213,6 +216,68 @@ def _type_alive(sid: int, types, newest_by_type, newest_by_source,
 def _chain_label(chain) -> str:
     parts = [str(x) for x in (chain or []) if x]
     return ' › '.join(parts[-2:]) if parts else ''
+
+
+def _leaf_hint(sid: int, types, state, newest_by_type,
+               now: datetime) -> dict | None:
+    """单条路径的叶子图标提示；只在真正需要关注时返回。
+
+    低频 / 沉寂属于原有「活跃」口径的展示，不在这里重复提示。
+    """
+    if not state:
+        return None
+    last = _utc_or_none(state.get('last_package_at'))
+    if not last:
+        if int(state.get('baseline') or 0) != 0:
+            return None
+        first_seen = _utc_or_none(state.get('first_seen_at')) or now
+        observed = (now - first_seen).total_seconds() / 86400
+        severity = never_collected_severity(observed)
+        if not severity:
+            return None
+        return {'state': 'never_collected', 'days': round(observed, 1),
+                'expected_days': 0, 'severity': severity}
+
+    cadence = float(state.get('cadence_days') or 0)
+    if cadence < 1:
+        return None
+    age_days = (now - last).total_seconds() / 86400
+    if (age_days > ACTIVE_WINDOW_DAYS
+            or not _lag_ok(sid, types, newest_by_type, last)):
+        return None
+    severity = severity_for(age_days, cadence)
+    if not severity:
+        return None
+    return {
+        'state': 'suspected_eol' if severity == 'CRITICAL' else 'overdue',
+        'days': round(age_days, 1),
+        'expected_days': round(cadence, 1),
+        'severity': severity,
+    }
+
+
+def build_leaf_hints(sources, now: datetime = None, *,
+                     prefer_discovered: bool = False) -> dict:
+    """返回 {(source_id, full_url): hint}，供采集数据页的叶子节点显示图标。"""
+    from src.models import release_watch as state_model
+
+    now = to_utc(now or utc_now())
+    paths = _load_paths(sources, prefer_discovered=prefer_discovered)
+    states = state_model.load_states()
+    last_by_key = {}
+    for key, state_row in states.items():
+        last = _utc_or_none(state_row.get('last_package_at'))
+        if last:
+            last_by_key[key] = last
+    newest_by_type = _newest_by_type(paths, last_by_key)
+
+    hints = {}
+    for (sid, url), info in paths.items():
+        hint = _leaf_hint(sid, info['types'], states.get((sid, url)),
+                          newest_by_type, now)
+        if hint:
+            hints[(sid, url)] = hint
+    return hints
 
 
 def _alert_title(alert: dict) -> str:

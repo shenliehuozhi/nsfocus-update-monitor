@@ -1,5 +1,23 @@
 // 经典脚本，无构建；按 index.html 中的顺序加载，跨文件共享全局作用域。
 // ── History ──
+// 邮件附件结果：📎=已附附件，📎×=未附（悬停看原因）。非邮件渠道不显示。
+function _histAttachBadge(d){
+  if(d.channel_type !== 'email') return '';
+  const st = d.attachment_status || '';
+  if(!st) return '';
+  if(st === 'attached'){
+    const mb = d.attachment_size ? (d.attachment_size/1048576).toFixed(1) : '';
+    return ` <span class="badge-xs-success" data-tip="邮件已附带升级包附件${mb?' '+mb+'MB':''}">📎</span>`;
+  }
+  const labels = {
+    skipped_too_large: '未附附件：包大小超过附件上限',
+    skipped_size_reject: '未附附件：对方以体积超限拒收，已改为链接下载',
+    download_failed: '未附附件：下载失败，正文提供官网链接',
+    skipped_no_url: '未附附件：没有下载链接',
+    skipped_empty: '未附附件：文件大小为 0'
+  };
+  return ` <span class="badge-xs-warn" data-tip="${labels[st]||'未附附件'}">📎×</span>`;
+}
 async function history(){
   const _seq=_navSeq;
   const _q=new URLSearchParams(location.hash.split('?')[1]||'');
@@ -26,7 +44,7 @@ async function history(){
   list.forEach(h=>{
     let dels=h.deliveries||[];
     if(!dels.length){
-      html+=`<tr class="bg-subtle"><td>${fmtTZ(h.pushed_at||h.first_seen_at||'',true)}</td><td>—</td><td>${escHtml(h.product_name||'')}</td><td>${typeCN(h.package_type)}</td><td class="max-w380" title="${escHtml(h.file_name||'')}"><span class="code-chip">${escHtml(h.file_name||'')}</span></td><td><span class="badge badge-${h.urgency==='critical'?'err':h.urgency==='high'?'warn':'ok'}">${escHtml(h.urgency||'')}</span></td><td>—</td><td>—</td><td>—</td></tr>`;
+      html+=`<tr class="bg-subtle"><td>${fmtTZ(h.pushed_at||h.first_seen_at||'',true)}</td><td>—</td><td>${escHtml(h.product_name||'')}</td><td>${typeCN(h.package_type)}</td><td class="max-w380" data-tip="${escHtml(h.file_name||'')}"><span class="code-chip">${escHtml(h.file_name||'')}</span></td><td><span class="badge badge-${h.urgency==='critical'?'err':h.urgency==='high'?'warn':'ok'}">${escHtml(h.urgency||'')}</span></td><td>—</td><td>—</td><td>—</td></tr>`;
     }else{
       dels.forEach(d=>{
         // 2026-07-11: channel_name 可能含客户名,格式 "<原渠道名>|Nsf0cus|<客户名>"
@@ -60,11 +78,11 @@ async function history(){
             <td>${escHtml(_custName||d.customer_name||'—')}</td>
             <td>${escHtml(h.product_name||'')}</td>
             <td>${typeCN(pkgType)}</td>
-            <td class="max-w380" title="${escHtml(h.file_name||'')}"><span class="code-chip-muted">${escHtml(h.file_name||'')}</span></td>
+            <td class="max-w380" data-tip="${escHtml(h.file_name||'')}"><span class="code-chip-muted">${escHtml(h.file_name||'')}</span></td>
             <td><span class="badge badge-${h.urgency==='critical'?'err':h.urgency==='high'?'warn':'ok'}">${escHtml(h.urgency||'')}</span></td>
             <td>${channelDisp}</td>
-            <td class="max-w200 ellipsis fs11" title="${escHtml(recipient)}">${escHtml(recipient)}</td>
-            <td><span class="badge ${d.delivery_status==='sent'?'badge-ok':'badge-err'}">${d.delivery_status==='sent'?'✅ 成功':'❌ 失败'}</span></td>
+            <td class="max-w200 ellipsis fs11" data-tip="${escHtml(recipient)}">${escHtml(recipient)}</td>
+            <td><span class="badge ${d.delivery_status==='sent'?'badge-ok':'badge-err'}">${d.delivery_status==='sent'?'✅ 成功':'❌ 失败'}</span>${_histAttachBadge(d)}</td>
             <td><button class="btn btn-xs btn-primary" data-resend-sid="${h.id}" data-on-click="resendTargeted" data-args='${_dataArgs(h.id, d.channel_id||0, d.customer_id||0, '$el')}'>📤 重推</button></td>
         </tr>`;
       });
@@ -72,8 +90,8 @@ async function history(){
   });
   // 2026-11-09: 过滤条 — 订阅规则 / 客户 / 时间范围, 三者都写进 hash, 可分享也可从仪表盘卡片带 cust 下钻进来
   const _opt=(v,l,sel)=>`<option value="${v}" ${String(v)===String(sel)?'selected':''}>${escHtml(l)}</option>`;
-  const ruleSel=`<select id="histRule" class="sel-sm dd max-w190" data-on-change="histSetFilter" data-args='${_dataArgs('rule', '$value')}' title="按订阅规则过滤">${_opt('','全部订阅规则',rule)}${(ruleR.data||[]).map(x=>_opt(x.id,x.name||('规则#'+x.id),rule)).join('')}</select>`;
-  const custSel=`<select id="histCust" class="sel-sm dd max-w190" data-on-change="histSetFilter" data-args='${_dataArgs('cust', '$value')}' title="按客户过滤">${_opt('','全部客户',cust)}${(custR.data||[]).map(c=>_opt(c.id,c.name,cust)).join('')}</select>`;
+  const ruleSel=`<select id="histRule" class="sel-sm dd max-w190" data-on-change="histSetFilter" data-args='${_dataArgs('rule', '$value')}' data-tip="按订阅规则过滤">${_opt('','全部订阅规则',rule)}${(ruleR.data||[]).map(x=>_opt(x.id,x.name||('规则#'+x.id),rule)).join('')}</select>`;
+  const custSel=`<select id="histCust" class="sel-sm dd max-w190" data-on-change="histSetFilter" data-args='${_dataArgs('cust', '$value')}' data-tip="按客户过滤">${_opt('','全部客户',cust)}${(custR.data||[]).map(c=>_opt(c.id,c.name,cust)).join('')}</select>`;
   const daysSel=`<select id="histDays" class="sel-sm dd max-w190" data-on-change="histSetFilter" data-args='${_dataArgs('days', '$value')}'>${[[1,'近1天'],[3,'近3天'],[7,'近7天'],[30,'近30天'],[90,'近90天'],[365,'近1年'],[0,'全部']].map(([v,l])=>_opt(v,l,days)).join('')}</select>`;
   // 分页条 (2026-11-09 P1): total 现在是包数, 每页 200 包。原先既不显示总数也无法翻到
   // 第 2 页, 用户以为 200 包就是全部 —— 这跟上次"客户显示不全"是同一类静默截断。
@@ -129,6 +147,14 @@ async function _toggleApiLocal(el){
   }
 }
 
+async function clearAttachCache(){
+  await confirmAct('清空附件缓存？不影响已发送的邮件，下次发送会重新下载。', async ()=>{
+    const r=await api('/settings/attachment-cache/clear',{method:'POST',body:'{}'});
+    if(r.code===0){toast(r.message||'已清理缓存');settings();}
+    else toast(r.message||'清理失败','error');
+  }, '🧹', '确认清理');
+}
+
 async function settings(){
   const _seq=_navSeq;
   const r=await api('/settings/config').catch(()=>({data:{}}));
@@ -146,11 +172,22 @@ async function settings(){
   try{const cr=JSON.parse(cfg.collection_running||'{}');isCollecting=cr.status==='1';}catch(e){}
   const bkTotal=Number(cfg.backup_total_size)||0;
   const bkTotalText=(bkTotal/1048576).toFixed(1)+' MB';
+  // 附件缓存：默认关闭；占用按实际目录统计
+  const acEnabled=cfg.attachment_cache_enabled==='1';
+  const acBytes=Number(cfg.attachment_cache_total_size)||0;
+  const acCount=Number(cfg.attachment_cache_count)||0;
+  const acText=(acBytes/1048576).toFixed(1)+' MB（'+acCount+' 个文件）';
+  // 磁盘剩余：低于安全阈值时缓存会跳过，需要显式提示
+  const acFree=Number(cfg.attachment_cache_free_bytes)||0;
+  const acFreeMin=Number(cfg.attachment_cache_min_free_bytes)||1073741824;
+  const acFreeText=acFree>0?(acFree/1048576).toFixed(0)+' MB':'--';
+  const acFreeMinText=(acFreeMin/1048576).toFixed(0)+' MB';
+  const acLowDisk=acFree>0&&acFree<acFreeMin;
 
   if(navStale(_seq))return;
-  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd items-center">
+  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd settings-hd items-center">
     <span>⚙️ 系统配置</span>
-    <span class="fw400 fs115 text-muted">${isCollecting?'采集进行中 · 保存将停止采集':'修改后点击右上角保存'}</span>
+    <span id="settings-save-state" class="fw400 fs115 text-muted">${isCollecting?'采集进行中 · 保存将停止采集':'修改后点击右上角保存'}</span>
     <span class="ml-auto flex items-center gap8">
       <button class="btn btn-sm ${isCollecting?'btn-danger':'btn-primary'}" data-on-click="${isCollecting?'forceStopAndSave':'saveSettings'}">${isCollecting?'强制停止并保存':'保存配置'}</button>
     </span>
@@ -172,11 +209,12 @@ async function settings(){
     </div>
 
     <div class="cfg-section">
-      <div class="cfg-section-hd">📡 采集设置 <span class="ml-auto fw400 fs115 text-muted">下一轮采集生效</span></div>
+      <div class="cfg-section-hd">📡 采集设置 <span class="ml-auto fw400 fs115 text-muted">保存后生效</span></div>
       <div class="cfg-row">
         <div class="cfg-toggle">
           <label class="toggle-switch"><input id="cfg-scheduler-enabled" type="checkbox" ${cfg.scheduler_enabled!=='0'?'checked':''} data-on-change="handleSchedulerToggle" data-args='${_dataArgs('$el')}'><span class="toggle-slider"></span></label>
           <span>启用调度器</span>
+          <span class="cfg-effect">即时生效</span>
         </div>
         <p class="cfg-hint">关闭后采集和心跳任务暂停，可用于维护调试</p>
       </div>
@@ -206,6 +244,21 @@ async function settings(){
         <div class="form-group"><label>附件上限 <span class="cfg-unit">(MB)</span></label><input id="cfg-attach" type="number" value="${cfg.attachment_max_mb||10}" min="1" max="50"><p class="cfg-hint">邮件附件最大体积；超过则在正文显示下载地址</p></div>
       </div>
       <div class="cfg-row">
+        <div class="cfg-toggle">
+          <label class="toggle-switch"><input id="cfg-attach-cache-enabled" type="checkbox" ${acEnabled?'checked':''} data-on-change="_setDisplay" data-args='${_dataArgs('attach-cache-opts','$checked')}'><span class="toggle-slider"></span></label>
+          <span>附件本地缓存</span>
+        </div>
+        <p class="cfg-hint">同一文件在有效期内发给多个客户时只下载一次；仅缓存不超过附件上限的包，命中后按 MD5 校验。磁盘剩余不足 ${acFreeMinText} 时自动跳过。</p>
+        <p class="cfg-hint">当前磁盘剩余：<span class="${acLowDisk?'text-warn fw600':''}">${acFreeText}</span>${acLowDisk?'　⚠️ 已低于安全阈值，开启后也会跳过缓存，请先清理磁盘':''}</p>
+      </div>
+      <div id="attach-cache-opts" class="${acEnabled?'':'hidden'}">
+        <div class="cfg-row">
+          <div class="form-group"><label>缓存有效期 <span class="cfg-unit">(小时)</span></label><input id="cfg-attach-cache-ttl" type="number" value="${cfg.attachment_cache_ttl_hours||24}" min="1" max="720"><p class="cfg-hint">默认 24 小时，过期后自动删除并在下次发送时重新下载</p></div>
+          <div class="form-group"><label>缓存上限 <span class="cfg-unit">(MB)</span></label><input id="cfg-attach-cache-max" type="number" value="${cfg.attachment_cache_max_mb||100}" min="10" max="4096"><p class="cfg-hint">超出后按最旧优先淘汰</p></div>
+        </div>
+        <p class="cfg-hint">当前占用：${acText}　<button type="button" class="btn btn-xs btn-outline" data-on-click="clearAttachCache">立即清理</button></p>
+      </div>
+      <div class="cfg-row">
         <div class="form-group"><label>历史保留条数 <span class="muted-10">(每版本+包类型组合)</span></label><input id="cfg-snapshots-per-group" type="number" value="${cfg.snapshots_per_group||5}" min="1" max="10"><p class="cfg-hint">每个(版本+包类型)组合保留几条历史快照。后端磁盘存储与前端采集数据页显示共用此值;超出自动删旧。</p></div>
       </div>
       <div class="cfg-row">
@@ -219,6 +272,7 @@ async function settings(){
       <div class="cfg-section-hd">
         <span>🔇 静默时段</span>
         <span class="ml-auto flex items-center gap6 fw400 fs115 text-muted">
+          保存后生效
           <label class="toggle-switch"><input type="checkbox" id="cfg-quiet-enabled" ${cfg.quiet_hours_enabled==='1'?'checked':''} data-on-change="_setDisplay" data-args='${_dataArgs('quiet-times', '$checked')}'><span class="toggle-slider"></span></label>
           启用
         </span>
@@ -262,7 +316,7 @@ async function settings(){
     </div>
 
     <div class="cfg-section">
-      <div class="cfg-section-hd">📧 邮件频率限制</div>
+      <div class="cfg-section-hd">📧 邮件频率限制 <span class="ml-auto fw400 fs115 text-muted">保存后生效</span></div>
       <p class="cfg-section-sub">防止 Bug 导致邮件轰炸。0=不限制。</p>
       <div class="cfg-row">
         <div class="form-group"><label>全局-每小时上限</label><input id="cfg-email-global-h" type="number" value="${cfg.email_global_hourly_limit||100}" min="0" max="9999"></div>
@@ -275,7 +329,7 @@ async function settings(){
     </div>
 
     <div class="cfg-section">
-      <div class="cfg-section-hd">📤 通知联系信息 <span class="ml-auto fw400 fs115 text-muted">三项全填才展示</span></div>
+      <div class="cfg-section-hd">📤 通知联系信息 <span class="ml-auto fw400 fs115 text-muted">保存后生效 · 三项全填才展示</span></div>
       <p class="cfg-section-sub">用于在邮件正文与底部显示运维联系方式。由于邮件通常通过第三方 SMTP 渠道(如阿里云/腾讯企业邮箱)而非公司域名发送,客户收到邮件时可能误判为钓鱼邮件。配置后,客户可看到明确的发件人姓名、邮箱和联系电话。</p>
       <p class="cfg-section-sub text-amber-dark">⚠️ 姓名、邮箱、电话<strong>三项必须全部填写</strong>才会显示;任一为空则邮件中不展示该信息(避免半填给客户造成更大困惑)。</p>
       <div class="cfg-row">
@@ -288,7 +342,7 @@ async function settings(){
     </div>
 
     <div class="cfg-section">
-      <div class="cfg-section-hd">🔔 系统事件通知</div>
+      <div class="cfg-section-hd">🔔 系统事件通知 <span class="ml-auto fw400 fs115 text-muted">保存后生效</span></div>
       <p class="cfg-section-sub">系统异常时发送告警通知，与订阅规则推送独立</p>
       <div class="cfg-row">
         <div class="cfg-toggle">
@@ -339,9 +393,37 @@ async function settings(){
     </div>
 
     </div>
-    <p class="obs-foot mt12">维护模式与「API 仅限本机」为即时开关；其余配置点击右上角「保存配置」后生效，调度参数会自动重新调度。</p>
+    <p class="obs-foot mt12">带「即时生效」标记的开关（维护模式、API 仅限本机、调度器）改动后立即提交；其余字段需点击右上角「保存配置」，保存后会重新调度采集任务并同步事件通知配置。</p>
   </div></div>
-`;}
+`;
+  // 表单有改动时在标题旁提示，避免误以为开关类配置已自动保存
+  const body=document.querySelector('.card-bd');
+  if(body){
+    const markDirty=e=>{
+      const t=e.target;
+      if(!t||!t.closest) return;
+      // 即时生效的开关已自行保存，不计入未保存修改
+      if(t.closest('.cfg-flag')||t.id==='cfg-scheduler-enabled') return;
+      _settingsMarkDirty();
+    };
+    body.addEventListener('input',markDirty);
+    body.addEventListener('change',markDirty);
+  }
+}
+
+function _settingsMarkDirty(){
+  const el=document.getElementById('settings-save-state');
+  if(!el) return;
+  el.textContent='● 有未保存修改';
+  el.className='fw400 fs115 text-warn fw600';
+}
+
+function _settingsSaved(){
+  const el=document.getElementById('settings-save-state');
+  if(!el) return;
+  el.textContent='✓ 已保存';
+  el.className='fw400 fs115 text-success';
+}
 
 function prometheusScrapeUrl(){
   return location.origin + '/api/metrics?format=prometheus&hours=24';
@@ -467,7 +549,7 @@ function _collectBannerHtml(state) {
       </div>
     </div>
     <div class="banner-chip pointer" data-on-click="_openCollectLog" data-stop>📋 日志</div>
-    <div class="banner-close" data-on-click="_hideCollectBanner" data-stop title="关闭">×</div>`;
+    <div class="banner-close" data-on-click="_hideCollectBanner" data-stop data-tip="关闭">×</div>`;
 }
 
 function _showCollectBanner(state) {
@@ -531,8 +613,8 @@ function _showDiscBanner(state){
     </div>
     <div class="banner-chip" data-on-click="_showDiscLogFloat" data-stop>📋 日志</div>
     <div class="banner-chip" data-on-click="_reopenDiscModal" data-stop>查看</div>
-    <div class="banner-chip-lit pointer" data-on-click="_cancelDisc" data-stop title="停止自动发现(已完成产品丢弃)">⏹ 停止</div>
-    <div class="banner-close" data-on-click="_hideDiscBanner" data-stop title="关闭">×</div>`;
+    <div class="banner-chip-lit pointer" data-on-click="_cancelDisc" data-stop data-tip="停止自动发现(已完成产品丢弃)">⏹ 停止</div>
+    <div class="banner-close" data-on-click="_hideDiscBanner" data-stop data-tip="关闭">×</div>`;
   banner.onclick=_reopenDiscModal;
   document.body.appendChild(banner);
   _applyPctBars(banner);
@@ -669,12 +751,12 @@ async function products(){
       <table class="table w-full">
         <thead><tr>
           <th class="w36">#</th>
-          <th class="w40"><input class="pointer" type="checkbox" id="prod-sel-all" data-on-change="toggleAllProds" data-args='${_dataArgs('$checked')}' title="全选/取消全选"></th>
+          <th class="w40"><input class="pointer" type="checkbox" id="prod-sel-all" data-on-change="toggleAllProds" data-args='${_dataArgs('$checked')}' data-tip="全选/取消全选"></th>
           <th class="w64">状态</th>
           <th>产品名称</th>
           <th>入口URL</th>
           <th>包类型</th>
-          <th class="w76" title="正常=上次采集成功，异常=上次采集失败，未知=从未采集">采集状态</th>
+          <th class="w76" data-tip="正常=上次采集成功，异常=上次采集失败，未知=从未采集">采集状态</th>
           <th class="w100">最近采集</th>
           <th>操作</th>
         </tr></thead>

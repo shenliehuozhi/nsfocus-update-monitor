@@ -258,6 +258,17 @@ def test_send_happy_path_ssl(email_notifier, base_msg, base_config, in_memory_db
     assert result.channel_type == 'email'
     # Sender is the SMTP user
     assert result.sender == base_config['smtp_user']
+    assert result.attachment_status == 'attached'
+    assert result.attachment_size == base_msg.file_size
+    # 带附件时正文同时给出「从官网下载」和普通邮件一致的 MD5 校验提醒
+    from email import message_from_string
+    raw = server.sendmail.call_args[0][2]
+    parsed = message_from_string(raw)
+    body = next(p.get_payload(decode=True).decode('utf-8')
+                for p in parsed.walk() if p.get_content_type() == 'text/html')
+    assert '从官网下载' in body
+    assert 'MD5 校验' in body
+    assert f'md5sum {base_msg.file_name}' in body
     mock_ssl.assert_called_once()
     server.login.assert_called_once_with(base_config['smtp_user'], base_config['smtp_password'])
     server.sendmail.assert_called_once()
@@ -457,6 +468,7 @@ def test_no_attachment_when_file_size_zero(email_notifier, base_msg, base_config
          patch('src.notifiers.email.requests.get') as mock_get:
         result = email_notifier.send(base_msg, base_config)
     assert result.success is True
+    assert result.attachment_status == 'skipped_empty'
     # requests.get should not be called (no attachment)
     mock_get.assert_not_called()
 
@@ -469,6 +481,7 @@ def test_no_attachment_when_no_download_url(email_notifier, base_msg, base_confi
          patch('src.notifiers.email.requests.get') as mock_get:
         result = email_notifier.send(base_msg, base_config)
     assert result.success is True
+    assert result.attachment_status == 'skipped_no_url'
     mock_get.assert_not_called()
 
 
@@ -480,6 +493,7 @@ def test_no_attachment_when_file_too_large(email_notifier, base_msg, base_config
          patch('src.notifiers.email.requests.get') as mock_get:
         result = email_notifier.send(base_msg, base_config)
     assert result.success is True
+    assert result.attachment_status == 'skipped_too_large'
     mock_get.assert_not_called()
 
 
@@ -508,6 +522,8 @@ def test_size_reject_retries_without_attachment(email_notifier, base_msg, base_c
         result = email_notifier.send(base_msg, base_config)
 
     assert result.success is True
+    assert result.attachment_status == 'skipped_size_reject'
+    assert result.attachment_size == 0
     assert server.sendmail.call_count == 2
     server.rset.assert_called_once()
     first_raw = server.sendmail.call_args_list[0][0][2]

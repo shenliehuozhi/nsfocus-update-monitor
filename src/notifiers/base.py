@@ -306,6 +306,10 @@ class DeliveryResult:
     channel_name: str
     error_message: str = ''
     sender: str = ''  # 发件邮箱/发件标识(仅 email 类型填 smtp_user,其他类型留空)
+    # email 附件结果: attached / skipped_too_large / skipped_no_url /
+    # skipped_empty / download_failed / skipped_size_reject; 其他渠道留空
+    attachment_status: str = ''
+    attachment_size: int = 0  # 实际随邮件发出的附件字节数;未附附件为 0
 
 
 class BaseNotifier(ABC):

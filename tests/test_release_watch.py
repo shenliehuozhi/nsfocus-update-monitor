@@ -231,6 +231,76 @@ def test_unhealthy_source_does_not_alert_or_recover(db):
     assert query("SELECT severity FROM release_watch_state")[0]['severity'] == 'WARNING'
 
 
+# ── 叶子图标提示 ──────────────────────────────────────────────────────────
+
+def test_build_leaf_hints_reports_overdue_leaf(db):
+    from src.core.release_watch import build_leaf_hints, check_release_cadence
+    from src.models.snapshot import list_sources
+
+    _make_overdue_source()
+    check_release_cadence(now=NOW, notify=False)
+
+    hints = build_leaf_hints(list_sources('nsfocus'), now=NOW)
+    hint = hints[(1, _full_url('/update/test/rule'))]
+    assert hint['state'] == 'overdue'
+    assert hint['days'] == 20.0
+    assert hint['expected_days'] == 10.0
+    assert hint['severity'] == 'WARNING'
+
+
+def test_build_leaf_hints_skips_healthy_path(db):
+    from src.core.release_watch import build_leaf_hints, check_release_cadence
+    from src.models.snapshot import list_sources
+
+    _seed_source(1, paths=[_path('fresh')], last_collected=NOW)
+    for days in (-10, -8, -6, -2):
+        _seed_snapshot(1, 'fresh', _dt(days).strftime('%Y-%m-%d %H:%M:%S'))
+    check_release_cadence(now=NOW, notify=False)
+
+    assert build_leaf_hints(list_sources('nsfocus'), now=NOW) == {}
+
+
+def test_api_attaches_leaf_hint_to_path(db):
+    from flask import Flask
+    from src.core.release_watch import _full_url
+    from src.models.database import execute
+    from src.web.routes import api_routes
+
+    path = _path('rule')
+    _seed_source(1, paths=[path], last_collected=NOW)
+    execute("UPDATE content_sources SET package_type=? WHERE id=1",
+            (json.dumps({'types': ['rule'], 'paths': [path], 'modes': {}},
+                        ensure_ascii=False),))
+    # 这条断言验证 API 用真实时钟（而非测试里的 NOW），所以种子也按真实时间
+    # 回推，避免测试运行日一过就超出 days 上限。
+    real_now = datetime.now(timezone.utc)
+    execute(
+        "INSERT INTO release_watch_state "
+        "(source_id, url, product_name, chain, first_seen_at, baseline, "
+        " last_package_at, cadence_days, sample_count, severity, "
+        " last_alert_at, last_checked_at) "
+        "VALUES (1, ?, '测试产品', ?, ?, 1, ?, 10, 4, 'WARNING', '', ?)",
+        (_full_url(path['url']), json.dumps(path['chain'], ensure_ascii=False),
+         (real_now - timedelta(days=40)).strftime('%Y-%m-%d %H:%M:%S'),
+         (real_now - timedelta(days=20)).strftime('%Y-%m-%d %H:%M:%S'),
+         real_now.strftime('%Y-%m-%d %H:%M:%S')),
+    )
+
+    from src.web.auth import create_token
+    app = Flask(__name__)
+    app.register_blueprint(api_routes.bp_latest)
+    resp = app.test_client().get(
+        '/api/latest/snapshots',
+        headers={'Authorization': 'Bearer ' + create_token(1, 'tester')})
+    assert resp.status_code == 200
+    paths = resp.get_json()['data']['1']['package_type']['paths']
+    hint = paths[0]['hint']
+    assert hint['state'] == 'overdue'
+    assert hint['severity'] == 'WARNING'
+    assert hint['expected_days'] == 10.0
+    assert 20 <= hint['days'] < 22  # API uses the real clock, not NOW
+
+
 # ── 集成：从未采到数据 ────────────────────────────────────────────────────
 
 def test_never_collected_only_watches_urls_added_after_baseline(db):

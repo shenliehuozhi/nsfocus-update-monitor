@@ -131,7 +131,7 @@ function buildTreeHtml(pt, MAP) {
     const icon = isPkg ? '&#128196;' : (hasChildren ? '&#128193;' : '&#128196;');
     const label = MAP[name] || name;
     const childCount = hasChildren ? ` <span class="disabled-11">(${children.length})</span>` : '';
-    html += `<span class="tree-name" title="${escHtml(label)}">${icon} ${escHtml(label)}</span>`;
+    html += `<span class="tree-name" data-tip="${escHtml(label)}">${icon} ${escHtml(label)}</span>`;
     html += `<span class="tree-meta">${childCount}</span>`;
 
     if (isPkg && types.length > 0) {
@@ -190,7 +190,7 @@ function buildDataTreeHtml(pt, snapshotsMap, MAP, verTypeMap, alias, sid) {
     let accChain = [];
     chain.forEach((name, idx) => {
       if (!node.__children) node.__children = {};
-      if (!node.__children[name]) node.__children[name] = { __children: {}, __isPkg: false, __pkgKey: null, __snapshots: [], __pathId: '', __chain: [], __pathIdx: -1 };
+      if (!node.__children[name]) node.__children[name] = { __children: {}, __isPkg: false, __pkgKey: null, __snapshots: [], __pathId: '', __chain: [], __pathIdx: -1, __hint: null };
       node = node.__children[name];
       // Set __chain for ALL nodes (not just leaves) so intermediate clicks work
       node.__chain = accChain.concat([name]);
@@ -204,6 +204,9 @@ function buildDataTreeHtml(pt, snapshotsMap, MAP, verTypeMap, alias, sid) {
         // pass it directly to _dataSelectedPathId (avoids the verHint/pkgHint
         // ambiguity when several chains share one URL — see propagateHints).
         if (p.path_id) node.__backendPathId = p.path_id;
+        // Backend leaf-only hint: {state: overdue|suspected_eol|never_collected,
+        // days, expected_days, severity}. Rendered as an icon on the leaf only.
+        node.__hint = p.hint || null;
       }
       accChain = node.__chain;
     });
@@ -364,6 +367,21 @@ function attach(node) {
         : ` <span class="badge-xs-danger">空</span>`
     ) : '';
     const freshBadge = (node.__freshness === 'new') ? ` <span class="badge-xs-success">活跃</span>` : (node.__freshness === 'lowfreq' ? ` <span class="badge-xs-warn">低频</span>` : (node.__freshness === 'idle' ? ` <span class="badge-xs-disabled">沉寂</span>` : ''));
+    // Leaf-only release-hint icon (超期/疑似停更/未采到数据). Backend supplies it
+    // per path; never shown on intermediate nodes and keeps 活跃/低频/沉寂 as-is.
+    let hintBadge = '';
+    if (isPkg && node.__hint) {
+      const h = node.__hint;
+      const days = Math.round(h.days || 0);
+      const expect = Math.round(h.expected_days || 0);
+      if (h.state === 'suspected_eol') {
+        hintBadge = ` <span class="leaf-hint leaf-hint-eol" data-tip="疑似停更：已 ${days} 天未发布（预期约 ${expect} 天）">&#9940;</span>`;
+      } else if (h.state === 'overdue') {
+        hintBadge = ` <span class="leaf-hint leaf-hint-overdue" data-tip="超期：已 ${days} 天未发布（预期约 ${expect} 天）">&#8987;</span>`;
+      } else if (h.state === 'never_collected') {
+        hintBadge = ` <span class="leaf-hint leaf-hint-empty" data-tip="未采到数据：已观察 ${days} 天">&#10067;</span>`;
+      }
+    }
     // Arrow: toggle children visibility via data-action="treeToggle" (handled by event delegation)
     // Uses a generated children ID stored in data-target on the arrow
     const childDivId = hasChildren ? ('tcd_' + sid + '_' + (childUid++)) : null;
@@ -372,8 +390,8 @@ function attach(node) {
       : `<span class="tree-indent"></span>`;
     let html = `<div class="tree-node tree-row tree-row-click ti-${depth}" data-action="treeNode" data-sid="${sid}" data-chain="${chainJson}" data-url="${nodeUrl}" data-isleaf="${isLeaf}" data-snapids="${leafSnapIds}" data-verhint="${escHtml(verHint)}" data-pkghint="${escHtml(pkgHint)}" data-pathid="${escHtml(nodePathId)}">`;
     html += arrow;
-    html += `<span class="tree-name" title="${escHtml(label)}">${icon} ${escHtml(label)}</span>`;
-    html += `<span class="tree-meta">${childCount}${snapCount}${freshBadge}</span>`;
+    html += `<span class="tree-name" data-tip="${escHtml(label)}">${icon} ${escHtml(label)}</span>`;
+    html += `<span class="tree-meta">${childCount}${snapCount}${freshBadge}${hintBadge}</span>`;
     html += `</div>`;
 
     if (hasChildren) {
@@ -713,7 +731,7 @@ async function refreshPkgType(id){
       // 提取最后一条错误日志做 tooltip(失败时);成功时用路径数
       const lastLog = (state.log_lines && state.log_lines.length)
         ? state.log_lines[state.log_lines.length-1] : '';
-      ring.title = isError
+      ring.dataset.tip = isError
         ? `✗ 刷新失败:${lastLog||'未知错误'}`
         : `✓ 刷新成功,点击查看日志`;
       // 失败时显示 toast(单行简短提示)
@@ -765,12 +783,12 @@ function _renderProductRows(prods){
       </td>
       <td><strong>${escHtml(p.name)}</strong></td>
       <td><span class="mono gray-muted-12">${escHtml(p.entry_url||'—')}</span></td>
-      <td><a class="text-purple fs12 no-underline" href="#" data-prevent data-on-click="editPkgType" data-args='${_dataArgs(p.id)}' title="点击编辑包类型">${p.package_type_changed?'⚠️ ':''}${fmtPkgTypes(p.package_type)||'未设置'}</a></td>
+      <td><a class="text-purple fs12 no-underline" href="#" data-prevent data-on-click="editPkgType" data-args='${_dataArgs(p.id)}' data-tip="点击编辑包类型">${p.package_type_changed?'⚠️ ':''}${fmtPkgTypes(p.package_type)||'未设置'}</a></td>
       <td><span class="hlth-badge nowrap ${p.is_active?hlthCls:'text-disabled'}">${p.is_active?'● '+_hlthLabel(hlth):'已禁用'}</span></td>
       <td><span class="gray-muted-12 nowrap">${last}</span></td>
       <td class="nowrap">
-        <button class="btn btn-sm${p.is_active?'':' btn-disabled-look'}" ${p.is_active?'':'disabled'} data-on-click="editProduct" data-args='${_dataArgs(p.id)}' title="编辑">✏️</button>
-        <button class="btn btn-sm${p.is_active?'':' btn-disabled-look'}" ${p.is_active?'':'disabled'} data-refresh-pkg="${p.id}" data-on-click="refreshPkgType" data-args='${_dataArgs(p.id)}' title="刷新包类型">🔄</button>
+        <button class="btn btn-sm${p.is_active?'':' btn-disabled-look'}" ${p.is_active?'':'disabled'} data-on-click="editProduct" data-args='${_dataArgs(p.id)}' data-tip="编辑">✏️</button>
+        <button class="btn btn-sm${p.is_active?'':' btn-disabled-look'}" ${p.is_active?'':'disabled'} data-refresh-pkg="${p.id}" data-on-click="refreshPkgType" data-args='${_dataArgs(p.id)}' data-tip="刷新包类型">🔄</button>
       </td>
     </tr>`;
   }
@@ -1098,7 +1116,7 @@ function showDiscoverResult(result, isStale){
             const chainLenChanged = oldChainLen != null && oldChainLen !== (p.chain?.length||0);
             if(chainLenChanged) diffs.push(`chain 长度: <span class="text-danger">${oldChainLen}</span> → <span class="text-success-text">${p.chain?.length||0}</span>`);
             if(diffs.length === 0) diffs.push(`类型: ${escHtml((p.old_types||[]).join(','))} → ${escHtml((p.new_types||[]).join(','))}`);
-            const warn = urlChanged ? '<span class="text-danger fw700" title="URL 变化属于重大变更,确认前请核对">⚠️</span> ' : '';
+            const warn = urlChanged ? '<span class="text-danger fw700" data-tip="URL 变化属于重大变更,确认前请核对">⚠️</span> ' : '';
             return `<li class="break-all">${warn}<span class="mono gray-muted-11">${escHtml(p.chain?.join(' → ')||'')}</span> — ${diffs.join('; ')}</li>`;
           }).join('')}</ul></div>`:''}
         </td>

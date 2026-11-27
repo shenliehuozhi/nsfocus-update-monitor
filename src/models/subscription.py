@@ -398,6 +398,8 @@ CREATE TABLE IF NOT EXISTS delivery_log (
     recipient TEXT DEFAULT '',
     sender TEXT DEFAULT '',
     chain_json TEXT DEFAULT '[]',
+    attachment_status TEXT DEFAULT '',
+    attachment_size INTEGER DEFAULT 0,
     created_at TEXT DEFAULT ''
 )
 """
@@ -429,6 +431,9 @@ EXPECTED_DELIVERY_LOG_COLUMNS = [
     ('recipient', 'TEXT', "''"),
     ('sender', 'TEXT', "''"),
     ('chain_json', 'TEXT', "'[]'"),
+    # email 附件结果（attached / skipped_too_large / ...），非 email 渠道为空
+    ('attachment_status', 'TEXT', "''"),
+    ('attachment_size', 'INTEGER', '0'),
     # created_at — attempt timestamp (stamped on every insert, success or failure).
     # 失败行 sent_at 为 NULL，没有 created_at 就无法按时间窗统计失败率。
     ('created_at', 'TEXT', "''"),
@@ -471,7 +476,8 @@ def log_delivery(snapshot_id: int, channel_id: int, channel_type: str,
                  channel_name: str = '', customer_id: int = None,
                  status: str = 'pending', error: str = '',
                  rule_id: int = None, recipient: str = '', sender: str = '',
-                 chain_json: str = '[]') -> int:
+                 chain_json: str = '[]', attachment_status: str = '',
+                 attachment_size: int = 0) -> int:
     from src.models.database import execute
     # 2026-07-11: 写入时把客户名拼进 channel_name (详见 _compose_channel_name)
     channel_name = _compose_channel_name(channel_name, customer_id)
@@ -481,9 +487,10 @@ def log_delivery(snapshot_id: int, channel_id: int, channel_type: str,
     return execute(
         """INSERT INTO delivery_log
            (snapshot_id, rule_id, channel_id, channel_type, channel_name,
-            customer_id, delivery_status, error_message, sent_at, recipient, sender, chain_json, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (snapshot_id, rule_id, channel_id, channel_type, channel_name, customer_id, status, error, sent_at, recipient, sender, chain_json or '[]', now)
+            customer_id, delivery_status, error_message, sent_at, recipient, sender, chain_json,
+            attachment_status, attachment_size, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (snapshot_id, rule_id, channel_id, channel_type, channel_name, customer_id, status, error, sent_at, recipient, sender, chain_json or '[]', attachment_status or '', int(attachment_size or 0), now)
     )
 
 
@@ -581,6 +588,7 @@ def get_history(page: int = 1, limit: int = 20, product: str = None,
                       dl.channel_name, dl.channel_type, dl.delivery_status,
                       dl.error_message, dl.sent_at, dl.channel_id, dl.customer_id,
                       dl.recipient, dl.sender, dl.chain_json,
+                      dl.attachment_status, dl.attachment_size,
                       c.name as customer_name, c.company as customer_company,
                       CASE
                         WHEN dl.chain_json IS NOT NULL AND dl.chain_json != '[]'

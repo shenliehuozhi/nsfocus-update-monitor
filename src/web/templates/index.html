@@ -12,9 +12,9 @@
 <body>
 
 <header class="header hidden" id="header">
-  <button class="nav-toggle" data-on-click="toggleMobileNav" aria-label="菜单" title="菜单">
+  <button class="nav-toggle" data-on-click="toggleMobileNav" aria-label="菜单" data-tip="菜单">
     <span>☰</span>
-    <span id="nav-toggle-badge" class="nav-toggle-badge" title="有待确认的自动发现结果"></span>
+    <span id="nav-toggle-badge" class="nav-toggle-badge" data-tip="有待确认的自动发现结果"></span>
   </button>
   <h1>🛡️ 绿盟升级监控</h1>
   <nav class="nav" id="mainNav">
@@ -26,15 +26,15 @@
     <a href="#" data-page="data">采集数据</a>
     <a href="#" data-page="history">推送历史</a>
     <a href="#" data-page="settings">系统配置</a>
-    <a href="#" data-page="products">产品管理<span id="nav-pending-badge" class="nav-badge" title="有待确认的自动发现结果">待确认</span></a>
+    <a href="#" data-page="products">产品管理<span id="nav-pending-badge" class="nav-badge" data-tip="有待确认的自动发现结果">待确认</span></a>
     <a href="#" data-page="logs">事件与日志</a>
     <a href="#" data-page="tools">🛠️ 其他工具</a>
   </nav>
   <div class="user flex items-center gap6 h-full">
-    <span class="conn-badge" id="versionBadge" data-on-click="showAboutModal" title="点击查看版本信息">…</span>
-    <button class="user-avatar-btn" data-on-click="showAboutModal" title="关于 / 版本信息">i</button>
+    <span class="conn-badge" id="versionBadge" data-on-click="showAboutModal" data-tip="点击查看版本信息">…</span>
+    <button class="user-avatar-btn" data-on-click="showAboutModal" data-tip="关于 / 版本信息">i</button>
     <div class="pos-rel d-inline-block" id="userMenu">
-      <span class="user-menu-btn" id="uname" data-on-click="toggleUserMenu" data-args='["$event"]' title="点击打开用户菜单">
+      <span class="user-menu-btn" id="uname" data-on-click="toggleUserMenu" data-args='["$event"]' data-tip="点击打开用户菜单">
         <span id="unameText"></span>
         <span class="fs10 opacity-70">▾</span>
       </span>

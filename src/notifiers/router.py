@@ -491,6 +491,8 @@ def _send_immediate(snap: dict, rule: dict, is_rollback: bool = False,
             recipient=recipient_str,
             sender=getattr(result, 'sender', '') or '',
             chain_json=chain_json,
+            attachment_status=getattr(result, 'attachment_status', '') or '',
+            attachment_size=getattr(result, 'attachment_size', 0) or 0,
         )
 
         # Accumulate for push summary (replaces per-delivery emit_push).
@@ -1132,6 +1134,7 @@ def _send_digest_split(rule: dict, digest_text: str, snaps: list) -> dict:
                 continue
 
         send_error = ''
+        attach_status, attach_size = '', 0
         if channel['type'] == 'email':
             plan = email_plan[idx]
             ch_config = dict(channel.get('config') or {})
@@ -1148,6 +1151,8 @@ def _send_digest_split(rule: dict, digest_text: str, snaps: list) -> dict:
             ch_config['_global_daily_limit'] = limits['global_daily']
             try:
                 res = EmailNotifier().send(email_msg, ch_config)
+                attach_status = getattr(res, 'attachment_status', '') or ''
+                attach_size = getattr(res, 'attachment_size', 0) or 0
                 if not res.success:
                     send_error = res.error_message or 'email send failed'
             except Exception as e:
@@ -1230,6 +1235,8 @@ def _send_digest_split(rule: dict, digest_text: str, snaps: list) -> dict:
                 # 机器人渠道留空,前端回退到 channel_name;邮箱记录实际收件人
                 recipient=recipient,
                 chain_json=chain_json_raw,
+                attachment_status=attach_status,
+                attachment_size=attach_size,
             )
 
     return result

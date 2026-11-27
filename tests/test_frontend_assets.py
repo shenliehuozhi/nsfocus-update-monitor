@@ -322,3 +322,12 @@ def test_js_parses_with_node():
         r = subprocess.run([node, '--check', str(path)],
                            capture_output=True, text=True)
         assert r.returncode == 0, f'{path.name} 语法错误:\n{r.stderr}'
+
+
+def test_tooltips_use_shared_overlay_not_native_title():
+    """原生 title 提示框由浏览器绘制且样式不可控，统一走 core.js 浮窗。"""
+    source = js_source()
+    assert 'title="' not in source
+    assert 'title="' not in INDEX_HTML.read_text(encoding='utf-8')
+    assert "closest('.pill-tip,.tp,[data-tip]')" in source
+    assert '.title=' not in source

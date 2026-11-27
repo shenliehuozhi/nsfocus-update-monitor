@@ -14,6 +14,7 @@ from email.utils import formataddr
 import requests
 
 from src.core.logger import get_logger
+from src.notifiers import attachment_cache
 from src.notifiers.base import BaseNotifier, NotificationMessage, DeliveryResult, _format_html_body, _pkg_type_label, _rollback_prefix
 
 logger = get_logger('email')
@@ -147,12 +148,21 @@ class EmailNotifier(BaseNotifier):
         # ── 6. 附件处理（新增详细日志）─────────────────────────
         sender_contact = self._load_sender_contact()
 
-        # 判断是否可能附加
-        attachment_possible = (
+        # 判断是否可能附加，并记录「为什么没附」——推送历史和手动推送结果
+        # 会展示这个状态，用户不用翻日志也能确认这封邮件带没带附件。
+        attachment_possible = bool(
             message.file_size > 0
             and message.file_size <= max_attach
             and message.download_url
         )
+        if not message.download_url:
+            attachment_status = 'skipped_no_url'
+        elif message.file_size <= 0:
+            attachment_status = 'skipped_empty'
+        elif message.file_size > max_attach:
+            attachment_status = 'skipped_too_large'
+        else:
+            attachment_status = ''
 
         logger.info(f'[EMAIL] Attachment check: file_size={message.file_size}, '
                     f'max_attach={max_attach}, download_url={bool(message.download_url)}, '
@@ -174,20 +184,25 @@ class EmailNotifier(BaseNotifier):
             email_msg['To'] = ', '.join(to_list)
 
             attached = False
+            status = attachment_status
             if with_attachment and attachment_possible:
                 log.info('📥 开始下载附件...')
                 attached = self._attach_file(email_msg, message, max_attach, log)
                 if attached:
+                    status = 'attached'
                     log.ok(f'✅ 附件已成功附加: {message.file_name}')
                     logger.info(f'[EMAIL] Attachment attached: {message.file_name}')
                 else:
+                    status = 'download_failed'
                     log.warn(f'⚠️ 附件下载失败，将在正文中显示下载链接')
                     logger.warning(f'[EMAIL] Attachment download failed: {message.file_name}')
             elif with_attachment:
                 log.info('⏭️ 不满足附件附加条件，跳过')
 
             # ── 7. 构建HTML正文（含下载提示）─────────────────────
-            # 按钮只在无附件时显示;有附件时改为在 MD5 校验段后用文字提示兜底
+            # 无附件：正文的「下载地址」行本身就是可点击的官网链接。
+            # 有附件：在其上方加一条正向提示（附件 + 从官网下载），并提醒
+            # 下载后按下面与普通邮件相同的 MD5 校验方法核对完整性。
             if message.product_name:
                 html_body = _format_html_body(message, message.is_rollback, sender_contact=sender_contact, show_download_btn=not attached)
             else:
@@ -209,22 +224,22 @@ class EmailNotifier(BaseNotifier):
                     预期值：<code style="background:#e8e8e8;padding:2px 6px;border-radius:3px;font-family:monospace">{message.md5_hash}</code>
                 </div>
                 '''
-                # 兜底文字:仅在有附件时显示,告诉用户附件有问题可走链接(替代按钮)
-                fallback_note = ''
+                # 有附件时的正向提示:附件和官网链接都可以,并提醒校验 MD5。
+                attach_note = ''
                 if attached and message.download_url:
-                    fallback_note = f'''
-                    <p style="color:#d0021b;font-size:14px;margin:16px 0 8px 0;padding:10px;background:#fff3cd;border-radius:4px;border-left:4px solid #d0021b">
-                    ⚠️ 如果附件下载失败或者校验异常，可以通过此链接直接下载附件：<a href="{message.download_url}" style="color:#d0021b;font-weight:bold">点此下载</a>
+                    attach_note = f'''
+                    <p style="color:#1d4ed8;font-size:14px;margin:16px 0 8px 0;padding:10px;background:#eef6ff;border-radius:4px;border-left:4px solid #1e90ff">
+                    📎 本邮件已附带升级包附件（{message.size_display}），也可<a href="{message.download_url}" style="color:#1d4ed8;font-weight:bold">从官网下载</a>。下载后请按下方方法校验 MD5。
                     </p>
                     '''
 
-                combined = md5_guide + fallback_note
+                combined = attach_note + md5_guide
                 html_body = html_body.replace('</table>\n</td></tr>', f'</table>\n{combined}\n</td></tr>', 1)
 
             email_msg.attach(MIMEText(html_body, 'html', 'utf-8'))
-            return email_msg, attached
+            return email_msg, attached, status
 
-        email_msg, attachment_attached = compose(True)
+        email_msg, attachment_attached, attachment_status = compose(True)
 
         # ── 8. SMTP 发送（已有日志）─────────────────────────────
         log.info(f'📤 开始SMTP发送: {smtp_host}:{smtp_port} (加密: {config.get("smtp_encryption", "ssl")})')
@@ -304,7 +319,8 @@ class EmailNotifier(BaseNotifier):
                     server.rset()
                 except Exception:
                     pass
-                email_msg, attachment_attached = compose(False)
+                email_msg, attachment_attached, attachment_status = compose(False)
+                attachment_status = 'skipped_size_reject'
                 refused = send_once(email_msg, False)
 
             if refused:
@@ -322,7 +338,11 @@ class EmailNotifier(BaseNotifier):
                 log.info(f'📊 已记录限流计数: channel={ch_id}, customer={cust_id}')
 
             logger.info(f'[EMAIL] Sent successfully to {len(to_list)} recipients: {message.file_name}')
-            return DeliveryResult(True, 'email', config.get('name', ''), sender=smtp_user)
+            return DeliveryResult(
+                True, 'email', config.get('name', ''), sender=smtp_user,
+                attachment_status=attachment_status,
+                attachment_size=(message.file_size if attachment_attached else 0),
+            )
 
         except smtplib.SMTPAuthenticationError as e:
             log.error(f'❌ SMTP认证失败: {e.smtp_code} {e.smtp_error}')
@@ -419,85 +439,109 @@ class EmailNotifier(BaseNotifier):
                 except Exception:
                     pass
 
+    @staticmethod
+    def _attach_bytes(msg: MIMEMultipart, content: bytes, filename: str, log=None) -> None:
+        if log is None:
+            log = _NullLogWriter()
+        log.info('  📎 构建MIME附件...')
+        part = MIMEBase('application', 'octet-stream')
+        part.set_payload(content)
+        encoders.encode_base64(part)
+        part.add_header('Content-Disposition', f'attachment; filename="{filename}"')
+        msg.attach(part)
+        log.ok(f'✅ 附件已挂载: {filename} ({len(content)}B)')
+        logger.info(f'[EMAIL] Attachment attached: {filename} ({len(content)}B)')
+
     def _attach_file(self, msg: MIMEMultipart, message: NotificationMessage, max_size: int, log=None) -> bool:
         """下载并附加文件到邮件。返回 True 表示成功附加。
 
-        增加详细日志以排查附件丢失问题。
+        开启附件缓存后，同一文件（MD5+文件名+大小）在有效期内只下载一次。
         """
         if log is None:
             log = _NullLogWriter()
 
-        log.info(f'📥 _attach_file: 开始下载 {message.download_url}')
+        log.info(f'📥 _attach_file: 开始处理 {message.download_url}')
         log.info(f'  文件名: {message.file_name}, 大小限制: {max_size}B')
 
-        try:
-            # ── 发起下载请求 ─────────────────────────────────────
-            # 注意：这里没有携带 Cookie，绿盟下载需要 PHPSESSID
-            log.info('  GET请求 (不带Cookie)')
-            resp = requests.get(message.download_url, timeout=30, stream=True)
-            log.info(f'  响应状态码: {resp.status_code}')
-
-            # 检查302重定向（缺少Session）
-            if resp.status_code == 302:
-                location = resp.headers.get('Location', '')
-                log.warn(f'⚠️ 收到302重定向 -> {location}')
-                log.warn('⚠️ 可能原因: 缺少PHPSESSID Cookie (未登录)')
-                logger.warning(f'[EMAIL] Attachment download 302 redirect: {message.download_url} -> {location}')
-                return False
-
-            if resp.status_code != 200:
-                log.warn(f'⚠️ HTTP状态码异常: {resp.status_code}')
-                logger.warning(f'[EMAIL] Attachment download HTTP {resp.status_code}: {message.download_url}')
-                return False
-
-            # ── 读取内容 ─────────────────────────────────────────
-            content = resp.content
-            content_size = len(content)
-            log.info(f'  下载完成: {content_size}B')
-
-            if content_size == 0:
-                log.warn('⚠️ 下载内容为空')
-                return False
-
-            if content_size > max_size:
-                log.warn(f'⚠️ 文件大小 {content_size}B 超过限制 {max_size}B')
-                return False
-
-            # ── 构建 MIME 附件 ──────────────────────────────────
-            log.info('  📎 构建MIME附件...')
-            part = MIMEBase('application', 'octet-stream')
-            part.set_payload(content)
-            encoders.encode_base64(part)
-
-            # 提取文件名
-            filename = message.file_name
-            cd = resp.headers.get('Content-Disposition', '')
-            import re
-            fn_match = re.search(r'filename="?([^"\s;]+)"?', cd)
-            if fn_match:
-                filename = fn_match.group(1)
-                log.info(f'  从Content-Disposition提取文件名: {filename}')
-
-            part.add_header('Content-Disposition', f'attachment; filename="{filename}"')
-            msg.attach(part)
-
-            log.ok(f'✅ 附件已挂载: {filename} ({content_size}B)')
-            logger.info(f'[EMAIL] Attachment attached: {filename} ({content_size}B)')
-            return True
-
-        except requests.Timeout as e:
-            log.warn(f'⚠️ 下载超时: {e}')
-            logger.warning(f'[EMAIL] Attachment download timeout: {message.download_url}')
+        if message.file_size <= 0 or message.file_size > max_size:
+            log.info('  文件大小不在附件上限内，跳过下载与缓存')
             return False
-        except requests.ConnectionError as e:
-            log.warn(f'⚠️ 连接错误: {e}')
-            logger.warning(f'[EMAIL] Attachment connection error: {message.download_url} - {e}')
-            return False
-        except requests.RequestException as e:
-            log.warn(f'⚠️ 请求异常: {e}')
-            logger.warning(f'[EMAIL] Attachment request error: {message.download_url} - {e}')
-            return False
-        except Exception as e:
-            log.warn(f'⚠️ 附件处理异常: {type(e).__name__}: {e}')
-            logger.warning(f'[EMAIL] Attachment unexpected error: {type(e).__name__}: {e}')
-            return False
+
+        cache_key = attachment_cache.message_key(message)
+        with attachment_cache.key_lock(cache_key):
+            cached = attachment_cache.lookup(message, max_size, log=log)
+            if cached:
+                content, filename = cached
+                try:
+                    self._attach_bytes(msg, content, filename, log)
+                    return True
+                except Exception as e:
+                    log.warn(f'⚠️ 附件缓存挂载失败: {type(e).__name__}: {e}')
+                    logger.warning(f'[EMAIL] Cached attachment attach failed: {e}')
+                    # 缓存内容损坏时丢弃该条目，退回直连下载
+                    attachment_cache.invalidate(cache_key)
+
+            log.info('  缓存未命中，开始下载')
+            try:
+                # ── 发起下载请求 ─────────────────────────────────────
+                # 注意：这里没有携带 Cookie，绿盟下载需要 PHPSESSID
+                log.info('  GET请求 (不带Cookie)')
+                resp = requests.get(message.download_url, timeout=30, stream=True)
+                log.info(f'  响应状态码: {resp.status_code}')
+
+                # 检查302重定向（缺少Session）
+                if resp.status_code == 302:
+                    location = resp.headers.get('Location', '')
+                    log.warn(f'⚠️ 收到302重定向 -> {location}')
+                    log.warn('⚠️ 可能原因: 缺少PHPSESSID Cookie (未登录)')
+                    logger.warning(f'[EMAIL] Attachment download 302 redirect: {message.download_url} -> {location}')
+                    return False
+
+                if resp.status_code != 200:
+                    log.warn(f'⚠️ HTTP状态码异常: {resp.status_code}')
+                    logger.warning(f'[EMAIL] Attachment download HTTP {resp.status_code}: {message.download_url}')
+                    return False
+
+                # ── 读取内容 ─────────────────────────────────────────
+                content = resp.content
+                content_size = len(content)
+                log.info(f'  下载完成: {content_size}B')
+
+                if content_size == 0:
+                    log.warn('⚠️ 下载内容为空')
+                    return False
+
+                if content_size > max_size:
+                    log.warn(f'⚠️ 文件大小 {content_size}B 超过限制 {max_size}B')
+                    return False
+
+                # 提取文件名（缓存时一并保存，命中后无需再解析响应头）
+                filename = message.file_name
+                cd = resp.headers.get('Content-Disposition', '')
+                import re
+                fn_match = re.search(r'filename="?([^"\s;]+)"?', cd)
+                if fn_match:
+                    filename = fn_match.group(1)
+                    log.info(f'  从Content-Disposition提取文件名: {filename}')
+                filename = os.path.basename(str(filename or '').replace('\\', '/')) or 'attachment.bin'
+
+                attachment_cache.store(message, content, filename, max_size, log=log)
+                self._attach_bytes(msg, content, filename, log)
+                return True
+
+            except requests.Timeout as e:
+                log.warn(f'⚠️ 下载超时: {e}')
+                logger.warning(f'[EMAIL] Attachment download timeout: {message.download_url}')
+                return False
+            except requests.ConnectionError as e:
+                log.warn(f'⚠️ 连接错误: {e}')
+                logger.warning(f'[EMAIL] Attachment connection error: {message.download_url} - {e}')
+                return False
+            except requests.RequestException as e:
+                log.warn(f'⚠️ 请求异常: {e}')
+                logger.warning(f'[EMAIL] Attachment request error: {message.download_url} - {e}')
+                return False
+            except Exception as e:
+                log.warn(f'⚠️ 附件处理异常: {type(e).__name__}: {e}')
+                logger.warning(f'[EMAIL] Attachment unexpected error: {type(e).__name__}: {e}')
+                return False

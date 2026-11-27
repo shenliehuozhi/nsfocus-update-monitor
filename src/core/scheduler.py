@@ -2527,6 +2527,20 @@ def _run_db_cleanup():
         summary['errors'].append(f'cve_orphans: {e}')
         _record_step('cve_orphans', False, str(e))
 
+    try:
+        # 8. 附件缓存：按有效期和容量上限清理
+        from src.notifiers import attachment_cache
+        cache_result = attachment_cache.cleanup()
+        logger.info('附件缓存清理完成: 删除 %d 个文件，释放 %d KB',
+                    cache_result['removed'], cache_result['freed'] // 1024)
+        _record_step('attachment_cache', True,
+                     f"删除 {cache_result['removed']} 个文件，释放 {cache_result['freed'] // 1024}KB",
+                     deleted=cache_result['removed'], freed=cache_result['freed'])
+    except Exception as e:
+        logger.warning('附件缓存清理失败: %s', e)
+        summary['errors'].append(f'attachment_cache: {e}')
+        _record_step('attachment_cache', False, str(e))
+
     # ── 发送清理汇总系统事件 ──
     try:
         from src.core.event_handler import emit_cleanup_summary

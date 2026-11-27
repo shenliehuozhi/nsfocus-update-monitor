@@ -250,7 +250,7 @@ function _obsCveCard(cve){
     const h = n ? Math.max(6, Math.round(n / peak * 100)) : 2;
     const tip = p.date + ' · 严重 ' + (p.critical || 0) + ' · 高危 ' + (p.high || 0)
       + ' · 中危 ' + (p.medium || 0) + ' · 低危 ' + (p.low || 0) + ' · 未评分 ' + (p.unknown || 0);
-    return `<span class="cve-spark-bar cve-spark-${tone}" data-h="${h}" title="${escHtml(tip)}"></span>`;
+    return `<span class="cve-spark-bar cve-spark-${tone}" data-h="${h}" data-tip="${escHtml(tip)}"></span>`;
   }).join('');
 
   const top = (cve.top_cves || []).slice(0, 3).map(c => {
@@ -259,8 +259,8 @@ function _obsCveCard(cve){
     return `<div class="cve-top-row">
       <div class="cve-top-line">
         ${_cveSevBadge(c.severity)}
-        <span class="cve-top-id" data-on-click="cveOpenFor" data-args='${_dataArgs(c.cve_id)}' title="在弹窗中筛选 ${escHtml(c.cve_id)}">${escHtml(c.cve_id)}</span>
-        <span class="cve-top-name${name ? '' : ' pending'}" title="${escHtml(_cveNameHint(c) || '名称待同步')}">${escHtml(name || '名称待同步')}</span>
+        <span class="cve-top-id" data-on-click="cveOpenFor" data-args='${_dataArgs(c.cve_id)}' data-tip="在弹窗中筛选 ${escHtml(c.cve_id)}">${escHtml(c.cve_id)}</span>
+        <span class="cve-top-name${name ? '' : ' pending'}" data-tip="${escHtml(_cveNameHint(c) || '名称待同步')}">${escHtml(name || '名称待同步')}</span>
         <span class="cve-top-score">${_cveScore(c.cvss_score)}</span>
         <span class="cve-top-links">${c.links || 0} 条</span>
       </div>
@@ -328,7 +328,7 @@ function _cveCnvdLink(item){
   const id = _cveClean(item && item.cnvd_id).toUpperCase();
   if (!/^CNVD-\d{4}-\d+$/.test(id)) return '';
   const url = 'https://www.cnvd.org.cn/flaw/show/' + id;
-  return `<a class="cve-cnvd" href="${escHtml(url)}" target="_blank" rel="noopener noreferrer" title="在 CNVD 查看 ${escHtml(id)}">${escHtml(id)}</a>`;
+  return `<a class="cve-cnvd" href="${escHtml(url)}" target="_blank" rel="noopener noreferrer" data-tip="在 CNVD 查看 ${escHtml(id)}">${escHtml(id)}</a>`;
 }
 
 function _cveSevBadge(sev){
@@ -523,7 +523,7 @@ function _cveLinkCells(it){
   const evidence = _cveClean(it.evidence);
   return `<td>${escHtml(it.product_name || '—')}<div class="cve-cell-sub">${kind}</div></td>
       <td>${escHtml(it.package_type || '—')}</td>
-      <td><div>${version}</div><div class="cve-cell-sub">${file}</div><div class="cve-cell-sub">${_obsTime(it.released_at)}</div>${evidence ? `<div class="cve-evidence" title="${escHtml(evidence)}">${escHtml(evidence)}</div>` : ''}</td>
+      <td><div>${version}</div><div class="cve-cell-sub">${file}</div><div class="cve-cell-sub">${_obsTime(it.released_at)}</div>${evidence ? `<div class="cve-evidence" data-tip="${escHtml(evidence)}">${escHtml(evidence)}</div>` : ''}</td>
       <td class="ta-right"><span class="cve-conf${confidence < 60 ? ' low' : ''}">${confidence}%</span></td>`;
 }
 
@@ -536,12 +536,12 @@ function _cveHeadCells(head, span){
   return `<td rowspan="${span}">
         <div class="cve-id-row">
           <span class="cve-id">${escHtml(head.cve_id)}</span>
-          ${cnName ? `<span class="cve-name-inline${_cveClean(head.snap_name_zh) ? '' : ' meta'}" title="${escHtml(nameTitle)}">${escHtml(cnName)}</span>` : ''}
+          ${cnName ? `<span class="cve-name-inline${_cveClean(head.snap_name_zh) ? '' : ' meta'}" data-tip="${escHtml(nameTitle)}">${escHtml(cnName)}</span>` : ''}
           ${_cveCnvdLink(head)}
-          ${span > 1 ? `<span class="cve-link-count" title="${span} 个升级包关联此 CVE">×${span}</span>` : ''}
+          ${span > 1 ? `<span class="cve-link-count" data-tip="${span} 个升级包关联此 CVE">×${span}</span>` : ''}
         </div>
         <div class="cve-name-row">
-          <div class="cve-name${desc ? '' : ' pending'}" title="${escHtml(_cveNameHint(head) || '暂无描述')}">${escHtml(desc || '暂无描述')}</div>
+          <div class="cve-name${desc ? '' : ' pending'}" data-tip="${escHtml(_cveNameHint(head) || '暂无描述')}">${escHtml(desc || '暂无描述')}</div>
         </div>
       </td>
       <td class="cve-cell-score" rowspan="${span}">${_cveScore(head.cvss_score)}
@@ -681,14 +681,14 @@ function _obsEventsCard(ev){
   const windowNum = (s) => {
     const n = by[s] || 0;
     return n
-      ? `<span class="pointer text-primary fw600 underline" title="查看窗口内 ${s} 告警" data-on-click="openEventsCenterModal" data-args='${_dataArgs(s, hours, false)}'>${n}</span>`
+      ? `<span class="pointer text-primary fw600 underline" data-tip="查看窗口内 ${s} 告警" data-on-click="openEventsCenterModal" data-args='${_dataArgs(s, hours, false)}'>${n}</span>`
       : '0';
   };
   const unackedNum = (s) => {
     if (s === 'INFO') return '—';
     const n = un[s] || 0;
     return n
-      ? `<span class="pointer text-danger fw600 underline" title="查看全部未确认 ${s} 告警" data-on-click="openEventsCenterModal" data-args='${_dataArgs(s, 0, true)}'>${n}</span>`
+      ? `<span class="pointer text-danger fw600 underline" data-tip="查看全部未确认 ${s} 告警" data-on-click="openEventsCenterModal" data-args='${_dataArgs(s, 0, true)}'>${n}</span>`
       : '0';
   };
   const rows = ['CRITICAL', 'ERROR', 'WARNING', 'INFO'].map(s => `<tr>
@@ -779,7 +779,7 @@ function _obsSchedulerCard(jobs){
     const countdown = j.seconds_until === null || j.seconds_until === undefined
       ? '—' : _obsCountdown(j.seconds_until);
     return `<tr>
-      <td><span class="sched-dot ${st[0]} mr4" title="${st[1]}" aria-label="${st[1]}"></span>${escHtml(_obsJobLabel(j.id))}<span class="obs-muted fs105"> ${escHtml(j.id)}</span></td>
+      <td><span class="sched-dot ${st[0]} mr4" data-tip="${st[1]}" aria-label="${st[1]}"></span>${escHtml(_obsJobLabel(j.id))}<span class="obs-muted fs105"> ${escHtml(j.id)}</span></td>
       <td>${next}</td>
       <td>${countdown}</td>
     </tr>`;
@@ -809,7 +809,7 @@ function _obsSiteCard(site){
   return `<div class="card">
     <div class="card-hd">🌐 站点可用性
       <span class="ml-auto flex items-center gap6 fs115 fw400">
-        <span class="sched-dot ${tone}" title="${label}" aria-label="${label}"></span>${label}
+        <span class="sched-dot ${tone}" data-tip="${label}" aria-label="${label}"></span>${label}
       </span>
     </div>
     <div class="card-bd">

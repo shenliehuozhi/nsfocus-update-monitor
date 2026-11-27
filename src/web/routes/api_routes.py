@@ -852,6 +852,8 @@ def resend_targeted(sid: int):
             error=result.error_message,
             sender=getattr(result, 'sender', '') or '',
             recipient=recipient,
+            attachment_status=getattr(result, 'attachment_status', '') or '',
+            attachment_size=getattr(result, 'attachment_size', 0) or 0,
         )
     except Exception as e:
         import logging
@@ -859,7 +861,12 @@ def resend_targeted(sid: int):
 
     return jsonify({
         'code': 0 if result.success else 50001,
-        'data': {'success': result.success, 'error': result.error_message},
+        'data': {
+            'success': result.success,
+            'error': result.error_message,
+            'attachment_status': getattr(result, 'attachment_status', '') or '',
+            'attachment_size': getattr(result, 'attachment_size', 0) or 0,
+        },
         'message': '已推送' if result.success else f'推送失败: {result.error_message}',
     })
 
@@ -1060,12 +1067,16 @@ def push_by_mode(sid: int):
                 'success': result.success,
                 'error': result.error_message,
                 'log_path': log_path if (ch['type'] == 'email') else None,
+                'attachment_status': getattr(result, 'attachment_status', '') or '',
+                'attachment_size': getattr(result, 'attachment_size', 0) or 0,
             })
             log_delivery(
                 snapshot_id=sid, channel_id=ch['id'],
                 channel_type=ch['type'], channel_name=label,
                 status='sent' if result.success else 'failed',
-                error=result.error_message
+                error=result.error_message,
+                attachment_status=getattr(result, 'attachment_status', '') or '',
+                attachment_size=getattr(result, 'attachment_size', 0) or 0,
             )
         else:
             # customer / manual_email: use relay config
@@ -1084,13 +1095,17 @@ def push_by_mode(sid: int):
                 'success': result.success,
                 'error': result.error_message,
                 'log_path': log_path,
+                'attachment_status': getattr(result, 'attachment_status', '') or '',
+                'attachment_size': getattr(result, 'attachment_size', 0) or 0,
             })
             log_delivery(
                 snapshot_id=sid, channel_id=ch['id'],
                 channel_type='email', channel_name=label,
                 customer_id=target_id if mode == 'customer' else None,
                 status='sent' if result.success else 'failed',
-                error=result.error_message
+                error=result.error_message,
+                attachment_status=getattr(result, 'attachment_status', '') or '',
+                attachment_size=getattr(result, 'attachment_size', 0) or 0,
             )
 
         # Record rate limit on success or failure (to prevent retry spam)
@@ -1226,6 +1241,8 @@ def push_email(sid: int):
         error=result.error_message,
         recipient=','.join(recipients),
         sender=getattr(result, 'sender', '') or '',
+        attachment_status=getattr(result, 'attachment_status', '') or '',
+        attachment_size=getattr(result, 'attachment_size', 0) or 0,
     )
     record(rate_key)
 
@@ -1237,6 +1254,8 @@ def push_email(sid: int):
         'success': result.success,
         'error': result.error_message,
         'log_path': log_path,
+        'attachment_status': getattr(result, 'attachment_status', '') or '',
+        'attachment_size': getattr(result, 'attachment_size', 0) or 0,
     }]
 
     return jsonify({
@@ -1409,6 +1428,10 @@ def get_latest_snapshots():
 
     # Get all active sources with their package_type paths
     sources = list_sources('nsfocus')
+    # Leaf-only icon hints (超期/疑似停更/未采到数据) keyed by (source_id, full_url).
+    # Only confirmed package_type paths are rendered by the tree, so prefer that.
+    from src.core import release_watch as _release_watch
+    _leaf_hints = _release_watch.build_leaf_hints(sources, prefer_discovered=False)
     # Build source metadata map
     source_map = {}
     for s in sources:
@@ -1448,6 +1471,9 @@ def get_latest_snapshots():
             _chain = _p.get('chain') or []
             _chain_key = _json.dumps(_chain, ensure_ascii=False, sort_keys=True)
             _p['path_id_chain'] = _hashlib.md5((_full + _chain_key).encode()).hexdigest()[:12]
+            _hint = _leaf_hints.get((int(s['id']), _full))
+            if _hint:
+                _p['hint'] = _hint
         source_map[s['id']] = {
             'id': s['id'],
             'name': s['name'],
@@ -1693,6 +1719,20 @@ def trigger_cleanup():
     return jsonify({'code': 0, 'data': result, 'message': '数据库清理已在后台执行，请查看日志'})
 
 
+@bp_settings.route('/attachment-cache/clear', methods=['POST'])
+@require_auth
+def clear_attachment_cache():
+    """清空附件缓存；下次发送会重新下载。"""
+    from src.notifiers import attachment_cache
+    result = attachment_cache.clear()
+    _audit('attachment_cache_clear', result)
+    return jsonify({
+        'code': 0,
+        'data': result,
+        'message': f'已清理 {result["removed"]} 个缓存文件，释放 {result["freed"] // 1024}KB',
+    })
+
+
 @bp_settings.route('/config', methods=['GET'])
 @require_auth
 def get_config():
@@ -1706,6 +1746,21 @@ def get_config():
         config['backup_interval_days'] = str(db_backup.get_interval_days())
         config['backup_keep_count'] = str(db_backup.get_keep_count())
         config['backup_total_size'] = str(db_backup.total_size())
+    except Exception:
+        pass
+    # 附件缓存展示：未配置时也返回默认值，占用按磁盘实时统计
+    try:
+        from src.notifiers import attachment_cache
+        cache_cfg = attachment_cache.get_settings()
+        cache_stats = attachment_cache.stats()
+        config['attachment_cache_enabled'] = '1' if cache_cfg['enabled'] else '0'
+        config['attachment_cache_ttl_hours'] = str(cache_cfg['ttl_hours'])
+        config['attachment_cache_max_mb'] = str(cache_cfg['max_mb'])
+        config['attachment_cache_count'] = str(cache_stats['count'])
+        config['attachment_cache_total_size'] = str(cache_stats['bytes'])
+        disk = attachment_cache.disk_info()
+        config['attachment_cache_free_bytes'] = str(disk['free_bytes'])
+        config['attachment_cache_min_free_bytes'] = str(disk['min_free_bytes'])
     except Exception:
         pass
     return jsonify({'code': 0, 'data': config})
@@ -1782,6 +1837,10 @@ def update_config():
     if 'scheduler_enabled' in data or 'channel_health_enabled' in data:
         from src.core.scheduler import refresh_scheduler_jobs
         refresh_scheduler_jobs()
+    if {'attachment_cache_enabled', 'attachment_cache_ttl_hours',
+            'attachment_cache_max_mb'} & set(data):
+        from src.notifiers import attachment_cache
+        attachment_cache.cleanup()
     return jsonify({'code': 0, 'message': '配置已保存'})
 
 

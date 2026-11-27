@@ -294,24 +294,25 @@ document.addEventListener('click', (e) => {
 // 全局浮窗 tooltip: 追加到 body, 避开祖先 overflow:hidden 裁切
 let _tipEl=null;
 function _showTip(target){
-  if(!_tipEl){_tipEl=document.createElement('div');_tipEl.style.cssText='position:fixed;background:#1a2332;color:#fff;padding:8px 12px;border-radius:6px;font-size:12px;white-space:pre-wrap;max-width:720px;min-width:240px;z-index:99999;box-shadow:0 4px 12px rgba(0,0,0,.25);line-height:1.6;pointer-events:none;opacity:0;transition:opacity .15s';document.body.appendChild(_tipEl);}
-  _tipEl.textContent=target.dataset.tip||'';
+  if(!target.dataset.tip){_hideTip();return;}
+  if(!_tipEl){_tipEl=document.createElement('div');_tipEl.style.cssText='position:fixed;background:#1a2332;color:#fff;padding:8px 12px;border-radius:6px;font-size:12px;white-space:pre-wrap;word-break:break-word;max-width:min(720px,92vw);min-width:min(240px,92vw);z-index:99999;box-shadow:0 4px 12px rgba(0,0,0,.25);line-height:1.6;pointer-events:none;opacity:0;transition:opacity .15s';document.body.appendChild(_tipEl);}
+  _tipEl.textContent=target.dataset.tip;
   const r=target.getBoundingClientRect();
-  // 默认显示在行的下方 (top: r.bottom + 6), 如果下方空间不够则显示在上方
+  // 按实际尺寸定位：默认在下方，空间不够翻到上方，左右贴边时回调
+  const tipH=_tipEl.offsetHeight;
+  const tipW=_tipEl.offsetWidth;
   let top=r.bottom+6;
-  const tipH=80; // 估算浮窗高度
-  if(top+tipH>window.innerHeight)top=r.top-tipH-6;
+  if(top+tipH>window.innerHeight-8)top=Math.max(8,r.top-tipH-6);
   let left=r.left;
-  const tipW=280;
-  if(left+tipW>window.innerWidth)left=window.innerWidth-tipW-8;
+  if(left+tipW>window.innerWidth-8)left=window.innerWidth-tipW-8;
   if(left<8)left=8;
   _tipEl.style.top=top+'px';
   _tipEl.style.left=left+'px';
   _tipEl.style.opacity='1';
 }
 function _hideTip(){if(_tipEl)_tipEl.style.opacity='0';}
-document.addEventListener('mouseover',e=>{const t=e.target.closest('.pill-tip,.tp');if(t)_showTip(t);else _hideTip();});
-document.addEventListener('mouseout',e=>{const t=e.target.closest('.pill-tip,.tp');if(t)_hideTip()});
+document.addEventListener('mouseover',e=>{const t=e.target.closest('.pill-tip,.tp,[data-tip]');if(t){if(!t.contains(e.relatedTarget))_showTip(t);}else _hideTip();});
+document.addEventListener('mouseout',e=>{const t=e.target.closest('.pill-tip,.tp,[data-tip]');if(!t)return;const to=e.relatedTarget&&e.relatedTarget.closest?e.relatedTarget.closest('.pill-tip,.tp,[data-tip]'):null;if(!to)_hideTip();});
 
 /* ── 自定义下拉浮层(渐进增强) ──────────────────────────────────────────
    原生 <select class="dd"> 的选项列表由系统绘制, 无法跟随全站圆角/主色。这里只替换

@@ -99,11 +99,11 @@ async function sessions(){
     let hbInfo='—';
     if(s.heartbeat_status){
       const hbColor=s.heartbeat_status==='正常'?'ok':s.heartbeat_status==='过期'?'err':s.heartbeat_status==='污染'?'warn':'err';
-      hbInfo=`<span class="badge badge-${hbColor} pointer" data-on-click="showHbHistory" data-args='${_dataArgs(s.id)}' title="点击查看心跳历史">${s.heartbeat_status}</span>`;
+      hbInfo=`<span class="badge badge-${hbColor} pointer" data-on-click="showHbHistory" data-args='${_dataArgs(s.id)}' data-tip="点击查看心跳历史">${s.heartbeat_status}</span>`;
     }
     let hbTime=s.last_heartbeat_at?fmtTZ(s.last_heartbeat_at,true):'—';
     const lastCollect=s.status==='active'&&s.purpose==='collect'&&pool.active_collect===1;
-    return `<tr><td>${s.id}</td><td><span class="pointer" data-on-click="editSesType" data-args='${_dataArgs(s.id,s.purpose,s.collect_mode,lastCollect)}' title="点击修改 Session 类型">${sesBadge(s.purpose,s.collect_mode)}</span></td><td><span class="badge badge-${s.status==='active'?'ok':s.status==='expired'?'err':'warn'}">${s.status==='active'?'活跃':s.status==='expired'?'失效':'未知'}</span></td><td>${hbInfo}</td><td>${hbTime}</td><td class="fs11">${s.heartbeat_count||0}次</td><td>${s.last_valid||'—'}</td><td>${s.expires_at||'—'}</td><td><button class="btn btn-xs btn-outline" data-on-click="validateSes" data-args='${_dataArgs(s.id)}'>验证</button> <button class="btn btn-soft-danger btn-xs" data-on-click="delSes" data-args='${_dataArgs(s.id,lastCollect)}'>删除</button></td></tr>`;
+    return `<tr><td>${s.id}</td><td><span class="pointer" data-on-click="editSesType" data-args='${_dataArgs(s.id,s.purpose,s.collect_mode,lastCollect)}' data-tip="点击修改 Session 类型">${sesBadge(s.purpose,s.collect_mode)}</span></td><td><span class="badge badge-${s.status==='active'?'ok':s.status==='expired'?'err':'warn'}">${s.status==='active'?'活跃':s.status==='expired'?'失效':'未知'}</span></td><td>${hbInfo}</td><td>${hbTime}</td><td class="fs11">${s.heartbeat_count||0}次</td><td>${s.last_valid||'—'}</td><td>${s.expires_at||'—'}</td><td><button class="btn btn-xs btn-outline" data-on-click="validateSes" data-args='${_dataArgs(s.id)}'>验证</button> <button class="btn btn-soft-danger btn-xs" data-on-click="delSes" data-args='${_dataArgs(s.id,lastCollect)}'>删除</button></td></tr>`;
   }).join('');
   if(navStale(_seq))return;
   document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">🔑 Session <span class="muted-12 fw400">活跃 ${pool.active}/${pool.total}${pool.active_but_expired?` <span class="text-danger">⚠️${pool.active_but_expired}个已过期</span>`:''}</span><button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openAddSesModal">+ 添加 Session</button></div><div class="card-bd">
@@ -123,7 +123,7 @@ async function sessions(){
     </div>
   </div>
 
-  <table><tr><th>ID</th><th>类型</th><th title="活跃=可用且心跳正常 | 失效=已过期或被污染 | 未知=从未验证">状态 ↕</th><th title="正常=心跳OK | 过期=302跳转/失效 | 污染=访问过虚拟化上传页面，上下文被Vm格式干扰 | 错误=网络问题">心跳 ↕</th><th>最近心跳</th><th>次数</th><th>最后有效</th><th>过期</th><th>操作</th></tr>${rows||'<tr><td colspan="9" class="empty">暂无</td></tr>'}</table></div></div>
+  <table><tr><th>ID</th><th>类型</th><th data-tip="活跃=可用且心跳正常 | 失效=已过期或被污染 | 未知=从未验证">状态 ↕</th><th data-tip="正常=心跳OK | 过期=302跳转/失效 | 污染=访问过虚拟化上传页面，上下文被Vm格式干扰 | 错误=网络问题">心跳 ↕</th><th>最近心跳</th><th>次数</th><th>最后有效</th><th>过期</th><th>操作</th></tr>${rows||'<tr><td colspan="9" class="empty">暂无</td></tr>'}</table></div></div>
   <div id="hbModal"></div>`;}
 window._sesPurpose='collect';window._sesMode='standard';
 
@@ -171,7 +171,7 @@ function openAddSesModal(){
             <div class="muted-10 mb3">格式 <span class="fs9 fw400">标品稳定，虚拟化预留</span></div>
             <div class="seg">
               <button class="seg-btn-active" id="modalBtnStandard" data-on-click="setMode" data-args='${_dataArgs('standard')}'>标品</button>
-              <button class="tab-flat-off" id="modalBtnVm" data-on-click="setMode" data-args='${_dataArgs('vm')}' title="虚拟化暂未支持，预留">虚拟化</button>
+              <button class="tab-flat-off" id="modalBtnVm" data-on-click="setMode" data-args='${_dataArgs('vm')}' data-tip="虚拟化暂未支持，预留">虚拟化</button>
             </div>
           </div>
         </div>
@@ -621,7 +621,7 @@ function _custPushCell(cid){
     p.last_sent_at?`最近 ${fmtTZ(p.last_sent_at,true)}`:'',
     p.last_product?`最近产品 ${p.last_product}`:'',
     '点击查看推送历史'].filter(Boolean).join('\n');
-  return `<span class="pointer ${cls}" title="${escHtml(tip)}" data-on-click="_gotoHistoryDays" data-args='${_dataArgs(30,cid)}'>${total} 次 · ${rate}%</span>`;
+  return `<span class="pointer ${cls}" data-tip="${escHtml(tip)}" data-on-click="_gotoHistoryDays" data-args='${_dataArgs(30,cid)}'>${total} 次 · ${rate}%</span>`;
 }
 
 function _assetLabel(a){return a&&a.product?(a.version?`${a.product}@${a.version}`:a.product):'';}
@@ -693,7 +693,7 @@ function renderCVars(){
   box.innerHTML=_cvarRows.map((a,i)=>{
     const label=a.version?`${a.product}@${a.version}`:a.product;
     const title=a.chain&&a.chain.length?a.chain.join(' › '):label;
-    return `<span class="cvar-chip" title="${escHtml(title)}"><span class="cvar-label">${escHtml(label)}</span><button type="button" class="btn-x-plain-14" data-on-click="removeCVar" data-args='${_dataArgs(i)}'>×</button></span>`;
+    return `<span class="cvar-chip" data-tip="${escHtml(title)}"><span class="cvar-label">${escHtml(label)}</span><button type="button" class="btn-x-plain-14" data-on-click="removeCVar" data-args='${_dataArgs(i)}'>×</button></span>`;
   }).join('');
 }
 
@@ -918,7 +918,7 @@ function renderRuleTemplateSummary(r,channels){
     const channel=_channelByIdFromList(channels,cid);
     const info=templateForRuleChannel(r,ch,channels);
     const title=escHtml(`${channel.name||'渠道'} #${cid}`);
-    return `<div class="my1" title="${title}">${info.html}</div>`;
+    return `<div class="my1" data-tip="${title}">${info.html}</div>`;
   }).join('');
 }
 function getChannelById(cid){
@@ -988,7 +988,7 @@ async function subscriptions(){
   PROD=(oR.data||[]);if(!PROD.length)PROD=['WEB应用防护系统(WAF)','网络入侵防护系统(IPS)','网络入侵检测系统(IDS)','远程安全评估系统(RSAS)','下一代防火墙(NF/SG)','绿盟综合威胁探针(UTS)'];
   let chOpts=channels.map(c=>`<option value="${c.id}">${escHtml(c.name)} (${escHtml(c.type)})</option>`).join('');
 
-let rows=rules.map(r=>{let f=r.filter_conditions||{};let digestLabel={'weekly':'每周','monthly':'每月','quarterly':'每季'}[r.digest_mode]||'即时';let rb=r.notify_rollback!==0?'📢':'';let chains=f.chains||[];let isAll=!chains.length&&!(f.products||[]).length&&!(f.versions||[]).length&&!(f.package_types||[]).length;let condHtml=isAll?'<span class="text-primary fw600">📡 全部产品</span>':(chains.length>0?chains.map(c=>{let pathStr=c.chain.join(' › ');let isLeaf=c.match!=='subtree';let staleBadge=isChainStale(c.chain, c.match)?chainWarnBadge(c.chain, c.match):'';return `<span class="pill-tip" data-tip="${escHtml(pathStr)}\n匹配: ${isLeaf ? 'leaf (精确到该节点)' : 'subtree (含子节点)'}">${staleBadge}<span class="cond-pill tree-tag"><span class="tree-label">${escHtml(pathStr)}</span><span class="match-badge-sm ${isLeaf?'match-leaf':'match-sub'}">${isLeaf?'leaf':'sub'}</span></span></span>`;}).join(''):`<span class="text-muted">—</span>`);let cust=list.find(c=>c.id==r.customer_id);let custName=cust?escHtml(cust.name):'<span class="text-muted">—</span>';let custEmail=cust&&cust.email?'<span class="muted-11 d-block ellipsis" title="'+escHtml(cust.email)+'">'+escHtml(cust.email)+'</span>':'<span class="muted-11">—</span>';return `<tr class="${r.enabled?'':'rule-row-off'}"><td class="muted-12-w50">${r.id}</td><td class="rule-status-cell"><span class="badge ${r.enabled?'badge-ok':'badge-grey'} pointer" data-on-click="toggleRule" data-args='${_dataArgs(r.id)}' title="点击${r.enabled?'停用':'启用'}规则">${r.enabled?'● 启用':'⏸ 已停用'}</span></td><td class="max-w140 ellipsis">${r.enabled?'':'<span class="rule-off-chip">已停用</span>'}${rb} ${escHtml(r.name)}</td><td class="max-w130 ellipsis fs11"><div class="ellipsis" title="${custName}">${custName}</div>${custEmail}</td><td class="max-w320 fs11 lh15">${_notifyGroupsHtml(r)}</td><td class="fs11 max-w200 overflow-visible">${condHtml}</td><td class="nowrap-11">${_rulePushCell(r.id)}</td><td class="nowrap-11">${digestLabel}</td><td class="nowrap-11">${renderRuleTemplateSummary(r,channels)}</td><td class="nowrap-11">${escHtml(r.valid_until||'—')}</td><td class="rule-actions-cell"><button class="btn btn-xs btn-outline" data-on-click="openRModal" data-args='${_dataArgs(r.id)}'>编辑</button> <button class="btn btn-danger btn-xs" data-on-click="delRule" data-args='${_dataArgs(r.id)}'>删除</button></td></tr>`;}).join('');
+let rows=rules.map(r=>{let f=r.filter_conditions||{};let digestLabel={'weekly':'每周','monthly':'每月','quarterly':'每季'}[r.digest_mode]||'即时';let rb=r.notify_rollback!==0?'📢':'';let chains=f.chains||[];let isAll=!chains.length&&!(f.products||[]).length&&!(f.versions||[]).length&&!(f.package_types||[]).length;let condHtml=isAll?'<span class="text-primary fw600">📡 全部产品</span>':(chains.length>0?chains.map(c=>{let pathStr=c.chain.join(' › ');let isLeaf=c.match!=='subtree';let staleBadge=isChainStale(c.chain, c.match)?chainWarnBadge(c.chain, c.match):'';return `<span class="pill-tip" data-tip="${escHtml(pathStr)}\n匹配: ${isLeaf ? 'leaf (精确到该节点)' : 'subtree (含子节点)'}">${staleBadge}<span class="cond-pill tree-tag"><span class="tree-label">${escHtml(pathStr)}</span><span class="match-badge-sm ${isLeaf?'match-leaf':'match-sub'}">${isLeaf?'leaf':'sub'}</span></span></span>`;}).join(''):`<span class="text-muted">—</span>`);let cust=list.find(c=>c.id==r.customer_id);let custName=cust?escHtml(cust.name):'<span class="text-muted">—</span>';let custEmail=cust&&cust.email?'<span class="muted-11 d-block ellipsis" data-tip="'+escHtml(cust.email)+'">'+escHtml(cust.email)+'</span>':'<span class="muted-11">—</span>';return `<tr class="${r.enabled?'':'rule-row-off'}"><td class="muted-12-w50">${r.id}</td><td class="rule-status-cell"><span class="badge ${r.enabled?'badge-ok':'badge-grey'} pointer" data-on-click="toggleRule" data-args='${_dataArgs(r.id)}' data-tip="点击${r.enabled?'停用':'启用'}规则">${r.enabled?'● 启用':'⏸ 已停用'}</span></td><td class="max-w140 ellipsis">${r.enabled?'':'<span class="rule-off-chip">已停用</span>'}${rb} ${escHtml(r.name)}</td><td class="max-w130 ellipsis fs11"><div class="ellipsis" data-tip="${custName}">${custName}</div>${custEmail}</td><td class="max-w320 fs11 lh15">${_notifyGroupsHtml(r)}</td><td class="fs11 max-w200 overflow-visible">${condHtml}</td><td class="nowrap-11">${_rulePushCell(r.id)}</td><td class="nowrap-11">${digestLabel}</td><td class="nowrap-11">${renderRuleTemplateSummary(r,channels)}</td><td class="nowrap-11">${escHtml(r.valid_until||'—')}</td><td class="rule-actions-cell"><button class="btn btn-xs btn-outline" data-on-click="openRModal" data-args='${_dataArgs(r.id)}'>编辑</button> <button class="btn btn-danger btn-xs" data-on-click="delRule" data-args='${_dataArgs(r.id)}'>删除</button></td></tr>`;}).join('');
   if(navStale(_seq))return;
   const firstCollectBanner=_subsNeedFirstCollect
     ? `<div class="warn-banner"><span class="fs16">⚠️</span><div class="flex-1">${_subsCollectRunning
@@ -1040,24 +1040,24 @@ function _notifyGroupsHtml(rule){
     const custTag=g.customer_name?` (${escHtml(g.customer_name)})`:"";
     const mb=g.attachment_max_mb>0?` <span class="text-muted">(${g.attachment_max_mb}MB)</span>`:"";
     const multi=m.channels.length>1
-      ?` <span class="muted-11" title="${escHtml(m.channels.join(' / '))}">主备 ${m.channels.length} 渠道</span>`
+      ?` <span class="muted-11" data-tip="${escHtml(m.channels.join(' / '))}">主备 ${m.channels.length} 渠道</span>`
       :"";
     const alert=m.alert
-      ?` <span class="attach-limit-warn" title="${escHtml(_attachAlertTitle(m.alert))}">⚠️ 附件限制过大</span>`
+      ?` <span class="attach-limit-warn" data-tip="${escHtml(_attachAlertTitle(m.alert))}">⚠️ 附件限制过大</span>`
       :"";
     const titleParts=[g.type_label,...m.channels,...(g.recipients||[]),g.customer_name].filter(Boolean).join(" | ");
-    return `<div class="ellipsis" title="${escHtml(titleParts)}">${chTypeChip(g.channel_type||'').replace(/企业微信/g,'企微')}${rc?escHtml(rc):`<span class="text-muted">—</span>`}${custTag}${mb}${multi}${alert}</div>`;
+    return `<div class="ellipsis" data-tip="${escHtml(titleParts)}">${chTypeChip(g.channel_type||'').replace(/企业微信/g,'企微')}${rc?escHtml(rc):`<span class="text-muted">—</span>`}${custTag}${mb}${multi}${alert}</div>`;
   }).join("")||`<span class="text-muted">—</span>`;
 }
 function _rulePushCell(rid){
   if(_rulePushStats===null)return '<span class="disabled-11">—</span>';
   const p=_rulePushStats[String(rid)];
-  if(!p||!p.packages)return '<span class="text-warn" title="近30天没有匹配到推送包，可检查订阅条件、客户产品或规则有效期">未命中</span>';
+  if(!p||!p.packages)return '<span class="text-warn" data-tip="近30天没有匹配到推送包，可检查订阅条件、客户产品或规则有效期">未命中</span>';
   const tip=[`近30天匹配 ${p.packages} 个包 / 投递 ${p.deliveries} 次`,
     `成功 ${p.sent||0} · 失败 ${p.failed||0}`,
     p.last_at?`最近命中 ${fmtTZ(p.last_at,true)}`:'',
     '点击查看推送历史'].filter(Boolean).join('\n');
-  return `<span class="pointer" title="${escHtml(tip)}" data-on-click="_gotoRuleHistoryDays" data-args='${_dataArgs(30,rid)}'>${p.packages} 包 · ${_rulePushAge(p.last_at)}</span>`;
+  return `<span class="pointer" data-tip="${escHtml(tip)}" data-on-click="_gotoRuleHistoryDays" data-args='${_dataArgs(30,rid)}'>${p.packages} 包 · ${_rulePushAge(p.last_at)}</span>`;
 }
 function _gotoRuleHistoryDays(days,rid){
   location.hash=`history?days=${days}&rule=${rid}`;
@@ -1363,7 +1363,7 @@ function buildChainSelectTree(pt, snapshotsMap, MAP, verTypeMap, alias, sid, sel
     const leafAttr = ' data-is-leaf="' + (isLeafNode ? '1' : '0') + '"';
     let html = `<div class="tree-node tree-row tree-row-gap4 tree-row-click ti-${depth}"${leafAttr} data-chain="${chainJson}" data-url="${nodeUrl}" data-on-click="${nodeClick}" data-stop data-args='${_dataArgs('$el')}'${selClass}>`;
     html += arrow;
-    html += `<span class="tree-name" title="${escHtml(label)}">${icon} ${escHtml(label)}</span>`;
+    html += `<span class="tree-name" data-tip="${escHtml(label)}">${icon} ${escHtml(label)}</span>`;
     html += `<span class="tree-meta">${childCount}</span>`;
     html += `</div>`;
 
@@ -1507,7 +1507,7 @@ function renderCondPills() {
     const staleBadge = isChainStale(c.chain, c.match) ? chainWarnBadge(c.chain, c.match) : '';
     const pill = document.createElement('div');
     pill.className = 'cond-pill';
-    pill.innerHTML = `${staleBadge}<span class="tree-label-blue" title="${escHtml(pathStr)}">${escHtml(pathStr)}</span>
+    pill.innerHTML = `${staleBadge}<span class="tree-label-blue" data-tip="${escHtml(pathStr)}">${escHtml(pathStr)}</span>
       <span class="match-badge ${isLeaf?'match-leaf':'match-sub'}">${matchLabel}</span>
       <button class="btn-x-plain-14" data-on-click="removeCondPill" data-args='${_dataArgs(i)}'>×</button>`;
     container.appendChild(pill);
@@ -1592,9 +1592,9 @@ function renderNotifyTargets(){
 
   const selRobots=robots.filter(c=>sel.includes(c.id));
   robotEl.innerHTML=selRobots.length?selRobots.map(c=>`<div class="obj-row obj-row-on">
-      <span class="obj-name" title="${escHtml(c.name)} #${c.id}">${escHtml(c.name)} <span class="obj-meta">(${escHtml(c.type)}) #${c.id}</span></span>
-      <select class="sel-sm dd obj-tpl" data-cid="${c.id}" data-field="template" data-on-change="onChanFieldChange" data-args='${_dataArgs(c.id, 'template', '$value')}' title="机器人模板">${getTplOptsForChannel(c.type)}</select>
-      <button type="button" class="email-chip-x" data-on-click="removeRobotChan" data-args='${_dataArgs(c.id)}' title="移除">×</button>
+      <span class="obj-name" data-tip="${escHtml(c.name)} #${c.id}">${escHtml(c.name)} <span class="obj-meta">(${escHtml(c.type)}) #${c.id}</span></span>
+      <select class="sel-sm dd obj-tpl" data-cid="${c.id}" data-field="template" data-on-change="onChanFieldChange" data-args='${_dataArgs(c.id, 'template', '$value')}' data-tip="机器人模板">${getTplOptsForChannel(c.type)}</select>
+      <button type="button" class="email-chip-x" data-on-click="removeRobotChan" data-args='${_dataArgs(c.id)}' data-tip="移除">×</button>
     </div>`).join(''):(robots.length?'<span class="muted-11">尚未添加机器人渠道</span>':'<div class="muted-12">还没有机器人渠道，请先在「通知渠道」页创建</div>');
 
   // 回显每个机器人渠道的模板
@@ -1628,7 +1628,7 @@ function renderNotifyTargets(){
     chips.innerHTML=selEmails.length?selEmails.map((c,i)=>{
       const addr=_channelSenderEmail(c);
       const ns=_isNsEmail(addr);
-      return `<span class="sender-chip" title="${escHtml(c.name)}${addr?' · '+escHtml(addr):''}"><span class="sender-order">${i+1}</span><span class="ellipsis">${escHtml(c.name)}</span>${addr?`<span class="sender-addr${ns?' sender-addr-ns':''}">${escHtml(addr)}</span>`:''}<button type="button" class="email-chip-x" data-on-click="removeEmailSender" data-args='${_dataArgs(c.id)}'>×</button></span>`;
+      return `<span class="sender-chip" data-tip="${escHtml(c.name)}${addr?' · '+escHtml(addr):''}"><span class="sender-order">${i+1}</span><span class="ellipsis">${escHtml(c.name)}</span>${addr?`<span class="sender-addr${ns?' sender-addr-ns':''}">${escHtml(addr)}</span>`:''}<button type="button" class="email-chip-x" data-on-click="removeEmailSender" data-args='${_dataArgs(c.id)}'>×</button></span>`;
     }).join(''):'<span class="muted-11">尚未添加发件渠道</span>';
   }
 
@@ -1669,7 +1669,7 @@ function renderEmailPreview(){
   const cust=_customerEmail();
   el.innerHTML=list.length?list.map(a=>{
     const ns=_isNsEmail(a);
-    return `<span class="email-chip ${ns?'email-chip-ns':'email-chip-ext'}" title="${escHtml(a)}"><span class="ellipsis">${escHtml(a)}</span><button type="button" class="email-chip-x" data-on-click="removeEmailRecipient" data-args='${_dataArgs(a)}'>×</button></span>`;
+    return `<span class="email-chip ${ns?'email-chip-ns':'email-chip-ext'}" data-tip="${escHtml(a)}"><span class="ellipsis">${escHtml(a)}</span><button type="button" class="email-chip-x" data-on-click="removeEmailRecipient" data-args='${_dataArgs(a)}'>×</button></span>`;
   }).join(''):`<span class="muted-11">${cust?`未单独填写，将使用客户档案邮箱 ${escHtml(cust)}`:'未填写收件邮箱'}</span>`;
   const ext=list.filter(a=>!_isNsEmail(a)).length;
   const hint=document.getElementById('remailDomainHint');
@@ -1823,7 +1823,7 @@ function getTplOptsForChannel(chType){
   // 其他渠道 3 选项 → 显示 "默认" 让用户快速回退
   const defaultOpt = chType === 'feishu' ? '' :
     '<option value="">— 默认('+({full:'A',strip:'B',brief:'C',feishu_full:'D'}[CHAN_DEFAULT_TPL[chType]||'full'])+') —</option>';
-  return defaultOpt + list.map(([v,l])=>`<option value="${v}" title="${(TPL_OPTION_TITLE[v]||'').replace(/"/g,'&quot;')}">${l}</option>`).join('');
+  return defaultOpt + list.map(([v,l])=>`<option value="${v}" data-tip="${(TPL_OPTION_TITLE[v]||'').replace(/"/g,'&quot;')}">${l}</option>`).join('');
 }
 function onChanTplChange(cid,val){
   window._chanTpls=window._chanTpls||{};
@@ -1860,7 +1860,7 @@ async function openRModal(id){
   window._custAutoFill=!id;
   // Ensure we have channels and customers loaded
   let chOpts=window._chOpts;
-  let custOpts=window._custs?window._custs.map(c=>`<option value="${c.id}" title="#${c.id}">${escHtml(c.name)} <span class="text-gray-muted">#${c.id}</span>${c.email?' ('+escHtml(c.email)+')':''}</option>`).join(''):'';
+  let custOpts=window._custs?window._custs.map(c=>`<option value="${c.id}" data-tip="#${c.id}">${escHtml(c.name)} <span class="text-gray-muted">#${c.id}</span>${c.email?' ('+escHtml(c.email)+')':''}</option>`).join(''):'';
   if(!chOpts){
     const[cR,custR]=await Promise.all([api('/channels'),api('/customers')]);
     const chans=cR.data||[];
@@ -1902,9 +1902,9 @@ async function openRModal(id){
     </div></div>
 
     <div class="rstep hidden" data-step="3"><div class="form-section">
-    <div class="form-group"><label>推送模式 <span class="help-icon ml4" id="rmodeTip" title=""></span></label><select class="dd" id="rdm" data-on-change="onDigestModeChange"><option value="">即时推送</option><option value="weekly">每周汇总</option><option value="monthly">每月汇总</option><option value="quarterly">每季汇总</option></select></div>
+    <div class="form-group"><label>推送模式 <span class="help-icon ml4" id="rmodeTip" data-tip=""></span></label><select class="dd" id="rdm" data-on-change="onDigestModeChange"><option value="">即时推送</option><option value="weekly">每周汇总</option><option value="monthly">每月汇总</option><option value="quarterly">每季汇总</option></select></div>
     <div id="dcfg" class="hidden info-soft-box"></div>
-    <div id="delayWrap"><div class="form-group"><label>延迟(d) <span class="help-icon" title="检测到新版本后，观察 N 天确认无问题再推送（仅即时推送模式）">ℹ️</span></label><input class="w80" id="rdl" type="number" value="0" min="0"></div></div>
+    <div id="delayWrap"><div class="form-group"><label>延迟(d) <span class="help-icon" data-tip="检测到新版本后，观察 N 天确认无问题再推送（仅即时推送模式）">ℹ️</span></label><input class="w80" id="rdl" type="number" value="0" min="0"></div></div>
     <div id="winSection" class="hidden mt6"><label class="chip-click"><input type="checkbox" id="rwin" data-on-change="onWinToggle"> ⏰ 启用推送时间窗口</label></div>
     <div id="winCfg" class="hidden warn-soft-box">
       <div class="mb8" id="winDaysRow"><label class="mr8">周几：</label><label class="mr10"><input type="checkbox" class="win-day" value="1">周一</label><label class="mr10"><input type="checkbox" class="win-day" value="2">周二</label><label class="mr10"><input type="checkbox" class="win-day" value="3">周三</label><label class="mr10"><input type="checkbox" class="win-day" value="4">周四</label><label class="mr10"><input type="checkbox" class="win-day" value="5">周五</label><label class="mr10"><input type="checkbox" class="win-day" value="6">周六</label><label><input type="checkbox" class="win-day" value="0">周日</label></div>
@@ -1930,7 +1930,7 @@ async function openRModal(id){
       <div class="notify-sec-hd">🤖 机器人渠道 <span class="muted-11" id="robotCount"></span><span class="muted-11 fw400 ml-auto">添加后直接作为通知对象</span></div>
       <div class="email-input-row">
         <input id="rrobotAdd" class="pick-field" readonly placeholder="点 + 添加机器人渠道" data-on-click="toggleRobotPicker">
-        <button type="button" class="btn btn-xs btn-primary shrink0" data-on-click="toggleRobotPicker" title="添加机器人渠道">+</button>
+        <button type="button" class="btn btn-xs btn-primary shrink0" data-on-click="toggleRobotPicker" data-tip="添加机器人渠道">+</button>
       </div>
       <div class="pick-menu hidden" id="rchansRobotPicker">
         <div id="rchansRobotMenu"></div>
@@ -1945,7 +1945,7 @@ async function openRModal(id){
         <div class="email-input-row">
           <input id="remails" list="remailSuggest" placeholder="输入邮箱后点 + 添加" data-on-keydown="onEmailDraftKeydown" data-args='${_dataArgs('$el', '$event')}'>
           <datalist id="remailSuggest"></datalist>
-          <button type="button" class="btn btn-xs btn-primary shrink0" data-on-click="addEmailRecipient" title="添加收件邮箱">+</button>
+          <button type="button" class="btn btn-xs btn-primary shrink0" data-on-click="addEmailRecipient" data-tip="添加收件邮箱">+</button>
           <button type="button" class="btn btn-xs btn-outline shrink0" data-on-click="useCustomerEmail">使用客户邮箱</button>
         </div>
         <div class="email-hint">留空则使用客户档案邮箱；收件人越多，建议优先选择 <span class="email-hint-ns">@nsfocus.com</span> / <span class="email-hint-ns">@nsfocus.net</span> 发件渠道</div>
@@ -1978,7 +1978,7 @@ async function openRModal(id){
   _ruleShowStep(1);
   // 推送模式 tooltip
   const modeTips={'':'检测到版本变化立即推送','weekly':'每周汇总推送一次','monthly':'每月汇总推送一次','quarterly':'每季汇总推送一次'};
-  document.getElementById('rdm').addEventListener('mouseenter',function(){const v=this.value;document.getElementById('rmodeTip').textContent='ℹ️';document.getElementById('rmodeTip').title=modeTips[v]||'';});
+  document.getElementById('rdm').addEventListener('mouseenter',function(){const v=this.value;document.getElementById('rmodeTip').textContent='ℹ️';document.getElementById('rmodeTip').dataset.tip=modeTips[v]||'';});
 
   if(id){
     // Load existing rule

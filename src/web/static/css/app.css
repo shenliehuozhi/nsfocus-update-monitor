@@ -89,6 +89,7 @@ body{font:14px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',san
 .main{max-width:100%;margin:0;padding:20px 24px}
 .card{background:var(--card);border-radius:10px;border:1px solid var(--border);margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.04);position:relative}
 .card-hd{padding:12px 18px;border-bottom:1px solid var(--border);font-weight:600;font-size:13px;display:flex;align-items:flex-start;flex-wrap:wrap;gap:8px;color:var(--text)}
+.card-hd.settings-hd{position:sticky;top:58px;z-index:30;background:var(--card);border-radius:10px 10px 0 0;box-shadow:0 6px 12px -10px rgba(15,23,42,.45)}
 .card-bd{padding:16px 18px}.card-bd.pt0{padding-top:0}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
@@ -157,6 +158,7 @@ td{padding:8px 12px;border-bottom:1px solid var(--gray-border)}
 .cfg-flag-desc{font-size:11px;color:var(--muted);flex:1}
 .cfg-hint{font-size:10.5px;color:var(--muted);margin:3px 0 0 0;line-height:1.4}
 .cfg-unit{font-weight:400;color:var(--muted);font-size:11px}
+.cfg-effect{font-size:10px;font-weight:600;color:var(--success-text);background:var(--success-light);padding:1px 6px;border-radius:999px;white-space:nowrap}
 /* 系统配置：与仪表盘一致的分区卡片网格 */
 .cfg-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
 .cfg-grid>.cfg-section{margin-bottom:0;background:var(--card);border:1px solid var(--border);border-radius:10px;box-shadow:0 1px 3px rgba(0,0,0,.04);padding:0 16px 14px}
@@ -896,6 +898,10 @@ table thead th{height:36px!important;min-height:0!important;max-height:36px!impo
 .badge-xs-success{background:var(--success);color:#fff;font-size:10px;padding:1px 5px;border-radius:8px;margin-left:2px}
 .badge-xs-warn{background:var(--warn);color:#fff;font-size:10px;padding:1px 5px;border-radius:8px;margin-left:2px}
 .badge-xs-disabled{background:var(--gray-disabled);color:#fff;font-size:10px;padding:1px 5px;border-radius:8px;margin-left:2px}
+.leaf-hint{font-size:11px;margin-left:2px;cursor:help;line-height:1}
+.leaf-hint-overdue{color:#c27800}
+.leaf-hint-eol{color:var(--danger)}
+.leaf-hint-empty{color:#6b7280}
 .overlay-999{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.45);z-index:999;display:flex;align-items:center;justify-content:center}
 .modal-card-420{width:420px;max-height:90vh;overflow-y:auto}
 .modal-card-560-col{width:560px;max-height:90vh;display:flex;flex-direction:column}

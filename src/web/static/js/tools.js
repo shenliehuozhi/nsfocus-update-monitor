@@ -85,10 +85,10 @@ async function _toolDiffOpenImpl(title, placeholder, expectedKind){
       </div>
       <div class="card-bd">
         <div class="rd-toolbar">
-          <button class="btn btn-outline" id="rdPickerBtn" data-on-click="toolDiffOpenPicker" data-args='${_dataArgs(expectedKind)}' title="从已有产品目录选择路径, 自动填 URL">📂 选择产品路径</button>
-          <input type="text" id="rdUrl" placeholder="${placeholder}" title="可手动编辑 URL,或点「选择产品路径」自动填充">
+          <button class="btn btn-outline" id="rdPickerBtn" data-on-click="toolDiffOpenPicker" data-args='${_dataArgs(expectedKind)}' data-tip="从已有产品目录选择路径, 自动填 URL">📂 选择产品路径</button>
+          <input type="text" id="rdUrl" placeholder="${placeholder}" data-tip="可手动编辑 URL,或点「选择产品路径」自动填充">
           <button class="btn btn-primary" id="rdFetchBtn" data-on-click="rdFetch" data-args='${_dataArgs(false)}'>🚀 提取规则信息</button>
-          <button class="btn btn-primary btn-sm" id="rdForceBtn" data-on-click="rdFetch" data-args='${_dataArgs(true)}' title="跳过本地缓存, 重新从 vendor portal 拉取">🔄 强制刷新</button>
+          <button class="btn btn-primary btn-sm" id="rdForceBtn" data-on-click="rdFetch" data-args='${_dataArgs(true)}' data-tip="跳过本地缓存, 重新从 vendor portal 拉取">🔄 强制刷新</button>
           <span class="rd-status" id="rdStatus"></span>
         </div>
         <div id="rdUrlHint" class="rd-url-hint hidden"></div>
@@ -485,7 +485,7 @@ async function rdUrlValidate(){
       chainHtml = '<div class="mt8 pt8 border-top">';
       chainHtml += `<div class="flex items-center justify-between mb4">`;
       chainHtml += `<span class="muted-600">📍 ${headerText}</span>`;
-      chainHtml += `<button class="btn btn-xs btn-outline" data-on-click="rdCopyChains" data-args='${_dataArgs(headerText + '\n' + plainText)}' title="复制为纯文本(可贴工单/微信)">📋 复制链路</button>`;
+      chainHtml += `<button class="btn btn-xs btn-outline" data-on-click="rdCopyChains" data-args='${_dataArgs(headerText + '\n' + plainText)}' data-tip="复制为纯文本(可贴工单/微信)">📋 复制链路</button>`;
       chainHtml += `</div>`;
       matches.forEach((m, i) => {
         const segments = m.chain.map(s => `<span class="text-primary">${escHtml(s)}</span>`).join(` <span class="text-muted">›</span> `);
@@ -535,10 +535,10 @@ function rdRenderPkgTable(){
     return `<tr class="${isSel ? 'rd-pkg-selected' : ''}" data-ver="${escHtml(p.package_version)}">
       <td><input type="checkbox" class="rd-pkg-cb" data-ver="${escHtml(p.package_version)}" ${isSel ? 'checked' : ''} data-on-change="rdToggleSel" data-args='${_dataArgs(p.package_version)}'></td>
       <td class="font-mono">${escHtml(p.package_version)}</td>
-      <td class="muted-12 max-w230 break-all lh14" title="${escHtml(p.file_name)}">${escHtml(p.file_name)}</td>
+      <td class="muted-12 max-w230 break-all lh14" data-tip="${escHtml(p.file_name)}">${escHtml(p.file_name)}</td>
       <td class="fs12">${pubCST}</td>
       <td class="fs12">${p.file_size_raw || '—'}</td>
-      <td class="font-mono muted-11 break-all" title="${escHtml(p.md5_hash||'')}">${p.md5_hash || '<span class="text-muted">—</span>'}</td>
+      <td class="font-mono muted-11 break-all" data-tip="${escHtml(p.md5_hash||'')}">${p.md5_hash || '<span class="text-muted">—</span>'}</td>
     </tr>`;
   }).join('');
 }

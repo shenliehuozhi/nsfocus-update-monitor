@@ -141,7 +141,7 @@ async function _refreshVersionBadge(){
       const dirty=info.dirty?'-dirty':'';
       const text=info.source==='git' ? `${commit}${dirty}` : (info.source==='exe' ? `exe@${commit}` : commit);
       const el=document.getElementById('versionBadge');
-      if(el){ el.textContent=text; el.title=`${text}\n点击查看完整版本信息`; }
+      if(el){ el.textContent=text; el.dataset.tip=`${text}\n点击查看完整版本信息`; }
     }
   }catch{}
 }

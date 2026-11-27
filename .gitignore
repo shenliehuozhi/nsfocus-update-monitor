@@ -17,6 +17,7 @@ data/discover_pending.json
 # Backups
 *.bak
 data/backups/
+data/attachment_cache/
 
 # Logs
 logs/

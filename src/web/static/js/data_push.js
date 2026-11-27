@@ -267,6 +267,22 @@ async function confirmPush(){
 }
 
 // Issue #6: structured push result toast with per-channel status
+function _attachHint(r){
+  const st = r.attachment_status || '';
+  if(!st) return '';
+  if(st === 'attached'){
+    const mb = r.attachment_size ? (r.attachment_size/1048576).toFixed(1) : '';
+    return `<span class="push-dim">📎 已附附件${mb?' '+mb+'MB':''}</span>`;
+  }
+  const labels = {
+    skipped_too_large: '未附附件：超过上限',
+    skipped_size_reject: '未附附件：对方拒收超限',
+    download_failed: '未附附件：下载失败',
+    skipped_no_url: '未附附件：无下载链接',
+    skipped_empty: '未附附件：空文件'
+  };
+  return `<span class="push-dim">📎 ${labels[st]||'未附附件'}</span>`;
+}
 function showPushResult(data, success){
   const results = data.results || [];
   if(!results.length){
@@ -277,12 +293,13 @@ function showPushResult(data, success){
   const lines = results.map(r => {
     const ok = r.success;
     const icon = ok ? '✓' : '✗';
-    const logBtn = (!ok && r.log_path)
+    const logBtn = r.log_path
       ? ` <a class="text-primary fs11 ml6" href="#" data-on-click="showPushLogByPath" data-prevent data-args='${_dataArgs(r.log_path, r.channel || '')}'>📋 日志</a>`
       : '';
     return `<div class="push-meta-row">
       <span class="fw600">${icon}</span>
       <span>${escHtml(r.channel||'')}</span>
+      ${_attachHint(r)}
       ${r.error ? `<span class="push-dim">${escHtml(r.error)}</span>` : ''}
       ${logBtn}
     </div>`;

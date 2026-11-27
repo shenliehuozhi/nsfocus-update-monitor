@@ -55,12 +55,12 @@ function _renderSingleBanner(state){
         <div class="opacity-90 fs12" data-banner-role="sub-title">${phaseLabel} · 耗时 ${state.duration_s||0}s</div>
       </div>
       <div class="banner-chip pointer" id="single-banner-log-btn">📋 日志</div>
-      <div class="banner-close" id="single-banner-close" title="关闭">×</div>
+      <div class="banner-close" id="single-banner-close" data-tip="关闭">×</div>
     </div>
     <div class="banner-bar">
       <div id="single-banner-bar" class="banner-bar-fill" data-pct="${pct}"></div>
     </div>
-    <div id="single-banner-latest-wrap" class="single-banner-latest${latestShort?' ':' hidden'}" title="${escHtml(latestClean)}">▶ ${escHtml(latestShort)}</div>
+    <div id="single-banner-latest-wrap" class="single-banner-latest${latestShort?' ':' hidden'}" data-tip="${escHtml(latestClean)}">▶ ${escHtml(latestShort)}</div>
     <div id="single-banner-log" class="single-banner-log hidden"></div>
   `;
   _applyPctBars(banner);
@@ -147,7 +147,7 @@ function _updateSingleBannerInPlace(state){
     const latestShort = latestClean.length > 120 ? latestClean.slice(0, 120) + '…' : latestClean;
     if(latestWrap){
       latestWrap.textContent = latestShort ? '▶ ' + latestShort : '';
-      latestWrap.title = latestClean;
+      latestWrap.dataset.tip = latestClean;
       latestWrap.classList.toggle('hidden', !latestShort);
     }
   } else {
@@ -235,7 +235,7 @@ async function handleSchedulerToggle(cb){
 
 async function forceStopAndSave(){
   if(!confirm('采集将被迫停止，是否继续？')) return;
-  const d={scheduler_enabled:document.getElementById('cfg-scheduler-enabled').checked?'1':'0',collect_interval:document.getElementById('cfg-interval').value,collect_delay_min:document.getElementById('cfg-delay-min').value,collect_delay_max:document.getElementById('cfg-delay-max').value,attachment_max_mb:document.getElementById('cfg-attach').value,quiet_hours_enabled:document.getElementById('cfg-quiet-enabled').checked?'1':'0',quiet_hours_start:document.getElementById('cfg-quiet-start').value,quiet_hours_end:document.getElementById('cfg-quiet-end').value,heartbeat_enabled:document.getElementById('cfg-heartbeat-enabled').checked?'1':'0',heartbeat_interval:document.getElementById('cfg-heartbeat').value,heartbeat_url:document.getElementById('cfg-heartbeat-url').value.trim()||'/update/listBvsV6/v/bvssys',channel_health_enabled:document.getElementById('cfg-channel-health').checked?'1':'0',
+  const d={scheduler_enabled:document.getElementById('cfg-scheduler-enabled').checked?'1':'0',collect_interval:document.getElementById('cfg-interval').value,collect_delay_min:document.getElementById('cfg-delay-min').value,collect_delay_max:document.getElementById('cfg-delay-max').value,attachment_max_mb:document.getElementById('cfg-attach').value,attachment_cache_enabled:document.getElementById('cfg-attach-cache-enabled').checked?'1':'0',attachment_cache_ttl_hours:document.getElementById('cfg-attach-cache-ttl').value,attachment_cache_max_mb:document.getElementById('cfg-attach-cache-max').value,quiet_hours_enabled:document.getElementById('cfg-quiet-enabled').checked?'1':'0',quiet_hours_start:document.getElementById('cfg-quiet-start').value,quiet_hours_end:document.getElementById('cfg-quiet-end').value,heartbeat_enabled:document.getElementById('cfg-heartbeat-enabled').checked?'1':'0',heartbeat_interval:document.getElementById('cfg-heartbeat').value,heartbeat_url:document.getElementById('cfg-heartbeat-url').value.trim()||'/update/listBvsV6/v/bvssys',channel_health_enabled:document.getElementById('cfg-channel-health').checked?'1':'0',
     pkg_track_limit:document.getElementById('cfg-pkg-track').value,
     snapshots_per_group:document.getElementById('cfg-snapshots-per-group').value,
     backup_interval_days:document.getElementById('cfg-backup-days').value,
@@ -298,7 +298,7 @@ function lockHeartbeatUrl(){
 }
 
 async function saveSettings(){
-  const d={scheduler_enabled:document.getElementById('cfg-scheduler-enabled').checked?'1':'0',collect_interval:document.getElementById('cfg-interval').value,collect_delay_min:document.getElementById('cfg-delay-min').value,collect_delay_max:document.getElementById('cfg-delay-max').value,attachment_max_mb:document.getElementById('cfg-attach').value,quiet_hours_enabled:document.getElementById('cfg-quiet-enabled').checked?'1':'0',quiet_hours_start:document.getElementById('cfg-quiet-start').value,quiet_hours_end:document.getElementById('cfg-quiet-end').value,heartbeat_enabled:document.getElementById('cfg-heartbeat-enabled').checked?'1':'0',heartbeat_interval:document.getElementById('cfg-heartbeat').value,heartbeat_url:document.getElementById('cfg-heartbeat-url').value.trim()||'/update/listBvsV6/v/bvssys',channel_health_enabled:document.getElementById('cfg-channel-health').checked?'1':'0',
+  const d={scheduler_enabled:document.getElementById('cfg-scheduler-enabled').checked?'1':'0',collect_interval:document.getElementById('cfg-interval').value,collect_delay_min:document.getElementById('cfg-delay-min').value,collect_delay_max:document.getElementById('cfg-delay-max').value,attachment_max_mb:document.getElementById('cfg-attach').value,attachment_cache_enabled:document.getElementById('cfg-attach-cache-enabled').checked?'1':'0',attachment_cache_ttl_hours:document.getElementById('cfg-attach-cache-ttl').value,attachment_cache_max_mb:document.getElementById('cfg-attach-cache-max').value,quiet_hours_enabled:document.getElementById('cfg-quiet-enabled').checked?'1':'0',quiet_hours_start:document.getElementById('cfg-quiet-start').value,quiet_hours_end:document.getElementById('cfg-quiet-end').value,heartbeat_enabled:document.getElementById('cfg-heartbeat-enabled').checked?'1':'0',heartbeat_interval:document.getElementById('cfg-heartbeat').value,heartbeat_url:document.getElementById('cfg-heartbeat-url').value.trim()||'/update/listBvsV6/v/bvssys',channel_health_enabled:document.getElementById('cfg-channel-health').checked?'1':'0',
     pkg_track_limit:document.getElementById('cfg-pkg-track').value,
     snapshots_per_group:document.getElementById('cfg-snapshots-per-group').value,
     backup_interval_days:document.getElementById('cfg-backup-days').value,
@@ -315,6 +315,7 @@ async function saveSettings(){
   await saveEventConfig();
 
   toast(r.code===0?'配置已保存':'保存失败',r.code===0?'success':'error');
+  if(r.code===0)_settingsSaved();
 }
 
 // ── Manual Collect ──

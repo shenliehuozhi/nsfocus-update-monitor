@@ -34,7 +34,8 @@ def _seed_db() -> sqlite3.Connection:
         customer_id INTEGER REFERENCES customers(id),
         delivery_status TEXT DEFAULT 'pending', error_message TEXT DEFAULT '',
         sent_at TEXT, retry_count INTEGER DEFAULT 0,
-        recipient TEXT DEFAULT '', sender TEXT DEFAULT '', chain_json TEXT DEFAULT '[]'
+        recipient TEXT DEFAULT '', sender TEXT DEFAULT '', chain_json TEXT DEFAULT '[]',
+        attachment_status TEXT DEFAULT '', attachment_size INTEGER DEFAULT 0
     );
     """)
 
@@ -125,6 +126,17 @@ def test_no_filter_returns_all_deliveries():
     rows, total = _run(conn)
     assert total == 1
     assert len(rows[0]['deliveries']) == 4
+
+
+def test_history_returns_attachment_fields():
+    conn = _seed_db()
+    conn.execute("UPDATE delivery_log SET attachment_status='attached', "
+                 "attachment_size=1234567")
+    conn.commit()
+    rows, _ = _run(conn)
+    d = rows[0]['deliveries'][0]
+    assert d['attachment_status'] == 'attached'
+    assert d['attachment_size'] == 1234567
 
 
 def _add_second_snapshot(conn):
