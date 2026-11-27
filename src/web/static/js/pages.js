@@ -98,7 +98,7 @@ async function sessions(){
   let rows=my.map(s=>{
     let hbInfo='—';
     if(s.heartbeat_status){
-      const hbColor=s.heartbeat_status==='正常'?'ok':s.heartbeat_status==='过期'?'err':s.heartbeat_status==='污染'?'warn':'err';
+      const hbColor=s.heartbeat_status==='正常'?'ok':s.heartbeat_status==='过期'?'err':'warn';
       hbInfo=`<span class="badge badge-${hbColor} pointer" data-on-click="showHbHistory" data-args='${_dataArgs(s.id)}' data-tip="点击查看心跳历史">${s.heartbeat_status}</span>`;
     }
     let hbTime=s.last_heartbeat_at?fmtTZ(s.last_heartbeat_at,true):'—';
@@ -275,7 +275,7 @@ async function showHbHistory(sid){
   const r=await api('/sessions/'+sid+'/heartbeat');
   const history=r.data?.history||[];
   let rows=history.map(h=>{
-    const stMap={'正常':'ok','过期':'err','污染':'warn','错误':'err','ok':'ok','expired':'err'};
+    const stMap={'正常':'ok','过期':'err','污染':'warn','错误':'warn','ok':'ok','expired':'err'};
     const labelMap={'正常':'正常','过期':'过期','污染':'污染','错误':'错误','ok':'正常','expired':'过期'};
     const stColor=stMap[h.status]||'warn';
     const label=labelMap[h.status]||h.status||'未知';

@@ -515,6 +515,26 @@ def _mark_session_polluted(sess: dict, reason: str):
     )
 
 
+# 预检网络错误重试：30s → 90s → 270s；过期/污染不重试。
+PREFLIGHT_RETRY_DELAYS = (30, 90, 270)
+
+
+def _preflight_with_retry(health_url: str) -> tuple:
+    """采集前预检；仅 'error'（网络/HTTP）重试，返回 (status, reason, ms, attempts)。"""
+    total = len(PREFLIGHT_RETRY_DELAYS) + 1
+    for attempt in range(1, total + 1):
+        started = time.monotonic()
+        status, reason = _collector.check_session_status(health_url)
+        latency_ms = int((time.monotonic() - started) * 1000)
+        if status != 'error' or attempt == total:
+            return status, reason, latency_ms, attempt
+        delay = PREFLIGHT_RETRY_DELAYS[attempt - 1]
+        logger.warning('Pre-flight 网络错误（%s），%ds 后重试 %d/%d',
+                       reason, delay, attempt, total - 1)
+        time.sleep(delay)
+    return 'error', '', 0, total
+
+
 def run_now(mode: str = 'delta', progress_callback=None) -> dict:
     """Execute a collection+detection+notification cycle.
 
@@ -605,12 +625,15 @@ def run_now(mode: str = 'delta', progress_callback=None) -> dict:
             is_collect = sess['purpose'] == 'collect'
             purpose_tag = 'collect' if is_collect else 'discover'
             # 2026-08-25: 采集前预检,跟主动心跳用同一套污染检测逻辑(downloadsVm/id)
-            # 让预检不仅检查 redirect,也检查响应 body 里的 downloadsVm/id 字符串
-            preflight_ok, preflight_reason = _collector.check_session_status(_get_setting('heartbeat_url', '/update/listBvsV6/v/bvssys'))
+            # 2026-11-28: 网络错误与真过期分开处理，网络错误按 30/90/270s 重试。
+            preflight_ok, preflight_reason, preflight_ms, preflight_attempts = _preflight_with_retry(
+                _get_setting('heartbeat_url', '/update/listBvsV6/v/bvssys'))
             if preflight_ok == 'ok':
                 update_status(sess['id'], 'active')
                 update_heartbeat(sess['id'], '正常')
-                log_heartbeat(sess['id'], '正常', error_msg=f'pre-flight OK ({purpose_tag})', purpose=sess['purpose'], collect_mode=sess.get('collect_mode', ''))
+                log_heartbeat(sess['id'], '正常', latency_ms=preflight_ms,
+                              error_msg=f'pre-flight OK ({purpose_tag})',
+                              purpose=sess['purpose'], collect_mode=sess.get('collect_mode', ''))
                 if is_collect and valid_session is None:
                     valid_session = sess
                     logger.info(f'Pre-flight passed: session {sess["id"]} (collect/{sess.get("collect_mode","standard")})')
@@ -620,7 +643,9 @@ def run_now(mode: str = 'delta', progress_callback=None) -> dict:
                 try:
                     update_status(sess['id'], '污染')
                     update_heartbeat(sess['id'], '污染')
-                    log_heartbeat(sess['id'], '污染', error_msg='pre-flight 污染 (响应 body 含 downloadsVm/id)', purpose=sess['purpose'], collect_mode=sess.get('collect_mode', ''))
+                    log_heartbeat(sess['id'], '污染', latency_ms=preflight_ms,
+                                  error_msg=f'pre-flight 污染: {preflight_reason}',
+                                  purpose=sess['purpose'], collect_mode=sess.get('collect_mode', ''))
                 except Exception as ex:
                     logger.warning(f'Session {sess["id"]} DB 更新失败（预检污染）: {ex}')
                 from src.core.event_handler import emit_session_error
@@ -629,24 +654,45 @@ def run_now(mode: str = 'delta', progress_callback=None) -> dict:
                     product_name=sess.get('product_name', ''),
                     reason='Session 污染（预检:响应 body 含 downloadsVm/id,上下文被 upLic/Vm 格式污染）'
                 )
-            else:
-                # 'expired' 或 'error' → 当作失效处理
-                logger.warning(f'Session {sess["id"]} ({purpose_tag}) pre-flight failed ({preflight_ok}) — marking expired')
+            elif preflight_ok == 'expired':
+                # 只有明确被重定向到登录页才标记过期
+                logger.warning(f'Session {sess["id"]} ({purpose_tag}) pre-flight expired: {preflight_reason}')
                 update_status(sess['id'], 'expired')
                 update_heartbeat(sess['id'], '过期')
-                log_heartbeat(sess['id'], '过期', error_msg=f'pre-flight failed ({purpose_tag}, reason={preflight_ok})', purpose=sess['purpose'], collect_mode=sess.get('collect_mode', ''))
+                log_heartbeat(sess['id'], '过期', latency_ms=preflight_ms,
+                              error_msg=f'pre-flight 失效: {preflight_reason}',
+                              purpose=sess['purpose'], collect_mode=sess.get('collect_mode', ''))
                 from src.core.event_handler import emit_session_expired
                 emit_session_expired(
                     session_id=sess['id'],
                     purpose=sess['purpose'],
                     collect_mode=sess.get('collect_mode', ''),
-                    reason=f'预检失败（{preflight_ok}，cookie 可能已失效）',
+                    reason=f'预检失效（{preflight_reason}）',
                     source='pre-flight'
+                )
+            else:
+                # 'error'：网络超时/HTTP 异常，重试后仍失败。保留原 Session 状态，
+                # 不标记过期、不发过期事件；记录「错误」便于区分真失效。
+                logger.warning('Session %s (%s) pre-flight 网络错误（%s），已尝试 %d 次，保留原状态',
+                               sess['id'], purpose_tag, preflight_reason, preflight_attempts)
+                try:
+                    update_heartbeat(sess['id'], '错误')
+                    log_heartbeat(sess['id'], '错误', latency_ms=preflight_ms,
+                                  error_msg=f'pre-flight 网络错误: {preflight_reason}'
+                                            f'（已尝试 {preflight_attempts} 次）',
+                                  purpose=sess['purpose'], collect_mode=sess.get('collect_mode', ''))
+                except Exception as ex:
+                    logger.warning(f'Session {sess["id"]} DB 更新失败（预检网络错误）: {ex}')
+                from src.core.event_handler import emit_session_error
+                emit_session_error(
+                    username=sess.get('username', ''),
+                    product_name=sess.get('product_name', ''),
+                    reason=f'预检网络错误（重试 {preflight_attempts - 1} 次后仍失败）: {preflight_reason}'
                 )
 
         if valid_session is None:
             summary['status'] = 'error'
-            summary['errors'].append('All collect sessions expired — collection aborted')
+            summary['errors'].append('No session passed pre-flight — collection aborted')
             with _progress_lock:
                 _progress['active'] = False
                 _progress['phase'] = 'done'
@@ -1974,8 +2020,8 @@ def _session_heartbeat():
         session_id = sess['id']
         purpose = sess.get('purpose', 'collect')
 
+        start = _time.time()
         try:
-            start = _time.time()
             resp = _requests.get(
                 BASE_URL + _get_setting('heartbeat_url', '/update/listBvsV6/v/bvssys'),
                 cookies={'PHPSESSID': cookie},
@@ -1990,7 +2036,9 @@ def _session_heartbeat():
                     try:
                         update_status(session_id, 'expired')
                         update_heartbeat(session_id, '污染')
-                        log_heartbeat(session_id, '污染', error_msg='collect session 返回 downloadsVm/id，说明上下文被 upLic/Vm 格式污染', purpose=purpose, collect_mode=sess.get('collect_mode', ''))
+                        log_heartbeat(session_id, '污染', latency_ms=latency,
+                                      error_msg='collect session 返回 downloadsVm/id，说明上下文被 upLic/Vm 格式污染',
+                                      purpose=purpose, collect_mode=sess.get('collect_mode', ''))
                     except Exception as ex:
                         logger.warning(f'Session {session_id} DB 更新失败（污染检测）: {ex}')
                     logger.warning(f'Session {session_id} 污染 (downloadsVm/id detected)')
@@ -2009,7 +2057,9 @@ def _session_heartbeat():
                     try:
                         update_status(session_id, 'expired')
                         update_heartbeat(session_id, '过期')
-                        log_heartbeat(session_id, '过期', error_msg=f'302 跳转 {loc}，session 已失效', purpose=purpose, collect_mode=sess.get('collect_mode', ''))
+                        log_heartbeat(session_id, '过期', latency_ms=latency,
+                                      error_msg=f'302 跳转 {loc}，session 已失效',
+                                      purpose=purpose, collect_mode=sess.get('collect_mode', ''))
                     except Exception as ex:
                         logger.warning(f'Session {session_id} DB 更新失败（过期检测）: {ex}')
                     logger.warning(f'Session {session_id} 过期 (redirect to {loc})')
@@ -2047,7 +2097,9 @@ def _session_heartbeat():
                 detail = err_str[:200]
             try:
                 update_heartbeat(session_id, '错误')
-                log_heartbeat(session_id, '错误', error_msg=f'网络错误: {detail}', purpose=purpose, collect_mode=sess.get('collect_mode', ''))
+                log_heartbeat(session_id, '错误', latency_ms=int((_time.time() - start) * 1000),
+                              error_msg=f'网络错误: {detail}',
+                              purpose=purpose, collect_mode=sess.get('collect_mode', ''))
             except Exception as ex:
                 logger.warning(f'Session {session_id} DB 更新失败（网络错误）: {ex}')
             logger.warning(f'Heartbeat failed session={session_id}: {detail}')
