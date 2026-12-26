@@ -227,9 +227,15 @@ sudo cp -a /root/nsfocus-monitor/data /opt/nsfocus-monitor/data-backup-$(date +%
 # 2) 停掉旧服务，释放 9999 端口
 sudo systemctl disable --now nsfocus-monitor
 
-# 3) 准备部署目录与 .env（见 3.1），如要沿用旧数据，把备份内容复制到 ./data
+# 3) 准备部署目录与 .env（见 3.1），如要沿用旧数据，把生产库导入 ./data
 sudo mkdir -p /opt/nsfocus-monitor/{data,logs}
-sudo cp -a /root/nsfocus-monitor/data/. /opt/nsfocus-monitor/data/
+sudo sqlite3 /root/nsfocus-monitor/data/nsfocus_monitor.db \
+  ".backup /opt/nsfocus-monitor/data/nsfocus_monitor.db"
+sudo cp -a /root/nsfocus-monitor/data/initial_sources.json /opt/nsfocus-monitor/data/
+
+# 若需要直接通过 http://IP:8888 访问（而非仅本机），在容器数据库副本上关闭 localhost-only：
+sudo sqlite3 /opt/nsfocus-monitor/data/nsfocus_monitor.db \
+  "update system_settings set value='0' where key='api_localhost_only';"
 
 # 4) 启动容器
 cd /opt/nsfocus-monitor && docker compose up -d
@@ -303,6 +309,8 @@ docker compose pull && docker compose up -d
 | 拉取 Docker Hub 镜像超时 | 该服务器无法直连 `registry-1.docker.io`；GHCR 可用，或按需配置 `registry-mirrors` |
 | `docker pull` 长时间无进度 | 网络较慢，可重复执行（已下载层会复用）；必要时指定 sha tag 减小重试成本 |
 | 容器 unhealthy | 检查 `docker logs`；HEALTHCHECK 通过容器内 Python 请求 `http://localhost:9999/api/health`（该端点免鉴权），若改了 `MONITOR_PORT` 需同步改 healthcheck |
+| **Docker 版「产品管理」为空** | 镜像内置 `/app/data/initial_sources.json` 用于首次启动初始化产品，但把空的 `./data` 绑定挂载到 `/app/data` 会遮蔽该文件，导致 `init_all_tables()` 跳过产品引导。解决：启动前把 `initial_sources.json` 复制到 `./data/`，或直接从现有生产库导入（见第 4 节） |
+| **导入生产库后 8888 访问 `/api/*` 返回 403「API 仅限本地访问」** | 生产库 `system_settings.api_localhost_only=1`，容器经 docker-proxy 访问时 `request.remote_addr` 非 127.0.0.1。若需直接通过 `http://IP:8888` 访问，在**容器数据库副本**中执行 `sqlite3 ./data/nsfocus_monitor.db "update system_settings set value='0' where key='api_localhost_only';"` 并重启容器；生产库可保持原值 |
 | `python:3.10-slim` 基础镜像 | Python 3.10 已于 2026-10 结束安全支持，建议后续将 Dockerfile 升级到 3.11/3.12 并更新 `requirements.txt` |
 | GitHub Actions Node 20 弃用提示 | `checkout@v4`、`docker/*-action@v3/v5` 被强制运行在 Node 24，目前构建成功，建议后续升级 action 主版本 |
 
@@ -326,5 +334,7 @@ docker compose pull && docker compose up -d
 | 测试容器清理 | 已删除临时容器与测试目录，仅保留镜像 |
 
 **2026-12-26 23:00 补充验证**：将 `feat/customer-push-card` 快进合并入 `master`（commit `6e45494`）后触发新构建（run `51964771647`，24 秒成功），生成 `:latest`、`:20261226T1459`、`:sha-6e45494...`（digest `sha256:f448b5a0...`）。重建 8888 容器后 `healthy`、`/api/health` 200、首页 200、静态资源 200、无错误日志，数据与日志卷沿用未丢失。
+
+**2026-12-26 23:22 数据导入验证**：将生产库 `/root/nsfocus-monitor/data/nsfocus_monitor.db`（28 MB，83 个产品）通过 `sqlite3 .backup` 导入容器 `./data`，并补入 `initial_sources.json`、`default_active_sources.txt`；容器库 `api_localhost_only` 置 0 后，`/api/health` 200、`/api/sources` 返回 83 条产品数据、首页 200、无错误日志，生产库配置保持不变。
 
 **结论**：由 GitHub 自动化构建的本镜像（最新 commit `6e45494`）功能正常，健康检查、首页、静态资源、数据库与日志初始化及目录挂载均符合预期，可用于部署。
