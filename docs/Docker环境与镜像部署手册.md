@@ -114,12 +114,7 @@ docker image inspect ghcr.io/shenliehuozhi/nsfocus-update-monitor:latest \
   --format 'revision={{index .Config.Labels "org.opencontainers.image.revision"}} created={{index .Config.Labels "org.opencontainers.image.created"}}'
 ```
 
-截至 2026-12-26 23:00（UTC 14:59 构建）的快照：
-
-- 源码 commit：`6e4549406c3a215361758518315b4a95a613eabc`（含 `feat/customer-push-card` 全部分支提交）
-- 镜像 digest：`sha256:f448b5a0028f546a11d585068ffe64cb2f3a4e40aec013c853bb8a7414b388b1`
-- 镜像大小：约 291 MB
-- OCI 标签：`org.opencontainers.image.revision`、`org.opencontainers.image.source` 等已写入，可用 `docker image inspect` 核对
+镜像约 291 MB，OCI 标签 `org.opencontainers.image.revision`、`org.opencontainers.image.source`、`org.opencontainers.image.created` 均已写入，可用上面的 `docker image inspect` 命令核对当前 `latest` 对应的源码 commit 与构建时间。
 
 > 网络提示：本服务器访问 `registry-1.docker.io`（Docker Hub）超时，但 `ghcr.io` 正常，因此本项目镜像可直接拉取；如需拉取 Docker Hub 上的其他镜像，需要另外配置 `daemon.json` 的 `registry-mirrors`。
 
@@ -168,6 +163,15 @@ MONITOR_JWT_SECRET=replace-with-another-long-random-string
 
 可选环境变量（镜像默认值）：`MONITOR_HOST=0.0.0.0`、`MONITOR_PORT=9999`、`MONITOR_DATA_DIR=/app/data`、`MONITOR_LOG_DIR=/app/logs`。若修改 `MONITOR_PORT`，需同步修改 compose 的 `ports` 与 `healthcheck` 中的端口。
 
+**全新部署必做（避免产品管理为空）**：镜像内置 `/app/data/initial_sources.json`（80 条内置产品）和 `default_active_sources.txt`，但空 `./data` 挂载会遮蔽它们。首次启动前先从镜像取出到 `./data/`：
+
+```bash
+CID=$(docker create ghcr.io/shenliehuozhi/nsfocus-update-monitor:latest)
+docker cp "$CID:/app/data/initial_sources.json" ./data/initial_sources.json
+docker cp "$CID:/app/data/default_active_sources.txt" ./data/default_active_sources.txt
+docker rm "$CID"
+```
+
 启动与查看：
 
 ```bash
@@ -178,9 +182,18 @@ docker compose ps                 # 查看状态（等待 healthy）
 docker compose logs -f --tail 100 # 查看日志
 ```
 
-首次启动会自动初始化 SQLite 数据库与 `admin` 账号，**初始密码**打印在启动日志中并写入 `data/initial_password.txt`；首次登录后请立即修改密码，并妥善处理该文件。
+首次启动会自动初始化 SQLite 数据库、`admin` 账号与内置 80 条产品；**初始密码**打印在启动日志中并写入 `data/initial_password.txt`。查看与找回：
 
-> **本服务器实际部署参数（2026-12-26 23:00 更新）**：部署目录 `/opt/nsfocus-monitor`，宿主端口 `8888` 映射到容器 `9999`（`ports: ["8888:9999"]`，避开仍在运行的 systemd 服务占用的 9999），镜像使用 `:latest`（当前对应 commit `6e45494`），`.env` 使用随机生成的密钥（权限 600）。访问地址：`http://<服务器IP>:8888/`；初始密码位于 `/opt/nsfocus-monitor/data/initial_password.txt`。容器已处于 `healthy`，`/api/health` 与首页均返回 200，静态资源 `/static/css/app.css`、`/static/js/*.js` 均返回 200。
+```bash
+cat ./data/initial_password.txt                                  # 首次初始密码
+docker logs nsupdate-monitor 2>&1 | grep -E "用户名|初始密码"     # 启动日志
+docker exec -it nsupdate-monitor python3 /app/scripts/reset_password.py \
+  --username admin --password '新密码'                            # 忘记密码时重置
+```
+
+首次登录后请立即修改密码，并 `chmod 600` 或删除 `initial_password.txt`。
+
+> **本服务器实际部署参数（2026-12-26 23:34 更新，独立测试环境）**：部署目录 `/opt/nsfocus-monitor`，宿主端口 `8888` 映射到容器 `9999`（`ports: ["8888:9999"]`，避开仍在 9999 运行的 systemd 服务），镜像使用 `:latest`，`.env` 使用随机生成的密钥（权限 600）。这是**全新独立测试库**（不导入生产数据），已放入 `initial_sources.json` 引导，初始化出 80 条内置产品与全新 `admin` 初始密码（位于 `/opt/nsfocus-monitor/data/initial_password.txt`）。访问地址：`http://<服务器IP>:8888/`，容器 `healthy`、`/api/health` 200。原始生产库副本已归档至 `/opt/nsfocus-monitor/data-prod-copy-20261226/`。
 
 ### 3.2 单容器方式（docker run）
 
@@ -309,7 +322,7 @@ docker compose pull && docker compose up -d
 | 拉取 Docker Hub 镜像超时 | 该服务器无法直连 `registry-1.docker.io`；GHCR 可用，或按需配置 `registry-mirrors` |
 | `docker pull` 长时间无进度 | 网络较慢，可重复执行（已下载层会复用）；必要时指定 sha tag 减小重试成本 |
 | 容器 unhealthy | 检查 `docker logs`；HEALTHCHECK 通过容器内 Python 请求 `http://localhost:9999/api/health`（该端点免鉴权），若改了 `MONITOR_PORT` 需同步改 healthcheck |
-| **Docker 版「产品管理」为空** | 镜像内置 `/app/data/initial_sources.json` 用于首次启动初始化产品，但把空的 `./data` 绑定挂载到 `/app/data` 会遮蔽该文件，导致 `init_all_tables()` 跳过产品引导。解决：启动前把 `initial_sources.json` 复制到 `./data/`，或直接从现有生产库导入（见第 4 节） |
+| **Docker 版「产品管理」为空** | 镜像内置 `/app/data/initial_sources.json` 用于首次启动初始化产品，但把空的 `./data` 绑定挂载到 `/app/data` 会遮蔽该文件，导致 `_init_content_sources()` 找不到文件而跳过引导。解决：首次启动前按 3.1 节从镜像复制 `initial_sources.json`、`default_active_sources.txt` 到 `./data/`；仅在做生产迁移时才导入生产库 |
 | **导入生产库后 8888 访问 `/api/*` 返回 403「API 仅限本地访问」** | 生产库 `system_settings.api_localhost_only=1`，容器经 docker-proxy 访问时 `request.remote_addr` 非 127.0.0.1。若需直接通过 `http://IP:8888` 访问，在**容器数据库副本**中执行 `sqlite3 ./data/nsfocus_monitor.db "update system_settings set value='0' where key='api_localhost_only';"` 并重启容器；生产库可保持原值 |
 | `python:3.10-slim` 基础镜像 | Python 3.10 已于 2026-10 结束安全支持，建议后续将 Dockerfile 升级到 3.11/3.12 并更新 `requirements.txt` |
 | GitHub Actions Node 20 弃用提示 | `checkout@v4`、`docker/*-action@v3/v5` 被强制运行在 Node 24，目前构建成功，建议后续升级 action 主版本 |
@@ -335,6 +348,8 @@ docker compose pull && docker compose up -d
 
 **2026-12-26 23:00 补充验证**：将 `feat/customer-push-card` 快进合并入 `master`（commit `6e45494`）后触发新构建（run `51964771647`，24 秒成功），生成 `:latest`、`:20261226T1459`、`:sha-6e45494...`（digest `sha256:f448b5a0...`）。重建 8888 容器后 `healthy`、`/api/health` 200、首页 200、静态资源 200、无错误日志，数据与日志卷沿用未丢失。
 
-**2026-12-26 23:22 数据导入验证**：将生产库 `/root/nsfocus-monitor/data/nsfocus_monitor.db`（28 MB，83 个产品）通过 `sqlite3 .backup` 导入容器 `./data`，并补入 `initial_sources.json`、`default_active_sources.txt`；容器库 `api_localhost_only` 置 0 后，`/api/health` 200、`/api/sources` 返回 83 条产品数据、首页 200、无错误日志，生产库配置保持不变。
+**2026-12-26 23:22 迁移验证（已回退）**：曾将生产库（28 MB，83 个产品）导入容器验证迁移可行性；因本次目的是**独立部署测试**，该副本已归档至 `/opt/nsfocus-monitor/data-prod-copy-20261226/`，生产库本身未改动。
 
-**结论**：由 GitHub 自动化构建的本镜像（最新 commit `6e45494`）功能正常，健康检查、首页、静态资源、数据库与日志初始化及目录挂载均符合预期，可用于部署。
+**2026-12-26 23:34 全新独立测试环境验证**：清空 `./data` 并从镜像取出 `initial_sources.json`（80 条）、`default_active_sources.txt` 后启动容器，自动生成全新 `nsfocus_monitor.db`（80 条内置产品、1 个 admin 用户）与新的 `initial_password.txt`；`healthy`、`/api/health` 200、首页 200、无错误日志，且与 9999 端口的 systemd 生产实例完全隔离。
+
+**结论**：由 GitHub 自动化构建的最新镜像功能正常，健康检查、首页、静态资源、首次数据库与产品/账号初始化及目录挂载均符合预期，可用于独立部署测试。
