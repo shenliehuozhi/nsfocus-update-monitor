@@ -1,0 +1,321 @@
+# 绿盟升级监控平台 — Docker 环境与镜像部署手册
+
+- 文档日期：2026-12-26
+- 适用系统：Ubuntu 22.04 LTS（jammy，x86_64），其他 Linux 发行版可参考第 1.2 节调整包管理命令
+- 镜像仓库：`ghcr.io/shenliehuozhi/nsfocus-update-monitor`（GitHub Container Registry，公开可读）
+- 应用端口：`9999`（容器内监听 `0.0.0.0:9999`）
+
+---
+
+## 1. Docker 环境安装
+
+### 1.1 前置要求
+
+| 项目 | 要求 |
+|---|---|
+| 系统 | Ubuntu 22.04 LTS / 20.04 LTS，内核 ≥ 5.10（推荐 5.15+） |
+| CPU/内存 | ≥ 1 核 / ≥ 1 GiB（实测 1.6 GiB 内存可正常运行） |
+| 磁盘 | ≥ 2 GiB 可用（镜像约 286 MB，另需预留数据库与日志空间） |
+| 网络 | 可访问 `ghcr.io`；如拉 Docker Hub 镜像需可访问镜像加速源 |
+| 端口 | 9999 未被占用（如已有旧版 systemd 服务，见第 4 节） |
+
+### 1.2 安装 Docker Engine（Ubuntu 22.04，阿里云源）
+
+国内服务器推荐使用阿里云 docker-ce 源；若网络可直接访问 `download.docker.com`，把源地址替换为 `https://download.docker.com/linux/ubuntu` 即可。
+
+```bash
+# 1) 安装依赖
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl gnupg
+
+# 2) 添加 Docker 官方 GPG 公钥
+sudo install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://mirrors.aliyun.com/docker-ce/linux/ubuntu/gpg \
+  | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+sudo chmod a+r /etc/apt/keyrings/docker.gpg
+
+# 3) 添加稳定版 apt 源
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \
+https://mirrors.aliyun.com/docker-ce/linux/ubuntu $(lsb_release -cs) stable" \
+  | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+
+# 4) 安装 Docker 引擎、Compose 插件与 Buildx
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io \
+                        docker-buildx-plugin docker-compose-plugin
+
+# 5) 设置开机自启并立即启动
+sudo systemctl enable --now docker
+```
+
+### 1.3 验证安装
+
+```bash
+docker version                 # Client / Server 均应有版本号
+docker compose version         # Docker Compose version v5.8.1
+systemctl is-active docker     # active
+systemctl is-enabled docker    # enabled
+docker info                    # 检查 Storage Driver、Cgroup Driver、WARNING
+```
+
+本服务器实测版本（2026-12-26）：
+
+| 组件 | 版本 |
+|---|---|
+| Docker Engine (CE) | 29.10.2 |
+| Docker Compose | v5.8.1 |
+| containerd | v2.4.3 |
+| Buildx | 0.39.1 |
+| 存储驱动 / Cgroup 驱动 | overlayfs / systemd |
+
+### 1.4 常用运维命令
+
+```bash
+systemctl status docker              # 查看服务状态
+systemctl restart docker             # 重启 Docker（会短暂影响运行中的容器）
+docker system df                     # 查看镜像/容器/构建缓存占用
+docker image prune                   # 清理悬空镜像
+docker logs -f <容器名> --tail 100   # 跟踪容器日志
+```
+
+---
+
+## 2. 镜像说明与拉取
+
+### 2.1 自动化构建与 tag 策略
+
+`.github/workflows/docker.yml` 在 **push 到 `master`** 或手动触发 `workflow_dispatch` 时自动构建镜像并推送到 GHCR，每次生成 3 个 tag：
+
+| Tag 形式 | 含义 | 用途 |
+|---|---|---|
+| `latest` | 始终指向最新一次成功构建 | 快速体验、测试环境 |
+| `YYYYMMDDTHHMM` | UTC 日期时间，精确到分钟，如 `20261226T1319` | 按发版时间追溯 |
+| `sha-<40位commit>` | 精确到提交，如 `sha-7e7be1f234f806eae3267a138ea361787d4ebf84` | **生产环境推荐**，可重现部署与精确回滚 |
+
+构建并行产物：`windows.yml` 生成的 Release tag 使用同样的 UTC 日期时间格式，便于与镜像 tag 对照。
+
+### 2.2 拉取镜像
+
+```bash
+# 测试 / 体验
+docker pull ghcr.io/shenliehuozhi/nsfocus-update-monitor:latest
+
+# 生产推荐：固定 commit，避免 latest 漂移
+docker pull ghcr.io/shenliehuozhi/nsfocus-update-monitor:sha-7e7be1f234f806eae3267a138ea361787d4ebf84
+
+# 查看镜像摘要与大小
+docker images --digests ghcr.io/shenliehuozhi/nsfocus-update-monitor
+```
+
+当前 `latest` 对应（2026-12-26 13:20 UTC 构建）：
+
+- 源码 commit：`7e7be1f234f806eae3267a138ea361787d4ebf84`
+- 镜像 digest：`sha256:bf06e0ae90726084abae4e4c5aab01c8407db8659fb6a021bceffc482502009d`
+- 镜像大小：约 286 MB（压缩内容约 66 MB）
+- OCI 标签：`org.opencontainers.image.revision`、`org.opencontainers.image.source` 等已写入，可用 `docker image inspect` 核对
+
+> 网络提示：本服务器访问 `registry-1.docker.io`（Docker Hub）超时，但 `ghcr.io` 正常，因此本项目镜像可直接拉取；如需拉取 Docker Hub 上的其他镜像，需要另外配置 `daemon.json` 的 `registry-mirrors`。
+
+---
+
+## 3. 部署方式
+
+### 3.1 推荐：Docker Compose
+
+建立部署目录：
+
+```bash
+sudo mkdir -p /opt/nsfocus-monitor/{data,logs}
+cd /opt/nsfocus-monitor
+```
+
+`docker-compose.yml`（已移除 Compose V2 中过时的 `version` 字段，并固定到 sha tag；测试环境可改回 `:latest`）：
+
+```yaml
+services:
+  nsfocus-monitor:
+    image: ghcr.io/shenliehuozhi/nsfocus-update-monitor:sha-7e7be1f234f806eae3267a138ea361787d4ebf84
+    container_name: nsupdate-monitor
+    restart: unless-stopped
+    ports:
+      - "9999:9999"
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    env_file:
+      - .env
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:9999/api/health',timeout=5).status==200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+```
+
+`.env`（**务必替换随机强密码**，不要用默认值）：
+
+```dotenv
+MONITOR_SECRET_KEY=replace-with-a-long-random-string
+MONITOR_JWT_SECRET=replace-with-another-long-random-string
+```
+
+可选环境变量（镜像默认值）：`MONITOR_HOST=0.0.0.0`、`MONITOR_PORT=9999`、`MONITOR_DATA_DIR=/app/data`、`MONITOR_LOG_DIR=/app/logs`。若修改 `MONITOR_PORT`，需同步修改 compose 的 `ports` 与 `healthcheck` 中的端口。
+
+启动与查看：
+
+```bash
+docker compose config -q          # 校验配置
+docker compose pull               # 拉取镜像
+docker compose up -d              # 后台启动
+docker compose ps                 # 查看状态（等待 healthy）
+docker compose logs -f --tail 100 # 查看日志
+```
+
+首次启动会自动初始化 SQLite 数据库与 `admin` 账号，**初始密码**打印在启动日志中并写入 `data/initial_password.txt`；首次登录后请立即修改密码，并妥善处理该文件。
+
+> **本服务器实际部署参数（2026-12-26 22:41）**：部署目录 `/opt/nsfocus-monitor`，宿主端口 `8888` 映射到容器 `9999`（`ports: ["8888:9999"]`，避开仍在运行的 systemd 服务占用的 9999），镜像使用 `:latest`，`.env` 使用随机生成的密钥（权限 600）。访问地址：`http://<服务器IP>:8888/`；初始密码位于 `/opt/nsfocus-monitor/data/initial_password.txt`。容器已处于 `healthy`，`/api/health` 与首页均返回 200。
+
+### 3.2 单容器方式（docker run）
+
+```bash
+docker run -d \
+  --name nsupdate-monitor \
+  --restart unless-stopped \
+  -p 9999:9999 \
+  -v /opt/nsfocus-monitor/data:/app/data \
+  -v /opt/nsfocus-monitor/logs:/app/logs \
+  -e MONITOR_SECRET_KEY="replace-with-a-long-random-string" \
+  -e MONITOR_JWT_SECRET="replace-with-another-long-random-string" \
+  ghcr.io/shenliehuozhi/nsfocus-update-monitor:latest
+```
+
+### 3.3 Nginx 反向代理（如经 80 端口访问）
+
+本服务器已有 Nginx 监听 80 端口，可增加如下 location 转发到本地 9999：
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:9999;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 300s;
+}
+```
+
+执行 `nginx -t && systemctl reload nginx` 生效。
+
+---
+
+## 4. 本机从 systemd 直接运行迁移到 Docker
+
+当前服务器仍由 `nsfocus-monitor.service` 直接执行 `python3 run.py` 并占用 9999 端口；切换到容器部署前按以下顺序操作：
+
+```bash
+# 1) 备份现有数据（含 SQLite 数据库与配置）
+sudo systemctl stop nsfocus-monitor
+sudo cp -a /root/nsfocus-monitor/data /opt/nsfocus-monitor/data-backup-$(date +%Y%m%d)
+
+# 2) 停掉旧服务，释放 9999 端口
+sudo systemctl disable --now nsfocus-monitor
+
+# 3) 准备部署目录与 .env（见 3.1），如要沿用旧数据，把备份内容复制到 ./data
+sudo mkdir -p /opt/nsfocus-monitor/{data,logs}
+sudo cp -a /root/nsfocus-monitor/data/. /opt/nsfocus-monitor/data/
+
+# 4) 启动容器
+cd /opt/nsfocus-monitor && docker compose up -d
+```
+
+**回滚到 systemd 方式**：
+
+```bash
+cd /opt/nsfocus-monitor && docker compose down
+sudo systemctl enable --now nsfocus-monitor
+```
+
+> 注意：不要删除 `/root/nsfocus-monitor` 代码目录；现有数据库结构升级与采集脚本仍依赖该仓库的代码上下文。实际切换前先确认旧库可正常被新镜像打开。
+
+---
+
+## 5. 验证与验收清单
+
+```bash
+# 1) 容器处于 healthy，重启次数为 0
+docker compose ps
+docker inspect -f "{{.State.Health.Status}} {{.RestartCount}}" nsupdate-monitor
+
+# 2) 健康检查接口
+curl -sS -w "\nHTTP=%{http_code}\n" http://127.0.0.1:9999/api/health
+# 期望：{"code":0,"data":{"status":"ok"}}   HTTP=200
+
+# 3) 首页可访问
+curl -sS -o /dev/null -w "HTTP=%{http_code}\n" http://127.0.0.1:9999/
+# 期望：HTTP=200，页面标题「绿盟升级监控」
+
+# 4) 数据卷与日志落盘
+ls -l data/ logs/
+# 期望：data/nsfocus_monitor.db、data/initial_password.txt、logs/*.log
+
+# 5) 无异常日志
+docker logs nsupdate-monitor 2>&1 | grep -iE "traceback|exception|error" || echo "no errors"
+```
+
+浏览器打开 `http://<服务器IP>:9999/`（或 Nginx 地址），使用初始密码登录，确认仪表盘、采集、事件等页面正常。
+
+---
+
+## 6. 升级与回滚
+
+```bash
+cd /opt/nsfocus-monitor
+
+# 1) 升级前备份数据
+cp -a data data-backup-$(date +%Y%m%d)
+
+# 2) 修改 docker-compose.yml 中的镜像 tag（推荐固定新的 sha tag），然后：
+docker compose pull
+docker compose up -d
+docker compose ps            # 等待 healthy
+
+# 3) 回滚：把 tag 改回旧 sha，再次执行
+docker compose pull && docker compose up -d
+```
+
+数据通过 `./data` 与 `./logs` 绑定挂载持久化，容器重建不会丢失数据；只要数据库结构兼容，可直接升级。
+
+---
+
+## 7. 已知事项与排障
+
+| 现象 | 原因 / 处理 |
+|---|---|
+| `Bind for 0.0.0.0:9999 failed: port is already allocated` | 旧 `nsfocus-monitor.service` 占用端口；按第 4 节先停 systemd 服务 |
+| `the attribute version is obsolete` | compose 文件顶部 `version: '3.8'` 在 Compose V2 已废弃，删除该行即可（不影响运行） |
+| 拉取 Docker Hub 镜像超时 | 该服务器无法直连 `registry-1.docker.io`；GHCR 可用，或按需配置 `registry-mirrors` |
+| `docker pull` 长时间无进度 | 网络较慢，可重复执行（已下载层会复用）；必要时指定 sha tag 减小重试成本 |
+| 容器 unhealthy | 检查 `docker logs`；HEALTHCHECK 通过容器内 Python 请求 `http://localhost:9999/api/health`（该端点免鉴权），若改了 `MONITOR_PORT` 需同步改 healthcheck |
+| `python:3.10-slim` 基础镜像 | Python 3.10 已于 2026-10 结束安全支持，建议后续将 Dockerfile 升级到 3.11/3.12 并更新 `requirements.txt` |
+| GitHub Actions Node 20 弃用提示 | `checkout@v4`、`docker/*-action@v3/v5` 被强制运行在 Node 24，目前构建成功，建议后续升级 action 主版本 |
+
+---
+
+## 8. 本次镜像实测记录（2026-12-26）
+
+测试机：`119.23.152.22`（Ubuntu 22.04.5 LTS，Docker 29.10.2，Compose v5.8.1）
+
+| 检查项 | 结果 |
+|---|---|
+| 拉取 `ghcr.io/shenliehuozhi/nsfocus-update-monitor:latest` | 成功，digest `sha256:bf06e0ae...`，286 MB |
+| OCI 标签核对 | `revision=7e7be1f...`，`source=https://github.com/shenliehuozhi/nsfocus-update-monitor` |
+| `docker compose config -q` | 通过（仅有 `version` 过时警告） |
+| 按项目 compose 文件启动容器 | 成功，`Health=healthy`，`RestartCount=0` |
+| `GET /api/health` | `HTTP 200`，`{"code":0,"data":{"status":"ok"}}` |
+| `GET /` 首页 | `HTTP 200`，返回 562 KB HTML，标题「绿盟升级监控」 |
+| 数据卷 `/app/data` | 自动生成 `nsfocus_monitor.db`（147 KB）与 `initial_password.txt` |
+| 日志卷 `/app/logs` | 自动生成 `access.log`、`app.log`、`audit.log`、`log_scanner.log` |
+| 容器日志错误扫描 | 无 Traceback / Exception / ERROR |
+| 测试容器清理 | 已删除临时容器与测试目录，仅保留镜像 |
+
+**结论**：由 GitHub 自动化构建的本镜像（commit `7e7be1f`）功能正常，健康检查、首页、数据库与日志初始化及目录挂载均符合预期，可用于部署。
