@@ -107,11 +107,18 @@ docker pull ghcr.io/shenliehuozhi/nsfocus-update-monitor:sha-7e7be1f234f806eae32
 docker images --digests ghcr.io/shenliehuozhi/nsfocus-update-monitor
 ```
 
-当前 `latest` 对应（2026-12-26 13:20 UTC 构建）：
+`latest` 随 `master` 推送而变化，运行时应以镜像标签为准，不要以文档中的快照为准：
 
-- 源码 commit：`7e7be1f234f806eae3267a138ea361787d4ebf84`
-- 镜像 digest：`sha256:bf06e0ae90726084abae4e4c5aab01c8407db8659fb6a021bceffc482502009d`
-- 镜像大小：约 286 MB（压缩内容约 66 MB）
+```bash
+docker image inspect ghcr.io/shenliehuozhi/nsfocus-update-monitor:latest \
+  --format 'revision={{index .Config.Labels "org.opencontainers.image.revision"}} created={{index .Config.Labels "org.opencontainers.image.created"}}'
+```
+
+截至 2026-12-26 23:00（UTC 14:59 构建）的快照：
+
+- 源码 commit：`6e4549406c3a215361758518315b4a95a613eabc`（含 `feat/customer-push-card` 全部分支提交）
+- 镜像 digest：`sha256:f448b5a0028f546a11d585068ffe64cb2f3a4e40aec013c853bb8a7414b388b1`
+- 镜像大小：约 291 MB
 - OCI 标签：`org.opencontainers.image.revision`、`org.opencontainers.image.source` 等已写入，可用 `docker image inspect` 核对
 
 > 网络提示：本服务器访问 `registry-1.docker.io`（Docker Hub）超时，但 `ghcr.io` 正常，因此本项目镜像可直接拉取；如需拉取 Docker Hub 上的其他镜像，需要另外配置 `daemon.json` 的 `registry-mirrors`。
@@ -173,7 +180,7 @@ docker compose logs -f --tail 100 # 查看日志
 
 首次启动会自动初始化 SQLite 数据库与 `admin` 账号，**初始密码**打印在启动日志中并写入 `data/initial_password.txt`；首次登录后请立即修改密码，并妥善处理该文件。
 
-> **本服务器实际部署参数（2026-12-26 22:41）**：部署目录 `/opt/nsfocus-monitor`，宿主端口 `8888` 映射到容器 `9999`（`ports: ["8888:9999"]`，避开仍在运行的 systemd 服务占用的 9999），镜像使用 `:latest`，`.env` 使用随机生成的密钥（权限 600）。访问地址：`http://<服务器IP>:8888/`；初始密码位于 `/opt/nsfocus-monitor/data/initial_password.txt`。容器已处于 `healthy`，`/api/health` 与首页均返回 200。
+> **本服务器实际部署参数（2026-12-26 23:00 更新）**：部署目录 `/opt/nsfocus-monitor`，宿主端口 `8888` 映射到容器 `9999`（`ports: ["8888:9999"]`，避开仍在运行的 systemd 服务占用的 9999），镜像使用 `:latest`（当前对应 commit `6e45494`），`.env` 使用随机生成的密钥（权限 600）。访问地址：`http://<服务器IP>:8888/`；初始密码位于 `/opt/nsfocus-monitor/data/initial_password.txt`。容器已处于 `healthy`，`/api/health` 与首页均返回 200，静态资源 `/static/css/app.css`、`/static/js/*.js` 均返回 200。
 
 ### 3.2 单容器方式（docker run）
 
@@ -318,4 +325,6 @@ docker compose pull && docker compose up -d
 | 容器日志错误扫描 | 无 Traceback / Exception / ERROR |
 | 测试容器清理 | 已删除临时容器与测试目录，仅保留镜像 |
 
-**结论**：由 GitHub 自动化构建的本镜像（commit `7e7be1f`）功能正常，健康检查、首页、数据库与日志初始化及目录挂载均符合预期，可用于部署。
+**2026-12-26 23:00 补充验证**：将 `feat/customer-push-card` 快进合并入 `master`（commit `6e45494`）后触发新构建（run `51964771647`，24 秒成功），生成 `:latest`、`:20261226T1459`、`:sha-6e45494...`（digest `sha256:f448b5a0...`）。重建 8888 容器后 `healthy`、`/api/health` 200、首页 200、静态资源 200、无错误日志，数据与日志卷沿用未丢失。
+
+**结论**：由 GitHub 自动化构建的本镜像（最新 commit `6e45494`）功能正常，健康检查、首页、静态资源、数据库与日志初始化及目录挂载均符合预期，可用于部署。
