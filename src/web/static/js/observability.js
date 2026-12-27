@@ -19,7 +19,8 @@ async function observability(){
             <option value="720">最近 30 天</option>
           </select>
           <button class="btn btn-outline btn-sm" id="obsRefreshBtn" data-on-click="obsRefresh" data-args='${_dataArgs(true)}'>↻ 刷新</button>
-          <button class="btn btn-outline btn-sm danger-outline-text" data-on-click="obsRestartService">🔄 重启服务</button>
+          <span class="tb-sep"></span>
+          <button class="btn btn-outline btn-sm danger-outline-text" data-on-click="obsRestartService" data-tip="重启 Web 服务，约 5 秒内不可用（仅 systemd 实例生效）">🔄 重启服务</button>
         </span>
       </div>
       <div class="card-bd" id="obs-root"><div class="empty">加载中…</div></div>
@@ -156,8 +157,10 @@ function _obsRender(d, cve){
 }
 
 function _obsKpi(label, value, sub, tint){
+  // 文本型状态值（如「已启用/采集中」）用较小字号 + 状态点，和数字 KPI 区分，避免把状态词当作大数字展示
+  const isText = !/^[0-9.,%—-]+$/.test(String(value));
   return `<div class="stat tint-${tint || 'neutral'}">
-    <div class="num">${value}</div>
+    <div class="num${isText ? ' is-text' : ''}">${value}</div>
     <div class="label">${label}</div>
     <div class="obs-sub">${sub || ''}</div>
   </div>`;
