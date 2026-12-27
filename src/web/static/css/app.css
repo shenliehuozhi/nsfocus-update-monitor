@@ -1285,3 +1285,9 @@ table thead th{height:36px!important;min-height:0!important;max-height:36px!impo
 
 /* 订阅规则列表：附件上限告警（对端体积拒收后提示） */
 .attach-limit-warn{display:inline-block;margin-left:4px;padding:0 5px;border-radius:4px;background:#fff3cd;color:#b45309;font-size:10px;line-height:1.7;white-space:nowrap;cursor:help;border:1px solid #fde68a}
+
+/* CVE 漏洞搜索（其他工具） */
+.cve-search-cards{display:flex;flex-direction:column;gap:8px}
+.cve-search-card{padding:9px 12px;border:1px solid var(--gray-border);border-radius:8px;background:var(--gray-bg)}
+.tcs-paths-wrap{max-height:220px;overflow-y:auto;padding:2px 18px 8px 30px}
+.tcs-path-btn{flex-shrink:0}

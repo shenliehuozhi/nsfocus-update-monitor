@@ -8,6 +8,7 @@
 - 「关联 CVE」包含规则包的历史防护覆盖，不等同于本次修复。
 """
 
+import re
 from datetime import datetime, timedelta
 
 from flask import Blueprint, jsonify, request
@@ -25,7 +26,8 @@ MAX_LIMIT = 200
 _RELEASED_AT = "COALESCE(NULLIF(s.published_at, ''), replace(s.first_seen_at, ' ', 'T'))"
 
 
-def _window_cte() -> str:
+def _window_cte(with_time: bool = True) -> str:
+    time_cond = f"AND {_RELEASED_AT} >= ?" if with_time else ""
     return f"""
         WITH cve_window AS (
             SELECT
@@ -57,7 +59,7 @@ def _window_cte() -> str:
             JOIN snapshots s ON s.id = sc.snapshot_id
             LEFT JOIN cve_meta m ON m.cve_id = sc.cve_id
             WHERE s.status = 'active'
-              AND {_RELEASED_AT} >= ?
+              {time_cond}
               AND COALESCE(m.status, 'pending') != 'rejected'
         )
     """
@@ -313,4 +315,159 @@ def cve_list():
         'page': page,
         'limit': limit,
         'days': days,
+    }})
+
+
+_CVE_EXACT_RE = re.compile(r'^CVE-\d{4}-\d{4,7}$', re.IGNORECASE)
+_CNVD_EXACT_RE = re.compile(r'^CNVD-\d{4}-\d+$', re.IGNORECASE)
+
+
+@bp.route('/search', methods=['GET'])
+@require_auth
+def cve_search():
+    """CVE 防护规则库匹配查询（全库，不按仪表盘时间窗口裁剪）。
+
+    默认只查规则包（pkg_kind='rule'）与 CVE 的关联，可按产品名 / 规则库路径 /
+    严重度进一步缩小范围。返回按 CVE 聚合的匹配结果与逐条规则包证据。
+    """
+    from src.models.database import query
+
+    keyword = (request.args.get('q') or '').strip()[:120]
+    products = [p.strip()[:120] for p in (request.args.get('products') or '').split(',') if p.strip()][:20]
+    source_url = (request.args.get('source_url') or '').strip()[:500]
+    pkg_kind = (request.args.get('pkg_kind') or 'rule').strip().lower()
+    if pkg_kind not in ('rule', 'sys', 'all'):
+        pkg_kind = 'rule'
+    severity = (request.args.get('severity') or '').strip().lower()
+    if severity and severity not in SEVERITIES:
+        return jsonify({'code': 1, 'message': 'severity 取值不合法'}), 400
+
+    page = max(1, request.args.get('page', 1, type=int) or 1)
+    limit = max(1, min(50, request.args.get('limit', 10, type=int) or 10))
+
+    where = []
+    params = []
+    if keyword:
+        if _CVE_EXACT_RE.match(keyword):
+            where.append('upper(cve_id) = ?')
+            params.append(keyword.upper())
+        elif _CNVD_EXACT_RE.match(keyword):
+            where.append("upper(cnvd_id) = ?")
+            params.append(keyword.upper())
+        else:
+            like = f'%{_escape_like(keyword)}%'
+            where.append(
+                "(cve_id LIKE ? ESCAPE '\\' OR upper(cve_id) LIKE ? ESCAPE '\\' "
+                "OR cnvd_id LIKE ? ESCAPE '\\' OR evidence LIKE ? ESCAPE '\\' "
+                "OR description_en LIKE ? ESCAPE '\\' OR name_zh LIKE ? ESCAPE '\\' "
+                "OR description_zh LIKE ? ESCAPE '\\' OR snap_name_zh LIKE ? ESCAPE '\\' "
+                "OR file_name LIKE ? ESCAPE '\\' OR product_name LIKE ? ESCAPE '\\'"
+                ")"
+            )
+            params.extend([like] * 10)
+    if products:
+        where.append('product_name IN (' + ','.join(['?'] * len(products)) + ')')
+        params.extend(products)
+    if source_url:
+        where.append('source_url = ?')
+        params.append(source_url)
+    if pkg_kind != 'all':
+        where.append('pkg_kind = ?')
+        params.append(pkg_kind)
+    if severity:
+        where.append('severity = ?')
+        params.append(severity)
+    where_sql = ('WHERE ' + ' AND '.join(where)) if where else ''
+    base = _window_cte(False)
+
+    totals = query(base + f"""
+        SELECT COUNT(*) AS matches,
+               COUNT(DISTINCT cve_id) AS cves,
+               COUNT(DISTINCT product_name) AS products,
+               COUNT(DISTINCT source_url) AS source_urls
+        FROM cve_window {where_sql}
+    """, tuple(params))[0]
+
+    cve_rows = query(base + f"""
+        SELECT cve_id,
+               MAX(cvss_score) AS cvss_score,
+               MAX(cvss_version) AS cvss_version,
+               MAX(description_en) AS description_en,
+               MAX(snap_name_zh) AS snap_name_zh,
+               MAX(name_zh) AS name_zh,
+               MAX(description_zh) AS description_zh,
+               MAX(cnvd_id) AS cnvd_id,
+               severity,
+               COUNT(*) AS match_count,
+               COUNT(DISTINCT product_name) AS product_count,
+               MAX(released_at) AS latest_at
+        FROM cve_window {where_sql}
+        GROUP BY cve_id
+        ORDER BY {_severity_rank_sql()} DESC,
+                 (MAX(cvss_score) IS NULL),
+                 MAX(cvss_score) DESC,
+                 match_count DESC,
+                 latest_at DESC,
+                 cve_id
+        LIMIT ? OFFSET ?
+    """, tuple(params) + (limit, (page - 1) * limit))
+
+    groups = {}
+    for row in cve_rows:
+        groups[row['cve_id']] = {
+            'cve_id': row['cve_id'],
+            'cvss_score': row['cvss_score'],
+            'cvss_version': row['cvss_version'] or '',
+            'description': row['description_en'] or '',
+            'snap_name_zh': row['snap_name_zh'] or '',
+            'name_zh': row['name_zh'] or '',
+            'description_zh': row['description_zh'] or '',
+            'cnvd_id': row['cnvd_id'] or '',
+            'cnvd_url': _cnvd_url(row['cnvd_id'] or ''),
+            'severity': row['severity'],
+            'match_count': row['match_count'],
+            'product_count': row['product_count'],
+            'latest_at': row['latest_at'],
+            'matches': [],
+        }
+
+    if groups:
+        cve_ids = list(groups.keys())
+        placeholders = ','.join(['?'] * len(cve_ids))
+        extra = (where_sql + ' AND ') if where_sql else 'WHERE '
+        detail_rows = query(base + f"""
+            SELECT snapshot_id, cve_id, evidence, confidence,
+                   product_name, package_type, pkg_kind,
+                   version_branch, file_name, package_version, source_url,
+                   released_at, severity, cvss_score, cvss_version,
+                   description_en AS description, snap_name_zh, name_zh, description_zh,
+                   cnvd_id, meta_status
+            FROM cve_window
+            {extra} cve_id IN ({placeholders})
+            ORDER BY {_severity_rank_sql()} DESC,
+                     (confidence IS NULL), confidence DESC,
+                     released_at DESC,
+                     product_name,
+                     package_type,
+                     snapshot_id
+            LIMIT 2000
+        """, tuple(params) + tuple(cve_ids))
+        for row in detail_rows:
+            item = dict(row)
+            item['cnvd_url'] = _cnvd_url(item.get('cnvd_id') or '')
+            groups[item['cve_id']]['matches'].append(item)
+
+    return jsonify({'code': 0, 'data': {
+        'items': list(groups.values()),
+        'total_cves': totals['cves'] or 0,
+        'total_matches': totals['matches'] or 0,
+        'total_products': totals['products'] or 0,
+        'total_source_urls': totals['source_urls'] or 0,
+        'page': page,
+        'limit': limit,
+        'q': keyword,
+        'products': products,
+        'source_url': source_url,
+        'pkg_kind': pkg_kind,
+        'severity': severity,
     }})

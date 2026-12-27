@@ -19,6 +19,12 @@ async function toolsPage(){
             <div class="tool-desc">输入 vendor portal 规则库链接 (限 WAF 产品), 实时拉取所有升级包, 选择任意 2 个版本对比新增 / 修改 / 删除的规则, 支持 CSV / xlsx 导出。</div>
             <span class="tool-tag">WAF · 规则库</span>
           </div>
+          <div class="tool-card" data-on-click="toolCveSearchOpen">
+            <div class="tool-ico">🔎</div>
+            <div class="tool-title">CVE 漏洞搜索</div>
+            <div class="tool-desc">输入 CVE / CNVD 编号或漏洞关键词, 默认从已有数据库查询对应的防护规则库匹配情况 (产品、规则包版本、匹配证据); 也可手动选择产品或规则库路径缩小范围。</div>
+            <span class="tool-tag">CVE · 防护规则库</span>
+          </div>
         </div>
       </div>
     </div>
@@ -816,4 +822,359 @@ async function rdExport(fmt, copy=false){
   document.body.appendChild(a); a.click(); a.remove();
   URL.revokeObjectURL(a.href);
   rdToast(`已下载 ${filename}.${fmt}`, 'success', 2500);
+}
+
+// ── CVE 漏洞搜索：默认查本地数据库防护规则库匹配，可手动选产品/路径 ──
+const _tcs = {
+  q: '', products: [], source_url: '', source_label: '',
+  pkg_kind: 'rule', severity: '', page: 1, limit: 10,
+  data: null, seq: 0, catalog: null,
+};
+
+async function toolCveSearchOpen(){
+  const app = document.getElementById('app');
+  app.innerHTML = `
+    <div class="card">
+      <div class="card-hd">
+        🔎 CVE 漏洞搜索
+        <button class="btn btn-outline btn-sm ml-auto" data-on-click="toolsPage">← 返回工具列表</button>
+      </div>
+      <div class="card-bd">
+        <div class="rd-toolbar">
+          <input type="text" id="tcsQ" class="flex-1" placeholder="输入 CVE 编号，如 CVE-2025-30208；也支持 CNVD / 漏洞名 / 关键词" data-on-keydown="tcsSearchEnter" data-key="Enter">
+          <button class="btn btn-outline" data-on-click="tcsOpenPicker" data-tip="从产品目录选择产品或规则库路径">📂 选择产品</button>
+          <select id="tcsPkgKind" class="dd sel-sm" data-on-change="tcsFilterChange" data-args='${_dataArgs('pkg_kind', '$value')}'>
+            <option value="rule">仅防护规则包</option>
+            <option value="all">全部升级包</option>
+            <option value="sys">仅系统包</option>
+          </select>
+          <select id="tcsSeverity" class="dd sel-sm" data-on-change="tcsFilterChange" data-args='${_dataArgs('severity', '$value')}'>
+            <option value="">全部严重度</option>
+            <option value="critical">严重</option>
+            <option value="high">高危</option>
+            <option value="medium">中危</option>
+            <option value="low">低危</option>
+            <option value="unknown">未评分</option>
+          </select>
+          <button class="btn btn-primary" data-on-click="tcsSearchEnter">🔍 搜索</button>
+          <button class="btn btn-outline" data-on-click="tcsReset">重置</button>
+        </div>
+        <div id="tcsScopeBar" class="rd-url-hint"></div>
+        <div id="tcsSummary" class="flex items-center gap8 mt12 mb8"></div>
+        <div id="tcsResult"></div>
+        <div class="flex items-center gap8 mt14">
+          <button class="btn btn-success btn-sm" data-on-click="tcsExportCsv">📥 导出 CSV</button>
+          <span class="ml-auto muted-12" id="tcsPagerInfo"></span>
+          <button class="btn btn-outline btn-sm" id="tcsPrevBtn" data-on-click="tcsGoPage" data-args='${_dataArgs(-1)}'>上一页</button>
+          <button class="btn btn-outline btn-sm" id="tcsNextBtn" data-on-click="tcsGoPage" data-args='${_dataArgs(1)}'>下一页</button>
+        </div>
+        <div class="obs-foot mt14">数据来源：本地已采集升级包描述中关联的 CVE（含规则包历史防护覆盖），不等同于本次修复；评分由 NVD / CNA 补齐。默认仅统计防护规则包，可切换范围。</div>
+      </div>
+    </div>
+  `;
+  const q = document.getElementById('tcsQ');
+  if (q) q.value = _tcs.q;
+  document.getElementById('tcsPkgKind').value = _tcs.pkg_kind || 'rule';
+  document.getElementById('tcsSeverity').value = _tcs.severity || '';
+  _tcsRenderScope();
+  return tcsDoSearch();
+}
+
+function _tcsRenderScope(){
+  const bar = document.getElementById('tcsScopeBar');
+  if (!bar) return;
+  const chips = [];
+  _tcs.products.forEach(p => chips.push(`<span class="chip-primary-sm">${escHtml(p)} <span class="pointer" data-on-click="tcsRemoveProduct" data-args='${_dataArgs(p)}'>×</span></span>`));
+  if (_tcs.source_url) chips.push(`<span class="chip-primary-sm">路径: ${escHtml(_tcs.source_label || _tcs.source_url)} <span class="pointer" data-on-click="tcsClearPath">×</span></span>`);
+  bar.innerHTML = chips.length
+    ? `<span class="muted-12 mr8">已选范围：</span>${chips.join(' ')} <button class="btn btn-outline btn-xs ml8" data-on-click="tcsClearScope">清除范围</button>`
+    : `<span class="muted-12">当前范围：全部产品 · 仅防护规则包（点「📂 选择产品」可指定产品或规则库路径）</span>`;
+  bar.classList.remove('hidden');
+}
+
+function tcsReadInputs(){
+  const q = document.getElementById('tcsQ');
+  if (q) _tcs.q = q.value.trim();
+  const kind = document.getElementById('tcsPkgKind');
+  if (kind) _tcs.pkg_kind = kind.value || 'rule';
+  const sev = document.getElementById('tcsSeverity');
+  if (sev) _tcs.severity = sev.value || '';
+}
+
+function tcsSearchEnter(){ tcsReadInputs(); _tcs.page = 1; return tcsDoSearch(); }
+function tcsFilterChange(key, value){
+  tcsReadInputs();
+  _tcs[key] = value || (key === 'pkg_kind' ? 'rule' : '');
+  _tcs.page = 1;
+  return tcsDoSearch();
+}
+function tcsReset(){
+  _tcs.q = ''; _tcs.products = []; _tcs.source_url = ''; _tcs.source_label = '';
+  _tcs.pkg_kind = 'rule'; _tcs.severity = ''; _tcs.page = 1;
+  const q = document.getElementById('tcsQ');
+  if (q) q.value = '';
+  document.getElementById('tcsPkgKind').value = 'rule';
+  document.getElementById('tcsSeverity').value = '';
+  _tcsRenderScope();
+  return tcsDoSearch();
+}
+function tcsRemoveProduct(name){
+  _tcs.products = _tcs.products.filter(p => p !== name);
+  if (_tcs.source_url && !_tcs.products.length) { _tcs.source_url = ''; _tcs.source_label = ''; }
+  _tcs.page = 1; _tcsRenderScope(); return tcsDoSearch();
+}
+function tcsClearPath(){ _tcs.source_url = ''; _tcs.source_label = ''; _tcs.page = 1; _tcsRenderScope(); return tcsDoSearch(); }
+function tcsClearScope(){
+  _tcs.products = []; _tcs.source_url = ''; _tcs.source_label = '';
+  _tcs.page = 1; _tcsRenderScope(); return tcsDoSearch();
+}
+function tcsGoPage(delta){
+  const target = _tcs.page + (Number(delta) || 0);
+  if (target < 1) return;
+  const btn = document.getElementById(delta < 0 ? 'tcsPrevBtn' : 'tcsNextBtn');
+  if (btn && btn.disabled) return;
+  _tcs.page = target;
+  return tcsDoSearch();
+}
+
+async function tcsDoSearch(){
+  tcsReadInputs();
+  const seq = ++_tcs.seq;
+  const params = new URLSearchParams();
+  if (_tcs.q) params.set('q', _tcs.q);
+  if (_tcs.products.length) params.set('products', _tcs.products.join(','));
+  if (_tcs.source_url) params.set('source_url', _tcs.source_url);
+  params.set('pkg_kind', _tcs.pkg_kind || 'rule');
+  if (_tcs.severity) params.set('severity', _tcs.severity);
+  params.set('page', String(_tcs.page));
+  params.set('limit', String(_tcs.limit));
+  const result = document.getElementById('tcsResult');
+  const summary = document.getElementById('tcsSummary');
+  if (result) result.innerHTML = '<div class="p40 ta-center muted-13">查询中…</div>';
+  const r = await api('/cve/search?' + params.toString());
+  if (seq !== _tcs.seq) return;
+  if (r.code !== 0 || !r.data){
+    if (result) result.innerHTML = `<div class="empty">查询失败：${escHtml(r.message || '未知错误')}</div>`;
+    if (summary) summary.innerHTML = '';
+    return;
+  }
+  _tcs.data = r.data;
+  _tcsRenderSummary(r.data);
+  _tcsRenderResult(r.data);
+  _tcsUpdatePager(r.data);
+}
+
+function _tcsRenderSummary(d){
+  const el = document.getElementById('tcsSummary');
+  if (!el) return;
+  const kindLabel = d.pkg_kind === 'rule' ? '防护规则包' : (d.pkg_kind === 'sys' ? '系统升级包' : '全部升级包');
+  el.innerHTML = `<span class="chip-primary-sm">${kindLabel}</span>
+    <span>命中 <b>${d.total_cves || 0}</b> 个 CVE · <b>${d.total_matches || 0}</b> 条规则包匹配 · <b>${d.total_products || 0}</b> 个产品</span>`;
+}
+
+function _tcsRenderResult(d){
+  const el = document.getElementById('tcsResult');
+  if (!el) return;
+  const items = d.items || [];
+  if (!items.length){
+    el.innerHTML = `<div class="empty">未在数据库中找到匹配记录。<div class="muted-12 mt8">可尝试更换 CVE 编号，或切换到「全部升级包」、清除产品/路径范围。</div></div>`;
+    return;
+  }
+  const cards = items.map(it => {
+    const name = _cveName(it) || _cveDesc(it);
+    return `<div class="cve-search-card">
+      <div class="flex items-center gap8 flex-wrap">
+        <span class="cve-id">${escHtml(it.cve_id)}</span>
+        ${_cveSevBadge(it.severity)}
+        ${_cveScore(it.cvss_score)}
+        ${_cveCnvdLink(it)}
+        <span class="cve-name-inline">${escHtml(name || '名称待同步')}</span>
+        <span class="ml-auto chip-primary-sm">匹配 ${it.match_count} 条规则包 · ${it.product_count} 个产品</span>
+      </div>
+    </div>`;
+  }).join('');
+  const flat = [];
+  items.forEach(it => (it.matches || []).forEach(m => flat.push(m)));
+  el.innerHTML = `<div class="cve-search-cards">${cards}</div><div class="mt12">${_cveTableHtml(flat)}</div>`;
+}
+
+function _tcsUpdatePager(d){
+  const total = d.total_cves || 0;
+  const limit = d.limit || 10;
+  const pages = Math.max(1, Math.ceil(total / limit));
+  _tcs.page = Math.min(Math.max(1, _tcs.page), pages);
+  const info = document.getElementById('tcsPagerInfo');
+  if (info) info.textContent = total ? `共 ${total} 个 CVE · 第 ${_tcs.page} / ${pages} 页` : '暂无匹配';
+  const prev = document.getElementById('tcsPrevBtn');
+  const next = document.getElementById('tcsNextBtn');
+  if (prev) prev.disabled = _tcs.page <= 1;
+  if (next) next.disabled = !total || _tcs.page >= pages;
+}
+
+function tcsFullUrl(url){
+  if (!url) return '';
+  return url.startsWith('http') ? url : ('https://update.nsfocus.com' + (url.startsWith('/') ? url : '/' + url));
+}
+
+async function tcsOpenPicker(){
+  const existing = document.getElementById('tcsPickerOverlay');
+  if (existing) existing.remove();
+  const overlay = document.createElement('div');
+  overlay.id = 'tcsPickerOverlay';
+  overlay.className = 'rd-picker-overlay';
+  overlay.onclick = ev => { if (ev.target === overlay) overlay.remove(); };
+  overlay.innerHTML = `
+    <div class="rd-picker-modal" id="tcsPickerModal">
+      <div class="rd-picker-hd">
+        <span class="rd-picker-title">📂 选择产品或规则库路径</span>
+        <button class="btn btn-xs btn-outline" data-on-click="_removeById" data-args='${_dataArgs('tcsPickerOverlay')}'>✕ 关闭</button>
+      </div>
+      <div class="rd-picker-bd">
+        <input type="text" id="tcsPickerFilter" class="input-sm w-full-center" placeholder="筛选产品名…">
+        <div id="tcsPickerList"><div class="rd-picker-loading">加载产品目录中…</div></div>
+      </div>
+      <div class="rd-picker-hd flex items-center gap8">
+        <span class="muted-12" id="tcsPickerSelInfo"></span>
+        <button class="btn btn-outline btn-sm ml-auto" data-on-click="tcsPickerClear">清空</button>
+        <button class="btn btn-primary btn-sm" data-on-click="tcsPickerApply">应用范围</button>
+      </div>
+    </div>`;
+  document.body.appendChild(overlay);
+  const modal = document.getElementById('tcsPickerModal');
+  if (modal) modal.style.maxWidth = '720px';
+  overlay._selProducts = _tcs.products.slice();
+  overlay._selUrl = _tcs.source_url;
+  overlay._selLabel = _tcs.source_label;
+
+  let products = _tcs.catalog;
+  if (!products){
+    const r = await api('/system/products');
+    if (r.code !== 0){
+      document.getElementById('tcsPickerList').innerHTML = `<div class="rd-picker-error">⚠️ 加载失败: ${escHtml(r.message || '未知错误')}</div>`;
+      return;
+    }
+    const d = r.data || {};
+    products = (Array.isArray(d) ? d : (d.products || [])).filter(p => p.is_active);
+    _tcs.catalog = products;
+  }
+  const list = document.getElementById('tcsPickerList');
+  if (!list) return;
+  if (!products.length){
+    list.innerHTML = '<div class="rd-picker-error">⚠️ 当前没有启用的产品</div>';
+    return;
+  }
+  list.innerHTML = products.map((p, idx) => {
+    const allPaths = (p.package_type_discovered && p.package_type_discovered.paths) || [];
+    const rulePaths = allPaths.filter(pth => (pth.chain || []).some(seg => /规则(?:库)?升级(?:包)?/.test(seg)));
+    const shown = rulePaths.length ? rulePaths : allPaths;
+    const rows = shown.map(pth => {
+      const full = tcsFullUrl(pth.url || '');
+      const label = (pth.chain || []).join(' › ') || pth.url || '';
+      const isRule = (pth.chain || []).some(seg => /规则(?:库)?升级(?:包)?/.test(seg));
+      if (!full) return '';
+      return `<div class="flex items-center gap8 p6x12">
+        <button class="btn btn-xs btn-outline tcs-path-btn" data-tcs-url="${escHtml(full)}" data-tcs-label="${escHtml(label)}">${isRule ? '规则库' : '路径'}</button>
+        <span class="muted-12" data-tip="${escHtml(label)}">${escHtml(label)}</span>
+      </div>`;
+    }).join('');
+    return `<div class="rd-picker-product tcs-prod-item" data-tcs-name="${escHtml(p.name)}">
+      <div class="rd-picker-prod-hd">
+        <label class="flex items-center gap8 pointer">
+          <input type="checkbox" class="tcs-prod-cb" data-tcs-name="${escHtml(p.name)}" ${overlay._selProducts.indexOf(p.name) >= 0 ? 'checked' : ''}>
+          <span>${escHtml(p.name)}</span>
+          <span class="rd-picker-count">${shown.length} paths</span>
+        </label>
+      </div>
+      ${rows ? `<div class="tcs-paths-wrap">${rows}</div>` : ''}
+    </div>`;
+  }).join('');
+
+  const syncInfo = () => {
+    const info = document.getElementById('tcsPickerSelInfo');
+    if (info) info.textContent = `已选 ${overlay._selProducts.length} 个产品${overlay._selUrl ? ' · 1 条路径' : ''}`;
+    list.querySelectorAll('.tcs-prod-cb').forEach(cb => {
+      cb.checked = overlay._selProducts.indexOf(cb.getAttribute('data-tcs-name')) >= 0;
+    });
+    list.querySelectorAll('.tcs-path-btn').forEach(btn => {
+      btn.classList.toggle('btn-primary', btn.getAttribute('data-tcs-url') === overlay._selUrl);
+      btn.classList.toggle('btn-outline', btn.getAttribute('data-tcs-url') !== overlay._selUrl);
+    });
+  };
+  syncInfo();
+  list.addEventListener('change', ev => {
+    const cb = ev.target.closest('.tcs-prod-cb');
+    if (!cb) return;
+    const name = cb.getAttribute('data-tcs-name');
+    if (cb.checked){ if (overlay._selProducts.indexOf(name) < 0) overlay._selProducts.push(name); }
+    else { overlay._selProducts = overlay._selProducts.filter(p => p !== name); }
+    syncInfo();
+  });
+  list.addEventListener('click', ev => {
+    const btn = ev.target.closest('.tcs-path-btn');
+    if (!btn) return;
+    const url = btn.getAttribute('data-tcs-url') || '';
+    const label = btn.getAttribute('data-tcs-label') || '';
+    if (overlay._selUrl === url){ overlay._selUrl = ''; overlay._selLabel = ''; }
+    else { overlay._selUrl = url; overlay._selLabel = label; }
+    const item = btn.closest('.tcs-prod-item');
+    const prodName = item && item.getAttribute('data-tcs-name');
+    if (prodName && overlay._selProducts.indexOf(prodName) < 0) overlay._selProducts.push(prodName);
+    syncInfo();
+  });
+  const filter = document.getElementById('tcsPickerFilter');
+  if (filter) filter.addEventListener('input', () => {
+    const kw = filter.value.trim().toLowerCase();
+    list.querySelectorAll('.tcs-prod-item').forEach(item => {
+      item.classList.toggle('hidden', !!kw && (item.getAttribute('data-tcs-name') || '').toLowerCase().indexOf(kw) < 0);
+    });
+  });
+}
+
+function tcsPickerClear(){
+  const overlay = document.getElementById('tcsPickerOverlay');
+  if (!overlay) return;
+  overlay._selProducts = [];
+  overlay._selUrl = '';
+  overlay._selLabel = '';
+  overlay.querySelectorAll('.tcs-prod-cb').forEach(cb => { cb.checked = false; });
+  overlay.querySelectorAll('.tcs-path-btn').forEach(btn => {
+    btn.classList.remove('btn-primary');
+    btn.classList.add('btn-outline');
+  });
+  const info = document.getElementById('tcsPickerSelInfo');
+  if (info) info.textContent = '已选 0 个产品';
+}
+
+function tcsPickerApply(){
+  const overlay = document.getElementById('tcsPickerOverlay');
+  if (!overlay) return;
+  _tcs.products = (overlay._selProducts || []).slice();
+  _tcs.source_url = overlay._selUrl || '';
+  _tcs.source_label = overlay._selLabel || '';
+  _tcs.page = 1;
+  overlay.remove();
+  _tcsRenderScope();
+  return tcsDoSearch();
+}
+
+function tcsExportCsv(){
+  const d = _tcs.data;
+  if (!d || !d.items || !d.items.length){ rdToast('当前没有可导出的数据', 'error'); return; }
+  const esc = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const head = ['CVE', '严重度', 'CVSS', '中文名', 'CNVD', '产品', '包类型', '包分类', '版本', '文件名', '发布时间', '匹配证据', '置信度', '来源链接'];
+  const lines = [head.map(esc).join(',')];
+  d.items.forEach(it => (it.matches || []).forEach(m => {
+    lines.push([it.cve_id, it.severity, it.cvss_score, _cveName(it) || _cveDesc(it), it.cnvd_id,
+      m.product_name, m.package_type, m.pkg_kind === 'rule' ? '规则包' : '系统包',
+      m.version_branch || m.package_version, m.file_name, m.released_at,
+      m.evidence, Math.round((Number(m.confidence) || 0) * 100) + '%', _cveSourceUrl(m.source_url)]
+      .map(esc).join(','));
+  }));
+  const blob = new Blob(['\ufeff' + lines.join('\r\n')], {type: 'text/csv;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'cve_rule_match_' + (d.q || 'all').replace(/[^A-Za-z0-9_-]/g, '_') + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(a.href);
+  rdToast('已导出 CSV', 'success', 2500);
 }
