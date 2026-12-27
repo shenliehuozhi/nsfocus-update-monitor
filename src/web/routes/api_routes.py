@@ -1906,3 +1906,20 @@ def update_event_config():
         'event_types': event_types,
     })
     return jsonify({'code': 0, 'data': result, 'message': '配置已保存'})
+
+
+# ── Notification Template Preview ─────────────────────────
+
+@bp_settings.route('/template-preview', methods=['GET'])
+@require_auth
+def template_preview():
+    """订阅规则通知模板预览：用内置样例走真实渲染路径，返回前端展示数据。"""
+    from src.notifiers.preview import build_template_preview
+    channel_type = (request.args.get('channel_type') or '').strip()
+    template = (request.args.get('template') or '').strip() or None
+    sample = (request.args.get('sample') or 'normal').strip()
+    try:
+        data = build_template_preview(channel_type, template, sample)
+    except ValueError as e:
+        return jsonify({'code': 1, 'message': str(e)}), 400
+    return jsonify({'code': 0, 'data': data})

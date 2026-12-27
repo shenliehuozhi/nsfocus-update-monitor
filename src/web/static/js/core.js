@@ -423,6 +423,7 @@ function _pageRenderError(page,err){
 function showPage(n){
   // 全局 tooltip 挂在 body 上；行被切页移除时 mouseout 不会触发，需主动收起
   _hideTip();
+  if(typeof closeTplPreview==='function')closeTplPreview();
   document.querySelectorAll('.nav a').forEach(a=>a.classList.remove('active'));
   const l=document.querySelector(`.nav a[data-page="${n}"]`);if(l)l.classList.add('active');
   // 页面级轮询只在该页存活：切走即停，避免离开后仍每 N 秒请求并写已卸载的 DOM

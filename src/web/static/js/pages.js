@@ -1594,6 +1594,7 @@ function renderNotifyTargets(){
   robotEl.innerHTML=selRobots.length?selRobots.map(c=>`<div class="obj-row obj-row-on">
       <span class="obj-name" data-tip="${escHtml(c.name)} #${c.id}">${escHtml(c.name)} <span class="obj-meta">(${escHtml(c.type)}) #${c.id}</span></span>
       <select class="sel-sm dd obj-tpl" data-cid="${c.id}" data-field="template" data-on-change="onChanFieldChange" data-args='${_dataArgs(c.id, 'template', '$value')}' data-tip="机器人模板">${getTplOptsForChannel(c.type)}</select>
+      <button type="button" class="btn btn-xs btn-outline shrink0" data-on-click="openTplPreview" data-args='${_dataArgs(c.id)}' data-tip="预览该模板的通知效果">👁 预览</button>
       <button type="button" class="email-chip-x" data-on-click="removeRobotChan" data-args='${_dataArgs(c.id)}' data-tip="移除">×</button>
     </div>`).join(''):(robots.length?'<span class="muted-11">尚未添加机器人渠道</span>':'<div class="muted-12">还没有机器人渠道，请先在「通知渠道」页创建</div>');
 
@@ -1829,6 +1830,190 @@ function onChanTplChange(cid,val){
   window._chanTpls=window._chanTpls||{};
   if(!val){delete window._chanTpls[cid];}
   else{window._chanTpls[cid]=val;}
+}
+
+// ── 通知模板预览（订阅规则 · 机器人渠道模板选择）────────────────────
+// 用内置样例消息走后端真实渲染路径（钉钉染色 / 企微分片 / 飞书 post 富文本），
+// 弹窗内可切换 A/B/C/D 模板与超长样例，点击「应用此模板」才写回规则渠道配置。
+const _TPL_PV_CH_LABEL={dingtalk:'钉钉机器人',wecom:'企业微信机器人',feishu:'飞书机器人'};
+const _TPL_PV_FONT_TONE={'#1689ed':'blue','#ff8800':'orange','#f5454a':'red','#ff4d4f':'red','#c27800':'label'};
+let _tplPreviewState=null;
+
+function _tplPvInline(escaped){
+  let s=escaped;
+  s=s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,(m,label,url)=>`<a class="tpl-pv-a" href="${url}" target="_blank" rel="noopener">${label}</a>`);
+  s=s.replace(/`([^`]+)`/g,'<code class="tpl-pv-code">$1</code>');
+  s=s.replace(/&lt;font color=&quot;(#[0-9a-fA-F]{3,6})&quot;&gt;/g,(m,hex)=>{
+    const tone=_TPL_PV_FONT_TONE[String(hex).toLowerCase()]||'';
+    return `<span class="tpl-pv-font${tone?' tpl-pv-c-'+tone:''}">`;
+  });
+  s=s.replace(/&lt;\/font&gt;/g,'</span>');
+  s=s.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
+  return s;
+}
+function _tplPvMd(text){
+  const out=[];
+  String(text||'').replace(/\r\n/g,'\n').split('\n').forEach(raw=>{
+    const t=raw.trim();
+    if(!t){
+      if(out.length&&out[out.length-1]!=='<div class="tpl-pv-gap"></div>')out.push('<div class="tpl-pv-gap"></div>');
+      return;
+    }
+    if(t==='---'){out.push('<hr class="tpl-pv-hr">');return;}
+    if(t.startsWith('>')){
+      out.push(`<blockquote class="tpl-pv-quote">${_tplPvInline(escHtml(t.replace(/^>\s?/,'')))}</blockquote>`);
+      return;
+    }
+    out.push(`<div class="tpl-pv-ln">${_tplPvInline(escHtml(raw))}</div>`);
+  });
+  return out.join('');
+}
+function _tplPvPostHtml(part){
+  const paras=part.paragraphs||[];
+  const rows=paras.map(p=>{
+    const segs=Array.isArray(p)?p:(p&&typeof p==='object'?[p]:[]);
+    const inner=segs.map(seg=>{
+      if(!seg||typeof seg!=='object')return escHtml(String(seg||''));
+      if(seg.tag==='a')return `<a class="tpl-pv-a" href="${escHtml(seg.href||'')}" target="_blank" rel="noopener">${escHtml(seg.text||'')}</a>`;
+      return escHtml(seg.text||'');
+    }).join('');
+    if(!inner.trim())return '';
+    return `<div class="tpl-pv-para">${inner}</div>`;
+  }).filter(Boolean).join('');
+  return `<div class="tpl-pv-fs-title">${escHtml(part.title||'')}</div>${rows}`;
+}
+function _tplPvTabsHtml(chType,current){
+  const list=CHAN_TPL_OPTIONS[chType]||[['full','A · 完整(默认)']];
+  return list.map(([v])=>{
+    const m=TPL_META[v]||{key:'?',name:v};
+    return `<button type="button" class="tpl-pv-tab${v===current?' active':''}" data-tpl="${v}" data-on-click="tplPreviewPick" data-args='${_dataArgs('$el')}'>${escHtml(m.key+' · '+m.name)}</button>`;
+  }).join('');
+}
+function _renderTplPvShell(ch){
+  const st=_tplPreviewState;
+  let m=document.getElementById('tplPreviewModal');
+  if(!m){m=document.createElement('div');m.id='tplPreviewModal';document.body.appendChild(m);}
+  const chan=_TPL_PV_CH_LABEL[ch.type]||ch.type;
+  const tabsHtml=_tplPvTabsHtml(ch.type,st.template);
+  m.innerHTML=`<div class="modal-overlay tpl-pv-overlay" data-on-click="closeTplPreview" data-self>
+    <div class="card tpl-pv-card">
+      <div class="card-hd">👁 通知模板预览<span class="tpl-pv-chan">${escHtml(chan)}${ch.name?' · '+escHtml(ch.name):''}</span><button type="button" class="icon-btn" data-on-click="closeTplPreview">×</button></div>
+      <div class="card-bd tpl-pv-body">
+        <div class="tpl-pv-toolbar">
+          <div class="tpl-pv-tabs" id="tplPvTabs">${tabsHtml}</div>
+          <label class="tpl-pv-sample"><input type="checkbox" ${st.sample==='long'?'checked':''} data-on-change="tplPreviewToggleSample"> 超长描述样例</label>
+        </div>
+        <div class="tpl-pv-meta" id="tplPvMeta">加载中…</div>
+        <div class="tpl-pv-stage" id="tplPvStage"></div>
+        <div class="tpl-pv-hints" id="tplPvHints"></div>
+      </div>
+      <div class="tpl-pv-actions">
+        <span class="muted-11">切换模板仅预览，点击右侧按钮才会写入规则</span>
+        <button type="button" class="btn btn-sm btn-outline ml-auto" data-on-click="closeTplPreview">关闭</button>
+        <button type="button" class="btn btn-sm btn-primary" data-on-click="tplPreviewApply">应用此模板</button>
+      </div>
+    </div>
+  </div>`;
+}
+async function openTplPreview(cid){
+  const ch=getChannelById(cid);
+  if(!ch)return;
+  if(!_TPL_PV_CH_LABEL[ch.type]){toast('仅钉钉 / 企业微信 / 飞书机器人渠道支持模板预览','warn');return;}
+  const sel=document.querySelector(`#rchansRobotTags select[data-cid="${cid}"][data-field="template"]`);
+  let cur=sel?sel.value:((window._chanTpls||{})[cid]||'');
+  if(ch.type==='feishu')cur='feishu_full';
+  if(!cur)cur=CHAN_DEFAULT_TPL[ch.type]||'full';
+  _tplPreviewState={cid:ch.id,chType:ch.type,template:cur,sample:'normal',data:null,seq:0};
+  _renderTplPvShell(ch);
+  await _loadTplPreview();
+}
+async function _loadTplPreview(){
+  const st=_tplPreviewState;
+  if(!st)return;
+  const seq=++st.seq;
+  const meta=document.getElementById('tplPvMeta');
+  if(meta)meta.textContent='加载中…';
+  const qs=`channel_type=${encodeURIComponent(st.chType)}&template=${encodeURIComponent(st.template)}&sample=${encodeURIComponent(st.sample)}`;
+  const r=await api('/settings/template-preview?'+qs);
+  if(!_tplPreviewState||_tplPreviewState!==st||seq!==st.seq)return;
+  const stage=document.getElementById('tplPvStage');
+  if(!r||r.code!==0||!r.data){
+    if(meta)meta.textContent='';
+    if(stage)stage.innerHTML=`<div class="tpl-pv-err">预览加载失败：${escHtml((r&&r.message)||'未知错误')}</div>`;
+    return;
+  }
+  st.data=r.data;
+  if(st.template!==r.data.template){
+    st.template=r.data.template;
+    document.querySelectorAll('#tplPvTabs .tpl-pv-tab').forEach(b=>b.classList.toggle('active',b.getAttribute('data-tpl')===st.template));
+  }
+  _renderTplPreviewData(r.data);
+}
+function _renderTplPreviewData(d){
+  const parts=d.parts||[];
+  const meta=document.getElementById('tplPvMeta');
+  if(meta){
+    const sizes=parts.map(p=>p.bytes).join(' + ');
+    const sizeTxt=parts.length>1?`${sizes} 字节（合计 ${d.total_bytes} 字节）`:`${d.total_bytes} 字节`;
+    meta.innerHTML=`<span class="tpl-pv-chip">${escHtml(d.template_name||d.template)}</span>`+
+      `<span>样例：${escHtml(d.sample_label||d.sample)}</span>`+
+      `<span>发送 ${parts.length} 条</span>`+
+      `<span>体积：${sizeTxt}</span>`+
+      `<span>单条阈值：${d.max_bytes} 字节</span>`;
+  }
+  const stage=document.getElementById('tplPvStage');
+  if(stage){
+    if(d.kind==='post'){
+      stage.innerHTML=parts.map(p=>`<div class="tpl-pv-part">
+        <div class="tpl-pv-part-hd"><span class="tpl-pv-bot">🤖 ${escHtml(d.channel_label||'机器人')}</span><span>第 ${p.index}/${p.total} 条 · ${p.bytes} 字节</span></div>
+        <div class="tpl-pv-bubble tpl-pv-bubble-fs">${_tplPvPostHtml(p)}</div>
+      </div>`).join('');
+    }else{
+      stage.innerHTML=parts.map(p=>`<div class="tpl-pv-part">
+        <div class="tpl-pv-part-hd"><span class="tpl-pv-bot">🤖 ${escHtml(d.channel_label||'机器人')}</span><span>第 ${p.index}/${p.total} 条 · ${p.bytes} 字节</span></div>
+        <div class="tpl-pv-bubble">${_tplPvMd(p.text||'')}</div>
+      </div>`).join('');
+    }
+  }
+  const hints=document.getElementById('tplPvHints');
+  if(hints){
+    const rows=[];
+    if(d.template_desc)rows.push(`<div class="tpl-pv-tdesc">${escHtml(d.template_desc)}</div>`);
+    (d.hints||[]).forEach(h=>rows.push(`<div class="tpl-pv-hint">💡 ${escHtml(h)}</div>`));
+    hints.innerHTML=rows.join('');
+  }
+}
+function tplPreviewPick(el){
+  const st=_tplPreviewState;
+  if(!st||!el)return;
+  const tpl=el.getAttribute&&el.getAttribute('data-tpl');
+  if(!tpl||tpl===st.template)return;
+  st.template=tpl;
+  document.querySelectorAll('#tplPvTabs .tpl-pv-tab').forEach(b=>b.classList.toggle('active',b.getAttribute('data-tpl')===st.template));
+  _loadTplPreview();
+}
+function tplPreviewToggleSample(){
+  const st=_tplPreviewState;
+  if(!st)return;
+  st.sample=this&&this.checked?'long':'normal';
+  _loadTplPreview();
+}
+function tplPreviewApply(){
+  const st=_tplPreviewState;
+  if(!st)return;
+  const cid=st.cid;
+  const sel=document.querySelector(`#rchansRobotTags select[data-cid="${cid}"][data-field="template"]`);
+  if(sel&&st.template){
+    sel.value=st.template;
+    onChanFieldChange(cid,'template',st.template);
+    toast('已应用模板：'+((st.data&&st.data.template_name)||st.template));
+  }
+  closeTplPreview();
+}
+function closeTplPreview(){
+  const m=document.getElementById('tplPreviewModal');
+  if(m)m.remove();
+  _tplPreviewState=null;
 }
 
 
