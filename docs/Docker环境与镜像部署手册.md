@@ -395,4 +395,6 @@ docker compose pull && docker compose up -d
 
 **2026-12-26 23:34 全新独立测试环境验证**：清空 `./data` 并从镜像取出 `initial_sources.json`（80 条）、`default_active_sources.txt` 后启动容器，自动生成全新 `nsfocus_monitor.db`（80 条内置产品、1 个 admin 用户）与新的 `initial_password.txt`；`healthy`、`/api/health` 200、首页 200、无错误日志，且与 9999 端口的 systemd 生产实例完全隔离。
 
-**结论**：由 GitHub 自动化构建的最新镜像功能正常，健康检查、首页、静态资源、首次数据库与产品/账号初始化及目录挂载均符合预期，可用于独立部署测试。
+**2026-12-27 10:27 空目录自动引导修复验证（commit `441f608`）**：镜像新增 `/app/seed/initial_sources.json`，代码按「`MONITOR_SEED_FILE` → 数据目录 → `/app/seed`」回退。用**完全空的 `./data` 与 `./logs`** 启动新镜像（不手动拷任何文件），9 秒内 `healthy`，自动生成 `nsfocus_monitor.db`（`content_sources=80`、`users=1`）与 `initial_password.txt`；`POST /api/auth/login` 返回 `code=0`，`GET /api/sources` 返回 80 条产品，`/api/health` 200，无错误日志。测试容器与临时目录已清理，8888 正式容器同步更新到该镜像，数据卷保持不变。
+
+**结论**：由 GitHub 自动化构建的最新镜像功能正常，健康检查、首页、静态资源、空目录首次数据库与产品/账号自动初始化及目录挂载均符合预期，无需用户手动预拷引导文件，可用于独立部署测试。
