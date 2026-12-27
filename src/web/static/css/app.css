@@ -1340,8 +1340,33 @@ table thead th{height:36px!important;min-height:0!important;max-height:36px!impo
 .log-view-panel.log-fullscreen .card-bd{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
 .log-view-panel.log-fullscreen #logContent{max-height:none;flex:1;min-height:0}
 .evt-search-input{width:170px}
+
+/* ── Log formatted reading view (app.log / log_scanner.log) ── */
+.log-dark.log-fmt-wrap{white-space:normal;word-break:normal;padding:8px 6px}
+.log-line.log-fmt{display:flex;align-items:flex-start;gap:8px;padding:1px 6px;border-left:3px solid transparent;line-height:1.55;white-space:normal}
+.log-line.log-fmt:hover{background:rgba(255,255,255,.07)}
+.log-fmt-ts{flex:0 0 auto;color:#8b949e;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:11px;line-height:1.7}
+.log-fmt-time{color:#a8b3bf}
+.log-fmt-lv{flex:0 0 64px;margin-top:2px;text-align:center;font-size:10px;font-weight:700;line-height:1.6;letter-spacing:.02em;border-radius:8px;user-select:none}
+.log-fmt-lv-info{background:rgba(63,185,80,.16);color:#7ee787}
+.log-fmt-lv-warn{background:rgba(210,153,29,.2);color:#e3b341}
+.log-fmt-lv-err{background:rgba(248,81,73,.22);color:#ff7b72}
+.log-fmt-lv-debug{background:rgba(139,148,158,.2);color:#8b949e}
+.log-fmt-mod{flex:0 0 21ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#79c0ff;font-size:11px;line-height:1.85}
+.log-fmt-msg{flex:1 1 auto;min-width:0;white-space:pre-wrap;word-break:break-word}
+.log-line.log-fmt-warn{border-left-color:#d2991d;background:rgba(210,153,29,.06)}
+.log-line.log-fmt-err{border-left-color:#f85149;background:rgba(248,81,73,.07)}
+.log-line.log-fmt-raw{white-space:pre-wrap;padding:0 2px}
+.log-dark.log-fmt-wrap.log-nowrap{white-space:nowrap;overflow-x:auto}
+.log-dark.log-fmt-wrap.log-nowrap .log-fmt{white-space:normal}
+.log-dark.log-fmt-wrap.log-nowrap .log-fmt-msg{white-space:pre;flex:0 0 auto;width:max-content;word-break:normal}
+.log-dark.log-fmt-wrap.log-nowrap .log-fmt-raw{white-space:pre}
 @media (max-width:900px){
  .log-search-input,.evt-search-input{width:120px}
  .log-debug-state{margin-left:0}
  .log-subbar,.log-toolbar-main{padding:8px 10px}
+ .log-fmt-date{display:none}
+ .log-fmt-lv{flex-basis:52px;font-size:9px}
+ .log-fmt-mod{flex-basis:13ch;font-size:10px}
+ .log-line.log-fmt{gap:6px;padding:1px 2px}
 }

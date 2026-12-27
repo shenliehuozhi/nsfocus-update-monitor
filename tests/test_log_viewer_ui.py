@@ -42,6 +42,30 @@ def test_log_viewer_parses_legacy_audit_and_heartbeat_rows():
     assert r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]' in src
 
 
+def test_log_viewer_formats_standard_log_lines():
+    """app.log / log_scanner.log 默认格式化阅读视图，并可切换原文视图。"""
+    src = (WEB / 'static/js/log_viewer.js').read_text(encoding='utf-8')
+    css = (WEB / 'static/css/app.css').read_text(encoding='utf-8')
+    for marker in (
+        'const LOG_FMT_RE =', 'function _logSupportsFormat(',
+        'function _logFmtLineHtml(', 'function _logUseFormattedView(',
+        'log-fmt-ts', 'log-fmt-lv-', 'log-fmt-mod', 'log-fmt-msg',
+        'log-fmt-raw', '\u2728 格式化视图', '\U0001f4c4 原文视图',
+        "base === 'app.log' || base === 'log_scanner.log'",
+        'log-fmt-wrap',
+    ):
+        assert marker in src, f'log_viewer.js 缺少格式化视图标记: {marker}'
+    # 格式化视图同样支持 [EVT:]、关键字高亮、转义与超长行折叠
+    fmt = src[src.index('function _logFmtLineHtml('):src.index('function _logLinesHtmlFromRaw(')]
+    assert '_logLineContentHtml(' in fmt and 'logExpandLine' in fmt and 'escLogLine(' in fmt
+    # 样式：四列对齐 + 级别色条 + 窄屏适配
+    for cls in ('.log-line.log-fmt{', '.log-fmt-lv-info{', '.log-fmt-lv-warn{', '.log-fmt-lv-err{', '.log-fmt-msg{', '.log-line.log-fmt-err{'):
+        assert cls in css, f'app.css 缺少格式化视图样式: {cls}'
+    # 增量追加与全量渲染共用同一分发函数
+    assert 'box.insertAdjacentHTML(\'beforeend\', _logLinesHtml(fresh, start, f.q))' in src
+    assert 'box.innerHTML = _logLinesHtml(_logLines, 0, f.q);' in src
+
+
 def test_events_center_has_search_type_filter_timer_and_log_jump():
     src = (WEB / 'static/js/events_center.js').read_text(encoding='utf-8')
     for marker in (

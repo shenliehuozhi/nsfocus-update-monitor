@@ -101,11 +101,58 @@ function logViewerLineHtml(line, idx, term){
     : '';
   return `<div class="log-line" data-on-click="logCopyLine" data-args='${_dataArgs(idx)}' data-tip="点击复制该行"><span class="${_logLineClass(line)}">${body}${more}</span></div>`;
 }
-function _logLinesHtmlFrom(lines, start, term){
+// ── Standard log line formatting (app.log / log_scanner.log) ──
+const LOG_FMT_RE = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:[.,]\d{1,6})?\s+\[(DEBUG|INFO|WARNING|ERROR|CRITICAL)\]\s+([A-Za-z0-9_.-]+):\s?([\s\S]*)$/;
+function _logSupportsFormat(file){
+  const base = logFileBase(file);
+  return base === 'app.log' || base === 'log_scanner.log';
+}
+function _logUseFormattedView(){
+  return _logSupportsFormat(_logFile) && _logViewMode !== 'text';
+}
+function _logLevelTone(level){
+  if(level === 'ERROR' || level === 'CRITICAL') return 'err';
+  if(level === 'WARNING') return 'warn';
+  if(level === 'DEBUG') return 'debug';
+  return 'info';
+}
+function _logFmtLineHtml(line, idx, term){
+  const m = String(line).match(LOG_FMT_RE);
+  if(!m){
+    return `<div class="log-line log-fmt-raw" data-on-click="logCopyLine" data-args='${_dataArgs(idx)}' data-tip="点击复制该行"><span class="${_logLineClass(line)}">${_logLineContentHtml(line, term)}</span></div>`;
+  }
+  const date = m[1], time = m[2], level = m[3], mod = m[4], msg = m[5];
+  const tone = _logLevelTone(level);
+  const expanded = _logExpanded.has(idx);
+  let msgShown = msg;
+  let more = '';
+  if(line.length > 3000 && !expanded){
+    const remain = Math.max(200, 3000 - (line.length - msg.length));
+    msgShown = msg.slice(0, remain);
+    more = `<span class="log-more" data-on-click="logExpandLine" data-stop data-args='${_dataArgs(idx)}'> … 展开完整行（共 ${line.length} 字符）</span>`;
+  }
+  const dateHtml = _logHighlightEscaped(escLogLine(date), term);
+  const timeHtml = _logHighlightEscaped(escLogLine(time), term);
+  const modHtml = _logHighlightEscaped(escLogLine(mod), term);
+  const msgHtml = _logLineContentHtml(msgShown, term) + more;
+  return `<div class="log-line log-fmt log-fmt-${tone}" data-on-click="logCopyLine" data-args='${_dataArgs(idx)}' data-tip="点击复制该行">`
+    + `<span class="log-fmt-ts"><span class="log-fmt-date">${dateHtml}</span> <span class="log-fmt-time">${timeHtml}</span></span>`
+    + `<span class="log-fmt-lv log-fmt-lv-${tone}">${escHtml(level)}</span>`
+    + `<span class="log-fmt-mod" title="${escHtml(mod)}">${modHtml}</span>`
+    + `<span class="log-fmt-msg">${msgHtml}</span>`
+    + '</div>';
+}
+function _logLinesHtmlFromRaw(lines, start, term){
   return (lines || []).map((line, i) => logViewerLineHtml(line, start + i, term)).join('');
 }
+function _logLinesHtml(lines, start, term){
+  if(_logUseFormattedView()){
+    return (lines || []).map((line, i) => _logFmtLineHtml(line, start + i, term || '')).join('');
+  }
+  return _logLinesHtmlFromRaw(lines, start, term);
+}
 function logViewerLinesHtml(lines, term){
-  return _logLinesHtmlFrom(lines || [], 0, term || '');
+  return (lines || []).map((line, i) => logViewerLineHtml(line, i, term || '')).join('');
 }
 
 // ── Structured table views (access.log / audit.log / heartbeat.log) ──
@@ -368,7 +415,7 @@ function logDownload(view){
   toast(isView ? '已开始下载当前筛选视图（脱敏）' : '已开始下载完整日志（脱敏）');
 }
 function logToggleView(){
-  if(!_logIsStructuredFile(_logFile)) return;
+  if(!_logIsStructuredFile(_logFile) && !_logSupportsFormat(_logFile)) return;
   _logViewMode = _logViewMode === 'text' ? 'auto' : 'text';
   const box = document.getElementById('logContent');
   const top = box ? box.scrollTop : 0;
@@ -449,6 +496,9 @@ function _renderLogContent(data){
   if(useTable){
     box.className = 'log-dark log-table-wrap';
     box.innerHTML = _logRenderTable(_logLines, _logFile, f.q);
+  }else if(_logUseFormattedView()){
+    box.className = 'log-dark log-fmt-wrap';
+    box.innerHTML = _logLinesHtml(_logLines, 0, f.q);
   }else{
     box.className = 'log-dark';
     box.innerHTML = logViewerLinesHtml(_logLines, f.q);
@@ -483,9 +533,15 @@ function _syncLogToolbar(){
   const viewBtn = document.getElementById('logViewBtn');
   if(viewBtn){
     const structured = _logIsStructuredFile(_logFile);
-    viewBtn.classList.toggle('hidden', !structured);
-    viewBtn.textContent = _logViewMode === 'text' ? '📄 文本视图' : '⊞ 表格视图';
-    viewBtn.title = '点击切换 文本 / 表格 视图';
+    const formattable = _logSupportsFormat(_logFile);
+    viewBtn.classList.toggle('hidden', !(structured || formattable));
+    if(structured){
+      viewBtn.textContent = _logViewMode === 'text' ? '📄 文本视图' : '⊞ 表格视图';
+      viewBtn.title = '点击切换 文本 / 表格 视图';
+    }else{
+      viewBtn.textContent = _logViewMode === 'text' ? '📄 原文视图' : '✨ 格式化视图';
+      viewBtn.title = '点击切换 原文 / 格式化 视图';
+    }
   }
   const wrapBtn = document.getElementById('logWrapBtn');
   if(wrapBtn) wrapBtn.textContent = _logNoWrap ? '↩ 自动换行：关' : '↩ 自动换行：开';
@@ -717,7 +773,7 @@ async function loadLogs(opts){
     if(_logIsStructuredFile(_logFile) && _logViewMode !== 'text'){
       _renderLogContent(data);
     }else{
-      box.insertAdjacentHTML('beforeend', _logLinesHtmlFrom(fresh, start, f.q));
+      box.insertAdjacentHTML('beforeend', _logLinesHtml(fresh, start, f.q));
     }
     if(wasBottom){
       box.scrollTop = box.scrollHeight;
