@@ -842,7 +842,7 @@ async function toolCveSearchOpen(){
       <div class="card-bd">
         <div class="rd-toolbar">
           <input type="text" id="tcsQ" class="flex-1" placeholder="输入 CVE 编号，如 CVE-2025-30208；也支持 CNVD / 漏洞名 / 关键词" data-on-keydown="tcsSearchEnter" data-key="Enter">
-          <button class="btn btn-outline" data-on-click="tcsOpenPicker" data-tip="从产品目录选择产品或规则库路径">📂 选择产品</button>
+          <button class="btn btn-outline" data-on-click="tcsOpenPicker" data-tip="同 IDPS / WAF 的产品路径树：勾选产品，或点树叶「✅ 选取」指定规则库路径">📂 选择产品路径</button>
           <select id="tcsPkgKind" class="dd sel-sm" data-on-change="tcsFilterChange" data-args='${_dataArgs('pkg_kind', '$value')}'>
             <option value="rule">仅防护规则包</option>
             <option value="all">全部升级包</option>
@@ -888,7 +888,7 @@ function _tcsRenderScope(){
   if (_tcs.source_url) chips.push(`<span class="chip-primary-sm">路径: ${escHtml(_tcs.source_label || _tcs.source_url)} <span class="pointer" data-on-click="tcsClearPath">×</span></span>`);
   bar.innerHTML = chips.length
     ? `<span class="muted-12 mr8">已选范围：</span>${chips.join(' ')} <button class="btn btn-outline btn-xs ml8" data-on-click="tcsClearScope">清除范围</button>`
-    : `<span class="muted-12">当前范围：全部产品 · 仅防护规则包（点「📂 选择产品」可指定产品或规则库路径）</span>`;
+    : `<span class="muted-12">当前范围：全部产品 · 仅防护规则包（点「📂 选择产品路径」可勾选产品或选取规则库路径）</span>`;
   bar.classList.remove('hidden');
 }
 
@@ -1016,6 +1016,8 @@ function tcsFullUrl(url){
   return url.startsWith('http') ? url : ('https://update.nsfocus.com' + (url.startsWith('/') ? url : '/' + url));
 }
 
+// 产品/路径 picker：与 IDPS / WAF 路径选择统一（同一套 rd-picker 卡片 + buildDataTreeHtml 路径树）
+// 差异：CVE 搜索额外支持多产品勾选（卡片头部 checkbox + 底部「应用范围」）；点树叶「✅ 选取」立即按该路径查询
 async function tcsOpenPicker(){
   const existing = document.getElementById('tcsPickerOverlay');
   if (existing) existing.remove();
@@ -1024,14 +1026,14 @@ async function tcsOpenPicker(){
   overlay.className = 'rd-picker-overlay';
   overlay.onclick = ev => { if (ev.target === overlay) overlay.remove(); };
   overlay.innerHTML = `
-    <div class="rd-picker-modal" id="tcsPickerModal">
+    <div class="rd-picker-modal">
       <div class="rd-picker-hd">
-        <span class="rd-picker-title">📂 选择产品或规则库路径</span>
+        <span class="rd-picker-title">📂 选择产品或规则库路径 · CVE 漏洞搜索</span>
         <button class="btn btn-xs btn-outline" data-on-click="_removeById" data-args='${_dataArgs('tcsPickerOverlay')}'>✕ 关闭</button>
       </div>
       <div class="rd-picker-bd">
-        <input type="text" id="tcsPickerFilter" class="input-sm w-full-center" placeholder="筛选产品名…">
-        <div id="tcsPickerList"><div class="rd-picker-loading">加载产品目录中…</div></div>
+        <div class="p8x18"><input type="text" id="tcsPickerFilter" class="input-sm w-full-center" placeholder="筛选产品名…"></div>
+        <div id="tcsPickerList"><div class="rd-picker-loading">加载产品目录中...</div></div>
       </div>
       <div class="rd-picker-hd flex items-center gap8">
         <span class="muted-12" id="tcsPickerSelInfo"></span>
@@ -1040,22 +1042,23 @@ async function tcsOpenPicker(){
       </div>
     </div>`;
   document.body.appendChild(overlay);
-  const modal = document.getElementById('tcsPickerModal');
-  if (modal) modal.style.maxWidth = '720px';
   overlay._selProducts = _tcs.products.slice();
   overlay._selUrl = _tcs.source_url;
   overlay._selLabel = _tcs.source_label;
 
   let products = _tcs.catalog;
   if (!products){
-    const r = await api('/system/products');
-    if (r.code !== 0){
-      document.getElementById('tcsPickerList').innerHTML = `<div class="rd-picker-error">⚠️ 加载失败: ${escHtml(r.message || '未知错误')}</div>`;
+    try {
+      const r = await api('/system/products');
+      if (r.code !== 0) throw new Error(r.message || '加载失败');
+      const d = r.data || {};
+      products = (Array.isArray(d) ? d : (d.products || [])).filter(p => p.is_active);
+      _tcs.catalog = products;
+    } catch (e) {
+      const list = document.getElementById('tcsPickerList');
+      if (list) list.innerHTML = `<div class="rd-picker-error">⚠️ 加载失败: ${escHtml(e.message || String(e))}</div>`;
       return;
     }
-    const d = r.data || {};
-    products = (Array.isArray(d) ? d : (d.products || [])).filter(p => p.is_active);
-    _tcs.catalog = products;
   }
   const list = document.getElementById('tcsPickerList');
   if (!list) return;
@@ -1063,62 +1066,86 @@ async function tcsOpenPicker(){
     list.innerHTML = '<div class="rd-picker-error">⚠️ 当前没有启用的产品</div>';
     return;
   }
+
+  // 与 IDPS / WAF picker 一致：每个产品一张卡片，展开后用 buildDataTreeHtml 渲染规则库路径树
+  const rdpKind = 'tcs_p';
   list.innerHTML = products.map((p, idx) => {
     const allPaths = (p.package_type_discovered && p.package_type_discovered.paths) || [];
-    const rulePaths = allPaths.filter(pth => (pth.chain || []).some(seg => /规则(?:库)?升级(?:包)?/.test(seg)));
-    const shown = rulePaths.length ? rulePaths : allPaths;
-    const rows = shown.map(pth => {
-      const full = tcsFullUrl(pth.url || '');
-      const label = (pth.chain || []).join(' › ') || pth.url || '';
-      const isRule = (pth.chain || []).some(seg => /规则(?:库)?升级(?:包)?/.test(seg));
-      if (!full) return '';
-      return `<div class="flex items-center gap8 p6x12">
-        <button class="btn btn-xs btn-outline tcs-path-btn" data-tcs-url="${escHtml(full)}" data-tcs-label="${escHtml(label)}">${isRule ? '规则库' : '路径'}</button>
-        <span class="muted-12" data-tip="${escHtml(label)}">${escHtml(label)}</span>
-      </div>`;
-    }).join('');
-    return `<div class="rd-picker-product tcs-prod-item" data-tcs-name="${escHtml(p.name)}">
+    const ruleLibPaths = allPaths.filter(pth => (pth.chain || []).some(seg => /规则(?:库)?升级(?:包)?/.test(seg)));
+    const shown = (_tcs.pkg_kind === 'rule' && ruleLibPaths.length) ? ruleLibPaths : allPaths;
+    const cardId = `${rdpKind}_card_${idx}`;
+    const bodyId = cardId + '_body';
+    let treeHtml;
+    if (allPaths.length === 0) {
+      treeHtml = `<div class="muted-12 p8x12">该产品尚未完成包路径发现,请先到「产品」页执行「发现」</div>`;
+    } else if (shown.length === 0) {
+      treeHtml = `<div class="muted-12 p8x12">该产品下没有规则库路径 (共 ${allPaths.length} 条 path, 无匹配)</div>`;
+    } else {
+      treeHtml = buildDataTreeHtml({paths: shown}, {}, typeCN, {}, '', `${rdpKind}_${idx}`);
+    }
+    return `<div class="rd-picker-product tcs-prod-item" id="${cardId}" data-tcs-name="${escHtml(p.name)}">
       <div class="rd-picker-prod-hd">
+        <span class="rd-picker-arrow">▶</span>
         <label class="flex items-center gap8 pointer">
-          <input type="checkbox" class="tcs-prod-cb" data-tcs-name="${escHtml(p.name)}" ${overlay._selProducts.indexOf(p.name) >= 0 ? 'checked' : ''}>
+          <input type="checkbox" class="tcs-picker-cb" data-tcs-name="${escHtml(p.name)}" ${overlay._selProducts.indexOf(p.name) >= 0 ? 'checked' : ''}>
           <span>${escHtml(p.name)}</span>
-          <span class="rd-picker-count">${shown.length} paths</span>
         </label>
+        <span class="rd-picker-count">${shown.length} / ${allPaths.length} paths</span>
       </div>
-      ${rows ? `<div class="tcs-paths-wrap">${rows}</div>` : ''}
+      <div class="rd-picker-paths-wrap hidden" id="${bodyId}">${treeHtml}</div>
     </div>`;
   }).join('');
+
+  // 产品头点击展开/折叠（复用 IDPS / WAF 的 toolDiffToggleProduct）；勾选 checkbox 不触发折叠
+  list.querySelectorAll('.rd-picker-prod-hd').forEach(hd => {
+    hd.onclick = ev => { if (ev.target.closest('.tcs-picker-cb')) return; toolDiffToggleProduct(hd); };
+  });
+
+  // 同 IDPS / WAF picker：给每个树形叶节点加「✅ 选取」按钮
+  list.querySelectorAll('.tree-node[data-isleaf="1"]').forEach(leaf => {
+    if (leaf.querySelector('.rd-picker-select-btn')) return;
+    const url = leaf.getAttribute('data-url') || '';
+    const chainJson = leaf.getAttribute('data-chain') || '[]';
+    const btn = document.createElement('button');
+    btn.className = 'rd-picker-select-btn btn btn-xs btn-primary';
+    btn.textContent = '✅ 选取';
+    btn.onclick = ev => {
+      ev.stopPropagation();
+      let chainStr = '';
+      try { chainStr = JSON.parse(chainJson).join(' › '); } catch (e) {}
+      const item = leaf.closest('.tcs-prod-item');
+      tcsPickerSelectPath(url, chainStr, item ? item.getAttribute('data-tcs-name') : '');
+    };
+    leaf.appendChild(btn);
+  });
+  // 点叶节点文字同样视为选该路径
+  overlay.addEventListener('click', ev => {
+    if (ev.target.closest('.rd-picker-select-btn')) return;
+    const leafNode = ev.target.closest('.tree-node[data-isleaf="1"]');
+    if (!leafNode) return;
+    ev.preventDefault();
+    const url = leafNode.getAttribute('data-url') || '';
+    const chainJson = leafNode.getAttribute('data-chain') || '[]';
+    let chainStr = '';
+    try { chainStr = JSON.parse(chainJson).join(' › '); } catch (e) {}
+    const item = leafNode.closest('.tcs-prod-item');
+    tcsPickerSelectPath(url, chainStr, item ? item.getAttribute('data-tcs-name') : '');
+  });
 
   const syncInfo = () => {
     const info = document.getElementById('tcsPickerSelInfo');
     if (info) info.textContent = `已选 ${overlay._selProducts.length} 个产品${overlay._selUrl ? ' · 1 条路径' : ''}`;
-    list.querySelectorAll('.tcs-prod-cb').forEach(cb => {
+    list.querySelectorAll('.tcs-picker-cb').forEach(cb => {
       cb.checked = overlay._selProducts.indexOf(cb.getAttribute('data-tcs-name')) >= 0;
-    });
-    list.querySelectorAll('.tcs-path-btn').forEach(btn => {
-      btn.classList.toggle('btn-primary', btn.getAttribute('data-tcs-url') === overlay._selUrl);
-      btn.classList.toggle('btn-outline', btn.getAttribute('data-tcs-url') !== overlay._selUrl);
     });
   };
   syncInfo();
   list.addEventListener('change', ev => {
-    const cb = ev.target.closest('.tcs-prod-cb');
+    const cb = ev.target.closest('.tcs-picker-cb');
     if (!cb) return;
     const name = cb.getAttribute('data-tcs-name');
     if (cb.checked){ if (overlay._selProducts.indexOf(name) < 0) overlay._selProducts.push(name); }
     else { overlay._selProducts = overlay._selProducts.filter(p => p !== name); }
-    syncInfo();
-  });
-  list.addEventListener('click', ev => {
-    const btn = ev.target.closest('.tcs-path-btn');
-    if (!btn) return;
-    const url = btn.getAttribute('data-tcs-url') || '';
-    const label = btn.getAttribute('data-tcs-label') || '';
-    if (overlay._selUrl === url){ overlay._selUrl = ''; overlay._selLabel = ''; }
-    else { overlay._selUrl = url; overlay._selLabel = label; }
-    const item = btn.closest('.tcs-prod-item');
-    const prodName = item && item.getAttribute('data-tcs-name');
-    if (prodName && overlay._selProducts.indexOf(prodName) < 0) overlay._selProducts.push(prodName);
     syncInfo();
   });
   const filter = document.getElementById('tcsPickerFilter');
@@ -1130,17 +1157,27 @@ async function tcsOpenPicker(){
   });
 }
 
+// 选取某条规则库路径：与 IDPS / WAF 的 toolDiffSelectPathByUrl 一致，选中即关闭弹层并查询
+function tcsPickerSelectPath(url, chainStr, prodName){
+  const full = tcsFullUrl(url);
+  if (!full){ rdToast('该路径没有 URL,无法筛选', 'error'); return; }
+  _tcs.source_url = full;
+  _tcs.source_label = chainStr || full;
+  if (prodName && _tcs.products.indexOf(prodName) < 0) _tcs.products.push(prodName);
+  _tcs.page = 1;
+  const overlay = document.getElementById('tcsPickerOverlay');
+  if (overlay) overlay.remove();
+  _tcsRenderScope();
+  return tcsDoSearch();
+}
+
 function tcsPickerClear(){
   const overlay = document.getElementById('tcsPickerOverlay');
   if (!overlay) return;
   overlay._selProducts = [];
   overlay._selUrl = '';
   overlay._selLabel = '';
-  overlay.querySelectorAll('.tcs-prod-cb').forEach(cb => { cb.checked = false; });
-  overlay.querySelectorAll('.tcs-path-btn').forEach(btn => {
-    btn.classList.remove('btn-primary');
-    btn.classList.add('btn-outline');
-  });
+  overlay.querySelectorAll('.tcs-picker-cb').forEach(cb => { cb.checked = false; });
   const info = document.getElementById('tcsPickerSelInfo');
   if (info) info.textContent = '已选 0 个产品';
 }

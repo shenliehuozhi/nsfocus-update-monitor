@@ -193,7 +193,16 @@ docker exec -it nsupdate-monitor python3 /app/scripts/reset_password.py \
 
 首次登录后请立即修改密码，并 `chmod 600` 或删除 `initial_password.txt`。
 
-> **本服务器实际部署参数（2026-12-26 23:34 更新，独立测试环境）**：部署目录 `/opt/nsfocus-monitor`，宿主端口 `8888` 映射到容器 `9999`（`ports: ["8888:9999"]`，避开仍在 9999 运行的 systemd 服务），镜像使用 `:latest`，`.env` 使用随机生成的密钥（权限 600）。这是**全新独立测试库**（不导入生产数据），已放入 `initial_sources.json` 引导，初始化出 80 条内置产品与全新 `admin` 初始密码（位于 `/opt/nsfocus-monitor/data/initial_password.txt`）。访问地址：`http://<服务器IP>:8888/`，容器 `healthy`、`/api/health` 200。原始生产库副本已归档至 `/opt/nsfocus-monitor/data-prod-copy-20261226/`。
+> **本服务器实际部署参数（2026-12-27 10:14 更新，独立测试环境）**：部署目录 `/opt/nsfocus-monitor`，宿主端口 `8888` 映射到容器 `9999`（`ports: ["8888:9999"]`，避开仍在 9999 运行的 systemd 服务），镜像使用 `:latest`，`.env` 使用随机生成的密钥（权限 600）。这是**全新独立测试库**（不导入生产数据），已放入 `initial_sources.json` 引导，初始化出 80 条内置产品与全新 `admin` 初始密码（位于 `/opt/nsfocus-monitor/data/initial_password.txt`）。访问地址：`http://<服务器IP>:8888/`，容器 `healthy`、`/api/health` 200。原始生产库副本已移出 Docker 部署目录，归档至 `/root/nsfocus-monitor-prod-copy-backup-20261226/`。
+
+> **两套部署并行测试 · 数据目录严禁混用**（当前目的不是用 Docker 替换 systemd，而是同时验证两种部署方式）：
+>
+> | 部署方式 | 代码/配置目录 | 数据目录 | 端口 |
+> |---|---|---|---|
+> | systemd 生产实例 | `/root/nsfocus-monitor` | `/root/nsfocus-monitor/data` | 9999 |
+> | Docker 测试实例 | `/opt/nsfocus-monitor` | `/opt/nsfocus-monitor/data` | 8888 |
+>
+> 两侧数据库各自独立、互不影响；服务器上**不存在 `/opt/nsfocus-update-monitor/data`**，也不要把 systemd 的数据目录挂进容器（`-v /root/nsfocus-monitor/data:/app/data`），否则两套部署就会共用同一份数据库并产生写冲突。可用 `docker inspect nsupdate-monitor --format '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{println}}{{end}}'` 随时核对挂载是否仍指向 `/opt/nsfocus-monitor/data`。
 
 ### 3.2 单容器方式（docker run）
 
@@ -269,9 +278,9 @@ docker exec nsupdate-monitor ls -l /app/data/
 
 ---
 
-## 4. 本机从 systemd 直接运行迁移到 Docker
+## 4. 未来若要用 Docker 替换 systemd：迁移与回滚参考（当前未执行）
 
-当前服务器仍由 `nsfocus-monitor.service` 直接执行 `python3 run.py` 并占用 9999 端口；切换到容器部署前按以下顺序操作：
+> **重要**：当前服务器是 systemd（9999）与 Docker（8888）**并行对照测试**，两套数据目录完全独立。本节仅作为将来决定「用 Docker 替换 systemd」时的操作预案，**现在不要执行**；执行前需明确确认是否要停掉 systemd 并导入生产数据。
 
 ```bash
 # 1) 备份现有数据（含 SQLite 数据库与配置）
@@ -389,7 +398,7 @@ docker compose pull && docker compose up -d
 
 **2026-12-26 23:00 补充验证**：将 `feat/customer-push-card` 快进合并入 `master`（commit `6e45494`）后触发新构建（run `51964771647`，24 秒成功），生成 `:latest`、`:20261226T1459`、`:sha-6e45494...`（digest `sha256:f448b5a0...`）。重建 8888 容器后 `healthy`、`/api/health` 200、首页 200、静态资源 200、无错误日志，数据与日志卷沿用未丢失。
 
-**2026-12-26 23:22 迁移验证（已回退）**：曾将生产库（28 MB，83 个产品）导入容器验证迁移可行性；因本次目的是**独立部署测试**，该副本已归档至 `/opt/nsfocus-monitor/data-prod-copy-20261226/`，生产库本身未改动。
+**2026-12-26 23:22 迁移验证（已回退）**：曾将生产库（28 MB，83 个产品）导入容器验证迁移可行性；因本次目的是**独立部署测试**，该副本已移出 Docker 部署目录并归档至 `/root/nsfocus-monitor-prod-copy-backup-20261226/`，生产库本身未改动。
 
 **2026-12-26 23:34 全新独立测试环境验证**：清空 `./data` 并从镜像取出 `initial_sources.json`（80 条）、`default_active_sources.txt` 后启动容器，自动生成全新 `nsfocus_monitor.db`（80 条内置产品、1 个 admin 用户）与新的 `initial_password.txt`；`healthy`、`/api/health` 200、首页 200、无错误日志，且与 9999 端口的 systemd 生产实例完全隔离。
 
