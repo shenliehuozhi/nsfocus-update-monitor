@@ -195,7 +195,15 @@ class EmailNotifier(BaseNotifier):
                 else:
                     status = 'download_failed'
                     log.warn(f'⚠️ 附件下载失败，将在正文中显示下载链接')
-                    logger.warning(f'[EMAIL] Attachment download failed: {message.file_name}')
+                    logger.warning(f'[EMAIL] Attachment download failed: {message.file_name} [EVT:attachment_download_failed]')
+                    try:
+                        from src.core.event_reporter import report_log_event
+                        report_log_event(
+                            'app.log', '采集错误', 'download failed',
+                            context=f'[EMAIL] Attachment download failed: {message.file_name}',
+                            source='email')
+                    except Exception:
+                        pass
             elif with_attachment:
                 log.info('⏭️ 不满足附件附加条件，跳过')
 
@@ -346,7 +354,15 @@ class EmailNotifier(BaseNotifier):
 
         except smtplib.SMTPAuthenticationError as e:
             log.error(f'❌ SMTP认证失败: {e.smtp_code} {e.smtp_error}')
-            logger.error(f'[EMAIL] SMTP auth failed: {e.smtp_code} {e.smtp_error}')
+            logger.error(f'[EMAIL] SMTP auth failed: {e.smtp_code} {e.smtp_error} [EVT:smtp_auth_failed]')
+            try:
+                from src.core.event_reporter import report_log_event
+                report_log_event(
+                    'app.log', '认证错误', 'SMTP auth failed',
+                    context=f'[EMAIL] SMTP auth failed: {e.smtp_code} {e.smtp_error}',
+                    source='email')
+            except Exception:
+                pass
             return DeliveryResult(False, 'email', config.get('name', ''), f'{e.smtp_code} {e.smtp_error}', sender=smtp_user)
         except smtplib.SMTPRecipientsRefused as e:
             refused_str = '; '.join(f'{rcpt}={code} {msg}' for rcpt, (code, msg) in e.recipients.items())

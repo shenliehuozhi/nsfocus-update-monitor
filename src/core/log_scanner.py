@@ -1,9 +1,15 @@
-"""Log scanner — periodically scan log files for error keywords.
+"""Log scanner — fallback keyword scan for logs not yet structured-reported.
 
 Scans:
-- app.log + app.log.* (rotated backups)
+- app.log
 - service_error.log
 - access.log (for non-200 requests from 127.0.0.1)
+- audit.log (login_failed)
+
+Heartbeat notifications are no longer scanned from text: log_heartbeat()
+reports them via src.core.event_reporter. Business errors that opt into
+structured reporting append an [EVT:<code>] marker to their log line and
+are skipped here to avoid duplicate alerts.
 
 Runs every 30 minutes, skips if collection is running.
 """
@@ -128,48 +134,13 @@ def _save_positions(positions: dict):
 # After 3 failures, emits a login_bruteforce system event.
 _LOGIN_FAIL_COUNT: dict[str, list] = {}   # ip → failure list
 
-# ── Heartbeat log dedup state ─────────────────────────────────────
-# Dedup: avoid repeated notifications for the same sid+status
-# key = f"sid={sid}|status={status}", value = last_ts
-_HB_NOTIFY_KEY: dict = {}
-
-# Heartbeat log line formats:
-#   current: "2026-12-27 12:50:00 [INFO] heartbeat: sid=21 | collect | standard | 正常 | 383ms | msg"
-#   legacy : "2026-12-27 04:21:00 UTC | sid=21 | collect | standard | 正常 | 383ms | msg"
-_HB_LINE_RE = re.compile(
-    r'^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s+\[\w+\]\s+heartbeat:\s+'
-    r'sid=(\d+)'
-    r' \| (\w+)'
-    r' \| (\w*)'
-    r' \| (\w+)'
-    r' \| (\d+)ms'
-    r' \| (.+)'
-)
-_HB_LINE_OLD_RE = re.compile(
-    r'(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC)'
-    r' \| sid=(\d+)'
-    r' \| (\w+)'
-    r' \| (\w*)'
-    r' \| (\w+)'
-    r' \| (\d+)ms'
-    r' \| (.+)'
-)
-
-
-def _parse_hb_line(line: str):
-    """Parse one heartbeat.log line (current or legacy format).
-
-    Returns (ts, sid, purpose, collect_mode, status, latency_ms, msg) or None.
-    """
-    s = line.strip()
-    m = _HB_LINE_RE.match(s) or _HB_LINE_OLD_RE.match(s)
-    return m.groups() if m else None
-
 # NVD 是外部依赖，单条 CVE 的超时/5xx/限流已由 cve_meta 自己退避重试，
 # 不应再生成「网络错误」日志事件；调度层真正的 sync failed 仍会进入扫描。
 IGNORED_LINE_PATTERNS = (
     re.compile(r'monitor\.cve_meta: \[CVE-META\] .* fetch failed:'),
     re.compile(r'monitor\.cve_meta: \[CVE-META\] NVD rate limited'),
+    # 业务侧已通过 src.core.event_reporter 结构化上报，不再按文本重复识别
+    re.compile(r'\[EVT:[a-z0-9_]+\]'),
 )
 
 
@@ -336,107 +307,6 @@ def _scan_audit_log() -> list:
     return findings
 
 
-def _scan_heartbeat_log() -> list:
-    """Scan heartbeat.log for session status changes and emit notifications.
-
-    Reads the rolling heartbeat log file. For each line, checks:
-    - If status='正常' and heartbeat_log_notify_on_success='1': send notification
-    - If status in ('过期','污染','错误') and heartbeat_log_notify_on_failure='1': send notification
-
-    Deduplication: only notifies on first occurrence of each sid+status combination
-    since the log file is already rolling (max 10 lines, rewrites same sid entries).
-    """
-    global _HB_NOTIFY_KEY
-
-    findings = []
-    hb_log_path = os.path.join(LOG_DIR, 'heartbeat.log')
-    last_pos = _positions.get(hb_log_path, 0)
-
-    try:
-        if not os.path.isfile(hb_log_path):
-            return findings
-
-        file_size = os.path.getsize(hb_log_path)
-        if file_size < last_pos:
-            last_pos = 0
-
-        with open(hb_log_path, 'r', errors='replace') as f:
-            f.seek(last_pos)
-            new_content = f.read()
-            new_pos = f.tell()
-            _positions[hb_log_path] = new_pos
-
-            if not new_content.strip():
-                return findings
-
-            lines = new_content.strip().split('\n')
-
-            # Read system settings for notification toggles
-            notify_on_success = _get_setting('heartbeat_log_notify_on_success', '0') == '1'
-            notify_on_failure = _get_setting('heartbeat_log_notify_on_failure', '1') == '1'
-
-            for line in lines:
-                parsed = _parse_hb_line(line)
-                if not parsed:
-                    continue
-
-                ts, sid, purpose, collect_mode, status, latency_ms, msg = parsed
-                dedup_key = f'sid={sid}|status={status}'
-
-                # Deduplication: skip if already notified for this combination at same or later ts
-                if dedup_key in _HB_NOTIFY_KEY and _HB_NOTIFY_KEY[dedup_key] >= ts:
-                    continue
-
-                should_notify = (
-                    (status == '正常' and notify_on_success) or
-                    (status in ('过期', '污染', '错误') and notify_on_failure)
-                )
-
-                if not should_notify:
-                    continue
-
-                _HB_NOTIFY_KEY[dedup_key] = ts
-
-                purpose_cn = '采集' if purpose == 'collect' else '探测'
-                collect_tag = f'/[{collect_mode}]' if collect_mode else ''
-
-                if status == '正常':
-                    title = '【Session 心跳成功】'
-                    suggest = f'Session {sid} ({purpose_cn}{collect_tag}) 连接正常，延迟 {latency_ms}ms'
-                elif status == '过期':
-                    title = '【Session 失效】'
-                    suggest = f'Session {sid} ({purpose_cn}{collect_tag}) 已过期，请重新登录更新 cookie'
-                elif status == '污染':
-                    title = '【Session 污染】'
-                    suggest = f'Session {sid} ({purpose_cn}{collect_tag}) 上下文被污染，请重新登录'
-                else:
-                    title = f'【Session 心跳失败】'
-                    suggest = f'Session {sid} ({purpose_cn}{collect_tag}) 心跳错误：{msg}'
-
-                findings.append({
-                    'error_type': f'hb_{status}',
-                    'keyword': f'sid={sid} {status}',
-                    'context': f'{ts} {title}\n{suggest}',
-                    'line_number': 0,
-                    'timestamp': ts,
-                })
-
-    except Exception as e:
-        _scanner_log.warning(f'Error scanning heartbeat.log', exc_info=True)
-
-    return findings
-
-
-def _get_setting(key: str, default: str = '') -> str:
-    """Read a system_settings value."""
-    try:
-        from src.models.database import query
-        rows = query("SELECT value FROM system_settings WHERE key = ?", (key,))
-        return rows[0]['value'] if rows else default
-    except Exception:
-        return default
-
-
 def _scan_access_log() -> list:
     """Scan access.log for non-200 requests from 127.0.0.1"""
     findings = []
@@ -529,17 +399,6 @@ def _do_scan() -> int:
     except Exception as e:
         _scanner_log.warning(f'audit log scan failed: {e}')
 
-    # Scan heartbeat.log for session status notifications
-    try:
-        hb_findings = _scan_heartbeat_log()
-        for finding in hb_findings:
-            all_findings.append({
-                'log_file': 'heartbeat.log',
-                **finding,
-            })
-    except Exception as e:
-        _scanner_log.warning(f'heartbeat log scan failed: {e}')
-
     # Send each finding via DB-independent HTTP callback
     for finding in all_findings:
         _send_alert_via_http(finding)
@@ -551,48 +410,12 @@ def _do_scan() -> int:
 
 
 def _send_alert_via_http(finding: dict):
-    """Send alert via HTTP POST to /api/events/ingest (DB-independent).
-    
-    Falls back to emit_log_error() if the HTTP endpoint is unreachable.
-    """
-    import requests as _requests
+    """Send alert via HTTP POST to /api/system/events/ingest (DB-independent).
 
-    port = os.getenv('MONITOR_PORT', '9999')
-    try:
-        resp = _requests.post(
-            f'http://127.0.0.1:{port}/api/system/events/ingest',
-            json={
-                'log_file': finding.get('log_file', ''),
-                'error_type': finding.get('error_type', ''),
-                'keyword': finding.get('keyword', ''),
-                'context': finding.get('context', ''),
-                'line_number': finding.get('line_number'),
-            },
-            # ingest 内统一走 _deliver_event，遇 IM 节流/重试可能耗时 >5s；
-            # 连接阶段仍 5s 快速失败，读取阶段给足 125s。
-            timeout=(5, 125),
-        )
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('skipped'):
-                _scanner_log.debug(f"Log alert deduped: {finding.get('keyword')}")
-            else:
-                _scanner_log.info(f"Log alert sent: [{finding.get('error_type')}] {finding.get('keyword')}")
-        else:
-            _scanner_log.warning(f"Log alert HTTP {resp.status_code}: {resp.text[:100]}")
-    except _requests.exceptions.ReadTimeout:
-        # 请求已送达 ingest（可能已完成入库/通知），只是等待节流或重试超时；
-        # 不再降级重发，避免重复写入事件/重复推送
-        _scanner_log.warning(f"Log alert ingest slow (read timeout): {finding.get('keyword')}")
-    except Exception:
-        # Fallback to DB path if HTTP endpoint unavailable
-        emit_log_error(
-            log_file=finding.get('log_file', ''),
-            error_type=finding.get('error_type', ''),
-            keyword=finding.get('keyword', ''),
-            context=finding.get('context', ''),
-            line_number=finding.get('line_number'),
-        )
+    发送/降级逻辑与结构化上报共用 src.core.event_reporter.deliver_event。
+    """
+    from src.core.event_reporter import deliver_event
+    deliver_event(finding, log=_scanner_log)
 
 
 def _scan_loop():

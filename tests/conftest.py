@@ -8,6 +8,29 @@ stubbed via monkeypatch.
 import pytest
 
 
+
+@pytest.fixture(autouse=True)
+def _isolate_event_reporter(monkeypatch):
+    """结构化事件上报在测试期间绝不真的投递（本机可能正跑着生产服务）。
+
+    test_email_notifier 等用例会触发 SMTP 认证失败 / 附件下载失败，
+    若 reporter 真向 127.0.0.1:9999 POST，就会在生产写事件并发出通知。
+    """
+    import src.core.event_reporter as er
+
+    delivered = []
+    monkeypatch.setattr(er, 'deliver_event', lambda finding, log=None: delivered.append(finding))
+    er._dedup.clear()
+    er._HB_NOTIFY_KEY.clear()
+    yield delivered
+    # 清掉未处理队列，避免恢复真实投递后残留项被 worker 发出
+    while True:
+        try:
+            er._queue.get_nowait()
+            er._queue.task_done()
+        except Exception:
+            break
+
 @pytest.fixture
 def stub_chain_lookup():
     """Build a fake scheduler._get_chain replacement backed by a dict.

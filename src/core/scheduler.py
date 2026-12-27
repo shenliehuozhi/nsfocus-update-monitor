@@ -1370,7 +1370,15 @@ def run_for_source(source_id: int, mode: str = 'quick', progress_callback=None) 
             'duration_s': duration,
         }
     except Exception as e:
-        logger.error(f'Single product collection failed: source_id={source_id} error={e}')
+        logger.error(f'Single product collection failed: source_id={source_id} error={e} [EVT:collection_failed]')
+        try:
+            from src.core.event_reporter import report_log_event
+            report_log_event(
+                'app.log', '采集错误', 'collection failed',
+                context=f'Single product collection failed: source_id={source_id} error={e}',
+                source='scheduler.single_product_collect')
+        except Exception:
+            pass
         _set_phase('error')
         _push_log(f'❌ 失败: {str(e)[:150]}')
         update_source_health(source_id, 'error')

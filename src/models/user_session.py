@@ -189,6 +189,13 @@ def log_heartbeat(session_id: int, hb_status: str, latency_ms: int = 0, error_ms
     """
     line = f'sid={session_id} | {purpose} | {collect_mode} | {hb_status} | {latency_ms}ms | {error_msg}'
     _get_hb_logger().info(line)
+    # 结构化上报心跳状态（不再依赖 log_scanner 回扫 heartbeat.log 文本）
+    try:
+        from src.core.event_reporter import report_heartbeat
+        report_heartbeat(session_id, hb_status, latency_ms=latency_ms,
+                         msg=error_msg, purpose=purpose, collect_mode=collect_mode)
+    except Exception:
+        pass
 
 
 def get_heartbeat_history(session_id: int, limit: int = 20) -> list:
