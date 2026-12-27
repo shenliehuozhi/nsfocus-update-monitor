@@ -605,6 +605,25 @@ async function dataPage() {
   _dataSelectedUrl = null;
   _dataSelectedNode = null;
 
+  // 立即渲染加载占位：四个接口返回前先给出明确反馈，避免点击后旧页面停留、看似卡住
+  const _appEl = document.getElementById('app');
+  if (_appEl) _appEl.innerHTML = `<div class="data-page">
+    <div class="data-toolbar">
+      <div class="data-toolbar-title">📊 采集数据 <span class="muted-11 fw400">按产品查看已采集的升级包与发布详情，支持单产品采集或全量采集</span></div>
+    </div>
+    <div class="data-layout">
+      <div id="dataLeft">
+        <div class="card mb10"><div class="card-hd"><span class="flex-1 min-w0 ellipsis text-muted">⏳ 正在加载产品列表…</span></div></div>
+        <div class="card mb10"><div class="card-hd"><span class="flex-1 min-w0 ellipsis">&nbsp;</span></div></div>
+        <div class="card mb10"><div class="card-hd"><span class="flex-1 min-w0 ellipsis">&nbsp;</span></div></div>
+      </div>
+      <div class="data-right-wrap">
+        <div class="data-right-body" id="dataRight"><div class="data-right-empty">⏳ 正在加载采集数据…</div></div>
+        <div class="feed-pager" id="dataPager"></div>
+      </div>
+    </div>
+  </div>`;
+
   // 首屏四个请求互不依赖，一次并发发出，避免第二批再等一个往返
   const [r, cfgR, sR, prR] = await Promise.all([
     api('/latest/snapshots').catch(() => ({ data: {} })),
@@ -1157,6 +1176,44 @@ function verBarToggle(el, blockId) {
   if (arrow) arrow.innerHTML = hidden ? '&#9660;' : '&#9658;';
 }
 
+// 单产品树内容按需生成（卡片首次展开时才构建）。
+// 进入采集数据页时为 80+ 个产品预先构建全部树/DOM（~1MB HTML、1 万+ 节点）是首屏卡顿主因。
+function _dataTreeHtmlForSid(sid) {
+  const src = _dataAll[sid];
+  if (!src) return '';
+  // Build snapshots_map (URL -> snapshot[]) for buildDataTreeHtml
+  if (!src.snapshots_map) {
+    src.snapshots_map = {};
+    const BASE_URL = 'https://update.nsfocus.com';
+    (src.snapshots || []).forEach(s => {
+      if (s.source_url) {
+        // Strip BASE_URL origin so key matches tree node __pathId (relative path)
+        const urlKey = s.source_url.startsWith(BASE_URL)
+          ? s.source_url.slice(BASE_URL.length)
+          : s.source_url;
+        if (!src.snapshots_map[urlKey]) src.snapshots_map[urlKey] = [];
+        src.snapshots_map[urlKey].push(s);
+      }
+    });
+  }
+  const pt = src.package_type || {};
+  const paths = pt.paths || [];
+  if (!paths.length) {
+    // Fallback: no paths → render flat version list (old behavior)
+    return buildFlatVerTreeHtml(src.snapshots || []);
+  }
+  return buildDataTreeHtml(pt, src.snapshots_map, typeCN, src.ver_type_map || {}, src.name || '', sid);
+}
+
+// 展开卡片时确保树内容已填充（重复调用无副作用）
+function _dataEnsureTree(cardBody) {
+  if (!cardBody) return;
+  const treeEl = cardBody.querySelector('[data-tree-sid]');
+  if (!treeEl || treeEl.innerHTML) return;
+  const sid = treeEl.getAttribute('data-tree-sid');
+  if (sid != null) treeEl.innerHTML = _dataTreeHtmlForSid(sid);
+}
+
 function dataRenderLeft() {
   const filt = dataFilteredSources();
   const sorted = dataSortedSources(filt);
@@ -1174,33 +1231,9 @@ function dataRenderLeft() {
     return;
   }
 
-  // Build all product cards
+  // Build all product cards (树内容懒渲染，展开时由 _dataEnsureTree 填充)
   let html = '';
   pageSlice.forEach(([sid, src]) => {
-    // Build snapshots_map (URL -> snapshot[]) for buildDataTreeHtml
-    if (!src.snapshots_map) {
-      src.snapshots_map = {};
-      const BASE_URL = 'https://update.nsfocus.com';
-      (src.snapshots || []).forEach(s => {
-        if (s.source_url) {
-          // Strip BASE_URL origin so key matches tree node __pathId (relative path)
-          const urlKey = s.source_url.startsWith(BASE_URL)
-            ? s.source_url.slice(BASE_URL.length)
-            : s.source_url;
-          if (!src.snapshots_map[urlKey]) src.snapshots_map[urlKey] = [];
-          src.snapshots_map[urlKey].push(s);
-        }
-      });
-    }
-    const pt = src.package_type || {};
-    const paths = pt.paths || [];
-    let treeHtml;
-    if (!paths.length) {
-      // Fallback: no paths → render flat version list (old behavior)
-      treeHtml = buildFlatVerTreeHtml(src.snapshots || []);
-    } else {
-      treeHtml = buildDataTreeHtml(pt, src.snapshots_map, typeCN, src.ver_type_map || {}, src.name || '', sid);
-    }
     const { freshness } = dataSourceFlags(src);
     const freshBadge = freshness === 'new' ? ' <span class="badge badge-ok badge-xs">活跃</span>' : (freshness === 'lowfreq' ? ' <span class="badge badge-warn badge-xs">低频</span>' : (freshness === 'idle' ? ' <span class="badge badge-grey badge-xs">沉寂</span>' : ''));
     const cardId = 'dpc_' + sid;
@@ -1213,7 +1246,7 @@ function dataRenderLeft() {
         <button class="btn btn-xs btn-outline shrink0" data-on-click="dataCollectProduct" data-stop data-args='${_dataArgs(sid, src.name || sid)}' data-tip="立即采集此产品">采集</button>
       </div>
       <div class="card-bd pt0 hidden" id="${treeBodyId}" data-action="treeNode" data-card-hd="${cardId}_hd">
-        <div class="py8-4" id="${cardId}_tree">${treeHtml}</div>
+        <div class="py8-4" id="${cardId}_tree" data-tree-sid="${escHtml(String(sid))}"></div>
       </div>
     </div>`;
   });
@@ -1259,6 +1292,8 @@ function productCardToggle(bodyId) {
   var target = document.getElementById(bodyId);
   if (!target) return;
   var isOpen = !target.classList.contains('hidden');
+  // isOpen 为切换前状态（false=当前折叠）。折叠→展开时同步填充该产品的树内容（懒渲染）
+  if (!isOpen) _dataEnsureTree(target);
   target.classList.toggle('hidden', isOpen);
   var card = target.closest('.card');
   if (!card) return;
