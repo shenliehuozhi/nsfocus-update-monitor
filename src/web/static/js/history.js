@@ -44,7 +44,7 @@ async function history(){
   list.forEach(h=>{
     let dels=h.deliveries||[];
     if(!dels.length){
-      html+=`<tr class="bg-subtle"><td>${fmtTZ(h.pushed_at||h.first_seen_at||'',true)}</td><td>—</td><td>${escHtml(h.product_name||'')}</td><td>${typeCN(h.package_type)}</td><td class="max-w380" data-tip="${escHtml(h.file_name||'')}"><span class="code-chip">${escHtml(h.file_name||'')}</span></td><td><span class="badge badge-${h.urgency==='critical'?'err':h.urgency==='high'?'warn':'ok'}">${escHtml(h.urgency||'')}</span></td><td>—</td><td>—</td><td>—</td></tr>`;
+      html+=`<tr class="bg-subtle"><td>${fmtTZ(h.pushed_at||h.first_seen_at||'',true)}</td><td>—</td><td>${escHtml(h.product_name||'')}</td><td>${typeCN(h.package_type)}</td><td class="hist-file" data-tip="${escHtml(h.file_name||'')}"><span class="code-chip">${escHtml(h.file_name||'')}</span></td><td><span class="badge badge-${h.urgency==='critical'?'err':h.urgency==='high'?'warn':'ok'}">${escHtml(h.urgency||'')}</span></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>`;
     }else{
       dels.forEach(d=>{
         // 2026-07-11: channel_name 可能含客户名,格式 "<原渠道名>|Nsf0cus|<客户名>"
@@ -78,12 +78,12 @@ async function history(){
             <td>${escHtml(_custName||d.customer_name||'—')}</td>
             <td>${escHtml(h.product_name||'')}</td>
             <td>${typeCN(pkgType)}</td>
-            <td class="max-w380" data-tip="${escHtml(h.file_name||'')}"><span class="code-chip-muted">${escHtml(h.file_name||'')}</span></td>
+            <td class="hist-file" data-tip="${escHtml(h.file_name||'')}"><span class="code-chip-muted">${escHtml(h.file_name||'')}</span></td>
             <td><span class="badge badge-${h.urgency==='critical'?'err':h.urgency==='high'?'warn':'ok'}">${escHtml(h.urgency||'')}</span></td>
             <td>${channelDisp}</td>
-            <td class="max-w200 ellipsis fs11" data-tip="${escHtml(recipient)}">${escHtml(recipient)}</td>
-            <td><span class="badge ${d.delivery_status==='sent'?'badge-ok':'badge-err'}">${d.delivery_status==='sent'?'✅ 成功':'❌ 失败'}</span>${_histAttachBadge(d)}</td>
-            <td><button class="btn btn-xs btn-primary" data-resend-sid="${h.id}" data-on-click="resendTargeted" data-args='${_dataArgs(h.id, d.channel_id||0, d.customer_id||0, '$el')}'>📤 重推</button></td>
+            <td class="hist-rcpt ellipsis fs11" data-tip="${escHtml(recipient)}">${escHtml(recipient)}</td>
+            <td class="hist-nowrap"><span class="badge ${d.delivery_status==='sent'?'badge-ok':'badge-err'}">${d.delivery_status==='sent'?'✅ 成功':'❌ 失败'}</span>${_histAttachBadge(d)}</td>
+            <td class="hist-nowrap"><button class="btn btn-xs btn-primary" data-resend-sid="${h.id}" data-on-click="resendTargeted" data-args='${_dataArgs(h.id, d.channel_id||0, d.customer_id||0, '$el')}'>📤 重推</button></td>
         </tr>`;
       });
     }
@@ -100,7 +100,7 @@ async function history(){
   const _pgBtn=(dis)=>`class="btn btn-xs btn-outline px2-10${dis?' pager-btn-disabled':''}"`;
   const pager=`<div class="cfg-foot"><span>共 <b class="text-body">${total}</b> 个包 · 第 ${page}/${pages} 页 (每页 200)</span><button ${_pgBtn(page<=1)} data-on-click="histSetPage" data-args='${_dataArgs(page-1)}'>← 上一页</button><button ${_pgBtn(page>=pages)} data-on-click="histSetPage" data-args='${_dataArgs(page+1)}'>下一页 →</button></div>`;
   if(navStale(_seq))return;
-  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">📜 推送历史 <span class="ml-auto muted-12 fw400 flex items-center gap8">${ruleSel}${custSel}${daysSel}<a href="#" data-on-click="history">刷新</a><button class="btn btn-xs btn-outline danger-outline-text" data-on-click="confirmClearHistory">🗑 清空</button></span></div><div class="card-bd pt0"><table><tr><th class="w140">时间</th><th>客户</th><th>产品</th><th>类型</th><th>文件名</th><th>紧急度</th><th>渠道</th><th>收件人</th><th>状态</th><th>操作</th></tr>${html||'<tr><td colspan="10" class="empty">暂无推送记录</td></tr>'}</table>${pager}</div></div>`;
+  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">📜 推送历史 <span class="ml-auto muted-12 fw400 flex items-center gap8">${ruleSel}${custSel}${daysSel}<a href="#" data-on-click="history">刷新</a><button class="btn btn-xs btn-outline danger-outline-text" data-on-click="confirmClearHistory">🗑 清空</button></span></div><div class="card-bd pt0"><div class="tbl-scroll hist-wrap"><table class="hist-tbl"><thead><tr><th class="w140">时间</th><th class="w96">客户</th><th class="w110">产品</th><th class="w120">类型</th><th>文件名</th><th class="w76">紧急度</th><th class="w150">渠道</th><th class="w150">收件人</th><th class="w96">状态</th><th class="w96">操作</th></tr></thead><tbody>${html||'<tr><td colspan="10" class="empty">暂无推送记录</td></tr>'}</tbody></table></div>${pager}</div></div>`;
 }
 
 // 翻页: 只改 page, 保留当前过滤条件
@@ -355,7 +355,7 @@ async function settings(){
           <div class="form-group"><label>通知渠道</label>
             <select class="dd" id="cfg-event-channel">
               <option value="">-- 选择渠道 --</option>
-              ${(cfg.channels||[]).filter(ch=>ch.type!=='email').map(ch=>`<option value="${ch.id}" ${cfg.event_channel_id==ch.id?'selected':''}>${escHtml(ch.name)} (${escHtml(ch.type)})</option>`).join('')}
+              ${(cfg.channels||[]).filter(ch=>ch.type!=='email').map(ch=>`<option value="${ch.id}" ${cfg.event_channel_id==ch.id?'selected':''}>${escHtml(ch.name)} (${escHtml(chTypeName(ch.type))})</option>`).join('')}
             </select>
             <p class="cfg-hint">通知将发送到此渠道（需先在渠道管理中添加）。仅支持企微/钉钉/飞书：邮件渠道已不保存收件人，系统通知会发不出去</p>
           </div>

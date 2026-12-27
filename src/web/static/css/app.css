@@ -1414,3 +1414,20 @@ table thead th{height:36px!important;min-height:0!important;max-height:36px!impo
  .tpl-pv-body{padding:10px}
  .tpl-pv-actions{flex-wrap:wrap}
 }
+
+/* ── 全站可用性优化 2026-12-28：宽表、滚动容器与按钮防折行 ───────────── */
+.w44{width:44px}.w52{width:52px}.w82{width:82px}.w86{width:86px}.w94{width:94px}.w96{width:96px}.w112{width:112px}.w120{width:120px}.w226{width:226px}.min-w96{min-width:96px}
+.tbl-scroll{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.rule-tbl th,.rule-tbl td{padding-left:10px;padding-right:10px}
+.rule-status-cell,.rule-actions-cell,.rule-status-cell .badge{white-space:nowrap}
+.rule-cond-cell{min-width:0}
+.hist-wrap{max-height:calc(100vh - 235px);overflow:auto;border:1px solid var(--border);border-radius:8px}
+.hist-tbl{margin:0}
+.hist-tbl thead th{position:sticky;top:0;z-index:2;background:var(--gray-bg);box-shadow:inset 0 -1px 0 var(--border)}
+.hist-file{max-width:300px}
+.hist-rcpt{max-width:170px}
+.hist-nowrap,.hist-nowrap .badge,.hist-nowrap .btn{white-space:nowrap}
+.data-toolbar{flex-direction:column;align-items:stretch;gap:0;padding:0}
+.data-toolbar-title{padding:11px 16px;border-bottom:1px solid var(--border);font-weight:600;font-size:13px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.data-toolbar-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px}
+.evt-search-group{display:inline-flex;align-items:center;gap:4px;flex-shrink:0}

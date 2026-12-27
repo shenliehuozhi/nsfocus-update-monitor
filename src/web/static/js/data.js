@@ -47,6 +47,7 @@ const CH_TYPE_STYLE = {
   apprise:  {bg:'#f8fafc', fg:'#475569', border:'#e2e7ee', icon:'AP'},
 };
 const CH_TYPE_CN = {email:'邮件',wecom:'企微',dingtalk:'钉钉',feishu:'飞书',apprise:'Apprise'};
+function chTypeName(type){return CH_TYPE_CN[type]||type||'';}
 function chTypeChip(type, withIcon=true){
   const s = CH_TYPE_STYLE[type] || {icon:'•'};
   const cn = CH_TYPE_CN[type] || type;
@@ -672,6 +673,8 @@ async function dataPage() {
 
   let h = `<div class="data-page">
     <div class="data-toolbar">
+      <div class="data-toolbar-title">📊 采集数据 <span class="muted-11 fw400">按产品查看已采集的升级包与发布详情，支持单产品采集或全量采集</span></div>
+      <div class="data-toolbar-controls">
 <div class="data-search-wrap">
         <span class="data-search-icon">🔍</span>
         <input class="data-search" id="dataSearch" placeholder="按所选字段搜索…" value="${escHtml(_dataQuery)}" data-on-input="dataSearchDebounced" data-args='${_dataArgs('$value')}'>
@@ -697,6 +700,7 @@ async function dataPage() {
       <div class="data-meta">
         <button class="btn btn-xs btn-outline" data-on-click="triggerFullCollect" ${isRunning?'disabled':''} data-tip="重新抓取全部产品的全部升级包，耗时较长（约 25 分钟）；采集期间请勿重复触发">${isRunning?'⏳ 采集中':'🔍 全量采集'}</button>
         <span class="data-count-badge">${totalActive} 个产品</span>
+      </div>
       </div>
     </div>
     <div class="data-layout">
@@ -1206,7 +1210,7 @@ function dataRenderLeft() {
       <div class="card-hd pointer" data-action="cardToggle" data-body-id="${treeBodyId}">
         <span class="flex-1 min-w0 ellipsis" data-tip="${escHtml(prodName)}">${escHtml(prodName)}</span>
         ${freshBadge && `<span class="ml-auto">${freshBadge}</span>`}
-        <button class="hover-primary pager-btn" data-on-click="dataCollectProduct" data-stop data-args='${_dataArgs(sid, src.name || sid)}' data-tip="立即采集此产品">采</button>
+        <button class="btn btn-xs btn-outline shrink0" data-on-click="dataCollectProduct" data-stop data-args='${_dataArgs(sid, src.name || sid)}' data-tip="立即采集此产品">采集</button>
       </div>
       <div class="card-bd pt0 hidden" id="${treeBodyId}" data-action="treeNode" data-card-hd="${cardId}_hd">
         <div class="py8-4" id="${cardId}_tree">${treeHtml}</div>
@@ -1569,14 +1573,14 @@ function dataRenderRight(sch, p, info) {
   let html = `<div class="feed-list">
 <div class="feed-hd">
   <div class="feed-cell feed-arrow-hd feed-arrow-w"></div>
-  <div class="feed-cell w180 shrink0 muted-11 fw600">类型</div>
-  <div class="feed-cell w84 shrink0 muted-11 fw600" data-tip="紧急程度根据描述关键词判定：🔴 critical=高危/严重/critical/远程代码执行/紧急，⚠️ high=中危/high/漏洞/绕过，ℹ️ normal=其他">紧急度</div>
-  <div class="feed-cell w72 shrink0 muted-11 fw600" data-tip="基于发布时间的活跃状态：30天内=活跃，1年内=低频，更久=沉寂">状态</div>
-  <div class="feed-cell w160 shrink0 muted-11 fw600 ellipsis">产品名称</div>
-  <div class="feed-cell flex-1 min-w160 muted-11 fw600 pl16 ellipsis">版本</div>
-  <div class="feed-cell flex-1 min-w200 muted-11 fw600 ellipsis">文件</div>
-  <div class="feed-cell w116 shrink0 muted-11 fw600 ellipsis">发布时间</div>
-  <div class="feed-cell w130 shrink0 muted-11 fw600">操作</div>
+  <div class="feed-cell w120 shrink0 muted-11 fw600">类型</div>
+  <div class="feed-cell w76 shrink0 muted-11 fw600" data-tip="紧急程度根据描述关键词判定：🔴 critical=高危/严重/critical/远程代码执行/紧急，⚠️ high=中危/high/漏洞/绕过，ℹ️ normal=其他">紧急度</div>
+  <div class="feed-cell w64 shrink0 muted-11 fw600" data-tip="基于发布时间的活跃状态：30天内=活跃，1年内=低频，更久=沉寂">状态</div>
+  <div class="feed-cell w120 shrink0 muted-11 fw600 ellipsis">产品名称</div>
+  <div class="feed-cell flex-1 min-w96 muted-11 fw600 pl16 ellipsis">版本</div>
+  <div class="feed-cell flex-1 min-w140 muted-11 fw600 ellipsis">文件</div>
+  <div class="feed-cell w100 shrink0 muted-11 fw600 ellipsis">发布时间</div>
+  <div class="feed-cell w112 shrink0 muted-11 fw600">操作</div>
 </div>`;
 
   pageSlice.forEach(r => {
@@ -1600,14 +1604,14 @@ function dataRenderRight(sch, p, info) {
     const rid = 'fr_' + r.id;
     html += `<div class="feed-row ${rowClass}" id="${rid}" data-sid="${escHtml(r._sid)}" data-id="${r.id}" data-snap-id="${r.id}">
   <div class="feed-cell feed-arrow feed-arrow-w" data-on-click="dataRightToggleRow" data-args='${_dataArgs(rid)}'>▶</div>
-  <div class="feed-cell w180 shrink0 ellipsis" ${colStyle}><span class="badge snap-type-badge" data-tip="${escHtml(typeLabel)}">${typeLabel}</span></div>
-  <div class="feed-cell w84 shrink0" ${colStyle}>${urgencyBadge}</div>
-  <div class="feed-cell w72 shrink0" ${colStyle}>${statusBadge(r.status)}</div>
-  <div class="feed-cell w160 shrink0 ellipsis" data-tip="${escHtml(r._srcName)}">${r._srcName}</div>
-  <div class="feed-cell flex-1 min-w160 pl16 ellipsis" data-tip="${escHtml(r.package_version || chainVer || '')}">${escHtml(r.package_version || chainVer || '')}</div>
-  <div class="feed-cell flex-1 min-w200 ellipsis" data-tip="${escHtml(r.file_name || '')}">${escHtml(r.file_name || '')}</div>
-  <div class="feed-cell w116 shrink0 fs12 ellipsis" data-tip="${escHtml(fmtTZ(r.published_at, true))}">${fmtTZ(r.published_at, true)}</div>
-  <div class="feed-cell w130 shrink0 nowrap">
+  <div class="feed-cell w120 shrink0 ellipsis" ${colStyle}><span class="badge snap-type-badge" data-tip="${escHtml(typeLabel)}">${typeLabel}</span></div>
+  <div class="feed-cell w76 shrink0" ${colStyle}>${urgencyBadge}</div>
+  <div class="feed-cell w64 shrink0" ${colStyle}>${statusBadge(r.status)}</div>
+  <div class="feed-cell w120 shrink0 ellipsis" data-tip="${escHtml(r._srcName)}">${r._srcName}</div>
+  <div class="feed-cell flex-1 min-w96 pl16 ellipsis" data-tip="${escHtml(r.package_version || chainVer || '')}">${escHtml(r.package_version || chainVer || '')}</div>
+  <div class="feed-cell flex-1 min-w140 ellipsis" data-tip="${escHtml(r.file_name || '')}">${escHtml(r.file_name || '')}</div>
+  <div class="feed-cell w100 shrink0 fs12 ellipsis" data-tip="${escHtml(fmtTZ(r.published_at, true))}">${fmtTZ(r.published_at, true)}</div>
+  <div class="feed-cell w112 shrink0 nowrap">
     <div class="data-right-actions" >
       <button class="btn btn-xs btn-soft-primary" data-on-click="dataRightGoto" data-args='${_dataArgs(r._sid, JSON.stringify(r._chain || []))}'>跳转</button>
       <button class="btn btn-xs btn-soft-success" data-on-click="showPushModal" data-args='${_dataArgs(r.id, r._srcName, (r._chain && r._chain.length >= 2) ? r._chain[r._chain.length - 2] : r.version_branch || '', (r._chain && r._chain.length > 0) ? r._chain[r._chain.length - 1] : r.package_type || '', JSON.stringify(r._chain || []))}'>推送</button>

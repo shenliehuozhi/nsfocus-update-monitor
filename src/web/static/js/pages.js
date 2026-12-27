@@ -986,16 +986,16 @@ async function subscriptions(){
   _rulePushStats=(pushR&&pushR.code===0&&pushR.data)?{}:null;
   if(_rulePushStats)((pushR.data.items)||[]).forEach(it=>{_rulePushStats[String(it.id)]=it;});
   PROD=(oR.data||[]);if(!PROD.length)PROD=['WEB应用防护系统(WAF)','网络入侵防护系统(IPS)','网络入侵检测系统(IDS)','远程安全评估系统(RSAS)','下一代防火墙(NF/SG)','绿盟综合威胁探针(UTS)'];
-  let chOpts=channels.map(c=>`<option value="${c.id}">${escHtml(c.name)} (${escHtml(c.type)})</option>`).join('');
+  let chOpts=channels.map(c=>`<option value="${c.id}">${escHtml(c.name)} (${escHtml(chTypeName(c.type))})</option>`).join('');
 
-let rows=rules.map(r=>{let f=r.filter_conditions||{};let digestLabel={'weekly':'每周','monthly':'每月','quarterly':'每季'}[r.digest_mode]||'即时';let rb=r.notify_rollback!==0?'📢':'';let chains=f.chains||[];let isAll=!chains.length&&!(f.products||[]).length&&!(f.versions||[]).length&&!(f.package_types||[]).length;let condHtml=isAll?'<span class="text-primary fw600">📡 全部产品</span>':(chains.length>0?chains.map(c=>{let pathStr=c.chain.join(' › ');let isLeaf=c.match!=='subtree';let staleBadge=isChainStale(c.chain, c.match)?chainWarnBadge(c.chain, c.match):'';return `<span class="pill-tip" data-tip="${escHtml(pathStr)}\n匹配: ${isLeaf ? 'leaf (精确到该节点)' : 'subtree (含子节点)'}">${staleBadge}<span class="cond-pill tree-tag"><span class="tree-label">${escHtml(pathStr)}</span><span class="match-badge-sm ${isLeaf?'match-leaf':'match-sub'}">${isLeaf?'leaf':'sub'}</span></span></span>`;}).join(''):`<span class="text-muted">—</span>`);let cust=list.find(c=>c.id==r.customer_id);let custName=cust?escHtml(cust.name):'<span class="text-muted">—</span>';let custEmail=cust&&cust.email?'<span class="muted-11 d-block ellipsis" data-tip="'+escHtml(cust.email)+'">'+escHtml(cust.email)+'</span>':'<span class="muted-11">—</span>';return `<tr class="${r.enabled?'':'rule-row-off'}"><td class="muted-12-w50">${r.id}</td><td class="rule-status-cell"><span class="badge ${r.enabled?'badge-ok':'badge-grey'} pointer" data-on-click="toggleRule" data-args='${_dataArgs(r.id)}' data-tip="点击${r.enabled?'停用':'启用'}规则">${r.enabled?'● 启用':'⏸ 已停用'}</span></td><td class="max-w140 ellipsis">${r.enabled?'':'<span class="rule-off-chip">已停用</span>'}${rb} ${escHtml(r.name)}</td><td class="max-w130 ellipsis fs11"><div class="ellipsis" data-tip="${custName}">${custName}</div>${custEmail}</td><td class="max-w320 fs11 lh15">${_notifyGroupsHtml(r)}</td><td class="fs11 max-w200 overflow-visible">${condHtml}</td><td class="nowrap-11">${_rulePushCell(r.id)}</td><td class="nowrap-11">${digestLabel}</td><td class="nowrap-11">${renderRuleTemplateSummary(r,channels)}</td><td class="nowrap-11">${escHtml(r.valid_until||'—')}</td><td class="rule-actions-cell"><button class="btn btn-xs btn-outline" data-on-click="openRModal" data-args='${_dataArgs(r.id)}'>编辑</button> <button class="btn btn-danger btn-xs" data-on-click="delRule" data-args='${_dataArgs(r.id)}'>删除</button></td></tr>`;}).join('');
+let rows=rules.map(r=>{let f=r.filter_conditions||{};let digestLabel={'weekly':'每周','monthly':'每月','quarterly':'每季'}[r.digest_mode]||'即时';let rb=r.notify_rollback!==0?'📢':'';let chains=f.chains||[];let isAll=!chains.length&&!(f.products||[]).length&&!(f.versions||[]).length&&!(f.package_types||[]).length;let condHtml=isAll?'<span class="text-primary fw600">📡 全部产品</span>':(chains.length>0?chains.map(c=>{let pathStr=c.chain.join(' › ');let isLeaf=c.match!=='subtree';let staleBadge=isChainStale(c.chain, c.match)?chainWarnBadge(c.chain, c.match):'';return `<span class="pill-tip" data-tip="${escHtml(pathStr)}\n匹配方式: ${isLeaf ? '精确到该节点' : '含子节点'}">${staleBadge}<span class="cond-pill tree-tag"><span class="tree-label">${escHtml(pathStr)}</span><span class="match-badge-sm ${isLeaf?'match-leaf':'match-sub'}">${isLeaf?'精确':'含子级'}</span></span></span>`;}).join(''):`<span class="text-muted">—</span>`);let cust=list.find(c=>c.id==r.customer_id);let custName=cust?escHtml(cust.name):'<span class="text-muted">—</span>';let custEmail=cust&&cust.email?'<span class="muted-11 d-block ellipsis" data-tip="'+escHtml(cust.email)+'">'+escHtml(cust.email)+'</span>':'<span class="muted-11">—</span>';return `<tr class="${r.enabled?'':'rule-row-off'}"><td class="muted-12-w50">${r.id}</td><td class="rule-status-cell"><span class="badge ${r.enabled?'badge-ok':'badge-grey'} pointer" data-on-click="toggleRule" data-args='${_dataArgs(r.id)}' data-tip="点击${r.enabled?'停用':'启用'}规则">${r.enabled?'● 启用':'⏸ 已停用'}</span></td><td class="ellipsis">${r.enabled?'':'<span class="rule-off-chip">已停用</span>'}${rb} ${escHtml(r.name)}</td><td class="max-w130 ellipsis fs11"><div class="ellipsis" data-tip="${custName}">${custName}</div>${custEmail}</td><td class="fs11 lh15">${_notifyGroupsHtml(r)}</td><td class="fs11 rule-cond-cell">${condHtml}</td><td class="nowrap-11">${_rulePushCell(r.id)}</td><td class="nowrap-11">${digestLabel}</td><td class="nowrap-11">${renderRuleTemplateSummary(r,channels)}</td><td class="nowrap-11">${escHtml(r.valid_until||'—')}</td><td class="rule-actions-cell"><button class="btn btn-xs btn-outline" data-on-click="openRModal" data-args='${_dataArgs(r.id)}'>编辑</button> <button class="btn btn-danger btn-xs" data-on-click="delRule" data-args='${_dataArgs(r.id)}'>删除</button></td></tr>`;}).join('');
   if(navStale(_seq))return;
   const firstCollectBanner=_subsNeedFirstCollect
     ? `<div class="warn-banner"><span class="fs16">⚠️</span><div class="flex-1">${_subsCollectRunning
         ? '首次采集正在进行中：请等本轮采集完成后再创建订阅规则，否则会把全部存量包当作新增批量推送。'
         : '尚未完成首次采集：现在创建订阅规则，会把首轮采集到的全部存量包当作新增一次性推送。请先执行一次全量采集，等待完成后再创建规则。'}</div><button class="btn btn-xs btn-outline shrink0" data-on-click="showPage" data-args='${_dataArgs('data')}'>前往采集数据</button></div>`
     : '';
-  document.getElementById('app').innerHTML=`${firstCollectBanner}<div class="card"><div class="card-hd">📋 订阅规则 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openRModal">+ 创建规则</button></div><div class="card-bd"><table class="table-fixed w-full"><tr><th class="w50">ID</th><th class="w60">状态</th><th class="w150">名称</th><th class="w130">客户 / 收件人</th><th class="w320">通知对象</th><th class="w220">订阅条件</th><th class="w140">命中 / 最近（近30天）</th><th class="w70">推送</th><th class="w90">通知模板</th><th class="w100">有效期</th><th class="w100">操作</th></tr>${rows||'<tr><td colspan="11" class="empty">暂无规则</td></tr>'}</table></div></div>`;
+  document.getElementById('app').innerHTML=`${firstCollectBanner}<div class="card"><div class="card-hd">📋 订阅规则 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openRModal">+ 创建规则</button></div><div class="card-bd"><div class="tbl-scroll"><table class="table-fixed w-full rule-tbl"><thead><tr><th class="w44">ID</th><th class="w76">状态</th><th class="w130">名称</th><th class="w120">客户 / 收件人</th><th class="w226">通知对象</th><th>订阅条件</th><th class="w94" data-tip="近 30 天命中次数与最近推送时间">命中 / 最近</th><th class="w52">推送</th><th class="w96">通知模板</th><th class="w86">有效期</th><th class="w96">操作</th></tr></thead><tbody>${rows||'<tr><td colspan="11" class="empty">暂无规则</td></tr>'}</tbody></table></div></div>`;
 
   window._custs=list;window._chOpts=chOpts;window._chData=channels;}
 
@@ -1455,8 +1455,8 @@ function renderChainSelList(chains, plain) {
     const isLeaf = c.match !== 'subtree';
     const staleBadge = isChainStale(c.chain, c.match) ? chainWarnBadge(c.chain, c.match) : '';
     const matchHtml = isLeaf
-      ? `<span class="chip-primary-xs">leaf（仅当前节点）</span>`
-      : `<span class="chip-warn-xs">sub（包含子节点）</span>`;
+      ? `<span class="chip-primary-xs">精确（仅当前节点）</span>`
+      : `<span class="chip-warn-xs">含子级（包含子节点）</span>`;
     return `<div class="tree-row">
       <span class="flex-1 min-w0 text-gray-muted break-all">${escHtml(pathStr)}</span>
       ${matchHtml}${staleBadge}
@@ -1503,7 +1503,7 @@ function renderCondPills() {
   chains.forEach((c, i) => {
     const pathStr = c.chain.join(' › ');
     const isLeaf = c.match !== 'subtree';
-    const matchLabel = isLeaf ? 'leaf' : 'sub';
+    const matchLabel = isLeaf ? '精确' : '含子级';
     const staleBadge = isChainStale(c.chain, c.match) ? chainWarnBadge(c.chain, c.match) : '';
     const pill = document.createElement('div');
     pill.className = 'cond-pill';
@@ -1592,7 +1592,7 @@ function renderNotifyTargets(){
 
   const selRobots=robots.filter(c=>sel.includes(c.id));
   robotEl.innerHTML=selRobots.length?selRobots.map(c=>`<div class="obj-row obj-row-on">
-      <span class="obj-name" data-tip="${escHtml(c.name)} #${c.id}">${escHtml(c.name)} <span class="obj-meta">(${escHtml(c.type)}) #${c.id}</span></span>
+      <span class="obj-name" data-tip="${escHtml(c.name)} #${c.id}">${escHtml(c.name)} <span class="obj-meta">(${escHtml(chTypeName(c.type))}) #${c.id}</span></span>
       <select class="sel-sm dd obj-tpl" data-cid="${c.id}" data-field="template" data-on-change="onChanFieldChange" data-args='${_dataArgs(c.id, 'template', '$value')}' data-tip="机器人模板">${getTplOptsForChannel(c.type)}</select>
       <button type="button" class="btn btn-xs btn-outline shrink0" data-on-click="openTplPreview" data-args='${_dataArgs(c.id)}' data-tip="预览该模板的通知效果">👁 预览</button>
       <button type="button" class="email-chip-x" data-on-click="removeRobotChan" data-args='${_dataArgs(c.id)}' data-tip="移除">×</button>
@@ -1615,7 +1615,7 @@ function renderNotifyTargets(){
   if(robotMenu){
     const picked=new Set(sel);
     const avail=robots.filter(c=>!picked.has(c.id));
-    robotMenu.innerHTML=avail.length?avail.map(c=>`<button type="button" class="pick-item" data-on-click="addRobotChan" data-args='${_dataArgs(c.id)}'><span class="ellipsis">${escHtml(c.name)} <span class="obj-meta">(${escHtml(c.type)}) #${c.id}</span></span></button>`).join('')
+    robotMenu.innerHTML=avail.length?avail.map(c=>`<button type="button" class="pick-item" data-on-click="addRobotChan" data-args='${_dataArgs(c.id)}'><span class="ellipsis">${escHtml(c.name)} <span class="obj-meta">(${escHtml(chTypeName(c.type))}) #${c.id}</span></span></button>`).join('')
       :`<div class="muted-11 p8">${robots.length?'机器人渠道已全部添加':'还没有机器人渠道，请先在「通知渠道」页创建'}</div>`;
   }
 
@@ -2049,7 +2049,7 @@ async function openRModal(id){
   if(!chOpts){
     const[cR,custR]=await Promise.all([api('/channels'),api('/customers')]);
     const chans=cR.data||[];
-    chOpts=chans.map(c=>`<option value="${c.id}">${escHtml(c.name)} (${escHtml(c.type)})</option>`).join('');
+    chOpts=chans.map(c=>`<option value="${c.id}">${escHtml(c.name)} (${escHtml(chTypeName(c.type))})</option>`).join('');
     window._chOpts=chOpts;
     window._chData=chans; // [{id,name,type},...]
     if(custR?.data)window._custs=custR.data;

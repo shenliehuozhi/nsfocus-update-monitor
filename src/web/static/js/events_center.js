@@ -82,8 +82,10 @@ function _eventsToolbarHtml(scope){
       <option value="acked">已读未解决</option>
       <option value="resolved">已解决</option>
     </select>
-    <input id="${scope}Q" class="input-sm evt-search-input" placeholder="搜索标题/内容/IP" data-on-keydown="eventsSearch" data-key="Enter" data-args='${_dataArgs(scope)}'>
-    <button class="btn btn-xs btn-primary" data-on-click="eventsSearch" data-args='${_dataArgs(scope)}'>搜索</button>
+    <span class="evt-search-group">
+      <input id="${scope}Q" class="input-sm evt-search-input" placeholder="搜索标题/内容/IP" data-on-keydown="eventsSearch" data-key="Enter" data-args='${_dataArgs(scope)}'>
+      <button class="btn btn-xs btn-primary" data-on-click="eventsSearch" data-args='${_dataArgs(scope)}'>搜索</button>
+    </span>
     <button class="btn btn-xs btn-outline ml-auto" data-on-click="eventsAckCurrent" data-args='${_dataArgs(scope)}' data-tip="按当前严重度和时间范围，把未确认事件批量标记为已读（不代表问题已解决）">批量确认</button>
     <button class="btn btn-xs btn-soft-primary" data-on-click="eventsResolveCurrent" data-args='${_dataArgs(scope)}' data-tip="按当前严重度和时间范围，把未解决事件标记为已解决">批量解决</button>
     <button class="btn btn-xs btn-outline" data-on-click="eventsReload" data-args='${_dataArgs(scope)}'>🔄 刷新</button>
@@ -312,7 +314,7 @@ async function _loadEventsPanel(scope){
     state.loadedOnce = true;
     return;
   }
-  body.innerHTML = renderEventsTable(events, scope);
+  body.innerHTML = '<div class="tbl-scroll">' + renderEventsTable(events, scope) + '</div>';
   const start = offset + 1;
   const end = Math.min(offset + events.length, total);
   if(countEl) countEl.textContent = '(共 ' + total + ' 条)';
@@ -406,7 +408,7 @@ function renderEventsTableRow(e, scope){
     productCell = `<div class="muted-10 ellipsis" data-tip="${escHtml(ctx)}">${escHtml(m.log_file || 'log')}${ctx ? ' · ' + escHtml(ctx.slice(0, 48)) : ''}</div>`;
   }
   const channelCell = e.channel_type
-    ? `<div>${escHtml(e.channel_type)}</div>`
+    ? `<div>${escHtml(typeof chTypeName==='function'?chTypeName(e.channel_type):e.channel_type)}</div>`
     + (e.channel_id ? `<div class="muted-10 mt2">#${e.channel_id}</div>` : '')
     + (e.customer_id ? `<div class="muted-10">客户 ${e.customer_id}</div>` : '')
     : '<span class="text-muted">—</span>';
@@ -454,7 +456,7 @@ function renderEventsTableRow(e, scope){
   return `<tr class="evt-row${isUnread?' evt-row-'+sevTone:''}" data-on-click="toggleEventsTableRow" data-args='${_dataArgs(e.id)}' data-tip="点击展开详情">
     <td class="log-ts-lg">${escHtml(serverTime(e.created_at, true))}</td>
     <td class="p8"><span class="sev-pill sev-${sevTone}">${sevIcon} ${escHtml(e.severity)}</span></td>
-    <td class="p8 muted-11">${escHtml(t)}</td>
+    <td class="p8 muted-11"><span data-tip="${escHtml(t)}">${escHtml(EVENT_TYPE_LABELS[t]||t)}</span></td>
     <td class="p8 text-body txt-clip">${escHtml(title)}</td>
     <td class="p8 text-body fs11">${productCell}</td>
     <td class="p8 text-body fs11">${channelCell}</td>
