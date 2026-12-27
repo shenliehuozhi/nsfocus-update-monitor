@@ -100,13 +100,13 @@ def deliver_event(finding: dict, log=None) -> None:
         if resp.status_code == 200:
             data = resp.json()
             if data.get('skipped'):
-                log.debug(f"Log alert deduped: {finding.get('keyword')}")
+                log.debug(f"Log alert deduped: {finding.get('keyword')} [EVT:event_reporter]")
             else:
-                log.info(f"Log alert sent: [{finding.get('error_type')}] {finding.get('keyword')}")
+                log.info(f"Log alert sent: [{finding.get('error_type')}] {finding.get('keyword')} [EVT:event_reporter]")
         else:
-            log.warning(f"Log alert HTTP {resp.status_code}: {resp.text[:100]}")
+            log.warning(f"Log alert HTTP {resp.status_code}: {resp.text[:100]} [EVT:event_reporter]")
     except _requests.exceptions.ReadTimeout:
-        log.warning(f"Log alert ingest slow (read timeout): {finding.get('keyword')}")
+        log.warning(f"Log alert ingest slow (read timeout): {finding.get('keyword')} [EVT:event_reporter]")
     except Exception:
         from src.core.event_handler import emit_log_error
         emit_log_error(

@@ -274,7 +274,8 @@ def fetch_packages():
             raise SessionExpiredError('Session invalid (login page redirect)')
         html = resp.text
     except SessionExpiredError as e:
-        logger.warning(f'diff fetch session expired: {e}')
+        # 已直接返回 401 提示用户，不再作为全局「认证错误」事件重复告警
+        logger.warning(f'diff fetch session expired: {e} [EVT:diff_session_expired]')
         return jsonify({'code': 401, 'message': 'PHPSESSID 已过期, 请在「Session 管理」中更新'}), 401
     except Exception as e:
         logger.error(f'diff fetch failed for {full_url}: {e}')

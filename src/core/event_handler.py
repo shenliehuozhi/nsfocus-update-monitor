@@ -830,7 +830,7 @@ def emit_session_expired(session_id: int, purpose: str, collect_mode: str, reaso
     result = _deliver_event(channel, '绿盟监控 - Session 失效', message_text,
                             tag='Session expired')
     if result is not None and result.success:
-        logger.info(f'Session expired notification sent: sid={session_id} ({purpose}{collect_tag})')
+        logger.info(f'Session expired notification sent: sid={session_id} ({purpose}{collect_tag}) [EVT:session_expired_notified]')
 
 
 def emit_log_error(log_file: str, error_type: str, keyword: str,

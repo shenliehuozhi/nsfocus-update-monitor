@@ -16,6 +16,24 @@ def test_evt_marker_lines_are_ignored_by_scanner():
         '2026-12-27 13:00:00 [ERROR] monitor.email: '
         '[EMAIL] SMTP auth failed: 535 bad [EVT:smtp_auth_failed]'
     )
+    # Session 过期链路：Quick 已迁移上报，备份切换仅降级不告警，通知成功行不再回扫
+    assert _is_ignored_line(
+        '2026-12-27 13:00:00 [ERROR] monitor.scheduler: '
+        'Quick IPS: Session expired [EVT:quick_session_expired]'
+    )
+    assert _is_ignored_line(
+        '2026-12-27 13:00:00 [WARNING] monitor.scheduler: '
+        'Full [IPS]: session expired, trying backup session [EVT:session_failover]'
+    )
+    assert _is_ignored_line(
+        '2026-12-27 13:00:00 [INFO] monitor.event_handler: '
+        'Session expired notification sent: sid=21 (collect) [EVT:session_expired_notified]'
+    )
+    # 投递结果日志本身不能再被扫描成新告警（避免自激循环）
+    assert _is_ignored_line(
+        '2026-12-27 13:00:00 [INFO] monitor.event_reporter: '
+        'Log alert sent: [采集错误] collection failed [EVT:event_reporter]'
+    )
     # 未迁移的普通文本错误仍由 scanner 兜底
     assert not _is_ignored_line(
         '2026-12-27 13:00:00 [ERROR] monitor.scheduler: boom'

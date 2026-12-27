@@ -914,7 +914,15 @@ def run_now(mode: str = 'delta', progress_callback=None) -> dict:
 
     except Exception as e:
         import traceback
-        logger.error(f'Collection failed: {e}\n{traceback.format_exc()}')
+        logger.error(f'Collection failed: {e}\n{traceback.format_exc()} [EVT:collection_failed]')
+        try:
+            from src.core.event_reporter import report_log_event
+            report_log_event(
+                'app.log', '采集错误', 'collection failed',
+                context=f'Collection failed: {e}',
+                source='scheduler.run_collection')
+        except Exception:
+            pass
         summary['status'] = 'error'
         summary['errors'].append(str(e)[:200])
         _merge_progress_errors(summary)
@@ -1066,7 +1074,15 @@ def _collect_quick(existing_sources: dict, cookie: str, emit) -> list:
             # 直接冒泡到 run_now,由上层标记 session 并中止本轮。
             raise
         except SessionExpiredError:
-            logger.error(f'Quick {name}: Session expired')
+            logger.error(f'Quick {name}: Session expired [EVT:quick_session_expired]')
+            try:
+                from src.core.event_reporter import report_log_event
+                report_log_event(
+                    'app.log', '认证错误', 'Session expired',
+                    context=f'Quick {name}: Session expired',
+                    source='scheduler.quick_collect')
+            except Exception:
+                pass
             emit('collecting', product=name, version='SESSION EXPIRED')
             _progress['errors'].append(f'{name}: Session expired')
         except Exception as e:
@@ -1148,9 +1164,19 @@ def _collect_full(existing_sources: dict, sessions: list, cookie: str, emit) -> 
                 if session_idx < len(sessions):
                     current_cookie = sessions[session_idx]['cookie_value']
                     _collector._set_cookie(current_cookie)
-                    logger.warning(f'Full [{name}]: session expired, trying backup session')
+                    # 切到备份 session 属正常降级，不产生告警事件
+                    logger.warning(f'Full [{name}]: session expired, trying backup session [EVT:session_failover]')
                 else:
                     update_status(sessions[0]['id'], 'expired')
+                    logger.error(f'Full [{name}]: all sessions expired [EVT:all_sessions_expired]')
+                    try:
+                        from src.core.event_reporter import report_log_event
+                        report_log_event(
+                            'app.log', '认证错误', 'Session expired',
+                            context=f'Full [{name}]: all sessions expired',
+                            source='scheduler.full_collect')
+                    except Exception:
+                        pass
                     _progress['errors'].append(f'{name}: all sessions expired')
                     emit('collecting', product=name, version='ALL SESSIONS EXPIRED')
                     break
