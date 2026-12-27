@@ -1431,3 +1431,42 @@ table thead th{height:36px!important;min-height:0!important;max-height:36px!impo
 .data-toolbar-title{padding:11px 16px;border-bottom:1px solid var(--border);font-weight:600;font-size:13px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .data-toolbar-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px}
 .evt-search-group{display:inline-flex;align-items:center;gap:4px;flex-shrink:0}
+
+
+/* ── 移动端适配：宽表容器内滚动 + 卡片头/工具条换行 + 数据页堆叠 ───────── */
+@media (max-width:768px){
+  .card-hd{flex-wrap:wrap}
+  .card-hd .flex,.card-hd > .ml-auto{flex-wrap:wrap;max-width:100%}
+  .card-hd .ml-auto{margin-left:0}
+  .card-bd > .flex{flex-wrap:wrap}
+  .card-bd > .flex > .ml-auto{flex-wrap:wrap;max-width:100%;margin-left:0}
+  .card-hd select,.card-bd > .flex select{max-width:100%}
+  .tbl-scroll{max-width:100%}
+  .tbl-scroll > table{min-width:720px}
+  .tbl-scroll > table.tbl-ses{min-width:680px}
+  .tbl-scroll > table.tbl-ch{min-width:560px}
+  .tbl-scroll > table.tbl-cust{min-width:820px}
+  .tbl-scroll > table.rule-tbl{min-width:1360px}
+  .tbl-scroll > table.hist-tbl{min-width:1080px}
+  .tbl-scroll > table.tbl-prod{min-width:920px}
+  .tbl-scroll > table.table-base{min-width:1120px}
+  .hist-wrap{max-height:65vh}
+  .obs-scroll > table{min-width:480px}
+  .obs-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .obs-kpis .stat{padding:10px 12px}
+  .obs-kpis .stat .num{font-size:20px}
+  .obs-kpis .obs-sub{font-size:10px;line-height:1.4}
+  .data-layout{flex-direction:column;height:auto;gap:8px}
+  #dataLeft{width:100%;max-height:38vh}
+  .data-right-wrap{width:100%;overflow:visible}
+  .data-right-body{max-height:62vh;overflow:auto}
+  .data-toolbar-title{padding:9px 12px}
+  .data-toolbar-controls{padding:8px 10px;gap:6px}
+  .data-search-wrap{min-width:0;flex-basis:100%}
+  .w420{max-width:94vw}
+  .modal-card-760,.modal-card-960-col{max-width:96vw}
+  .modal-overlay,.overlay-998{padding:10px}
+  .overlay-998 .card{max-width:100%}
+  .grid2{grid-template-columns:1fr}
+  .confirm-box-lg{max-width:96vw}
+}

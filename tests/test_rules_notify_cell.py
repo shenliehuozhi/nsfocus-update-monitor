@@ -102,6 +102,6 @@ def test_rules_table_uses_notify_groups_helper():
     from tests.frontend_source import js_source
     source = js_source()
     assert 'function _notifyGroupsHtml' in source
-    assert '<td class="max-w320 fs11 lh15">${_notifyGroupsHtml(r)}</td>' in source
+    assert '<td class="fs11 lh15">${_notifyGroupsHtml(r)}</td>' in source
     css = (WEB / 'static/css/app.css').read_text(encoding='utf-8')
     assert '.attach-limit-warn{' in css

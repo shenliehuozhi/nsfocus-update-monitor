@@ -123,7 +123,7 @@ async function sessions(){
     </div>
   </div>
 
-  <table><tr><th>ID</th><th>类型</th><th data-tip="活跃=可用且心跳正常 | 失效=已过期或被污染 | 未知=从未验证">状态 ↕</th><th data-tip="正常=心跳OK | 过期=302跳转/失效 | 污染=访问过虚拟化上传页面，上下文被Vm格式干扰 | 错误=网络问题">心跳 ↕</th><th>最近心跳</th><th>次数</th><th>最后有效</th><th>过期</th><th>操作</th></tr>${rows||'<tr><td colspan="9" class="empty">暂无</td></tr>'}</table></div></div>
+  <div class="tbl-scroll"><table class="tbl-ses"><tr><th>ID</th><th>类型</th><th data-tip="活跃=可用且心跳正常 | 失效=已过期或被污染 | 未知=从未验证">状态 ↕</th><th data-tip="正常=心跳OK | 过期=302跳转/失效 | 污染=访问过虚拟化上传页面，上下文被Vm格式干扰 | 错误=网络问题">心跳 ↕</th><th>最近心跳</th><th>次数</th><th>最后有效</th><th>过期</th><th>操作</th></tr>${rows||'<tr><td colspan="9" class="empty">暂无</td></tr>'}</table></div></div></div>
   <div id="hbModal"></div>`;}
 window._sesPurpose='collect';window._sesMode='standard';
 
@@ -301,7 +301,7 @@ let rows=chList.map(c=>{let extra='';if(c.type==='email'&&c.config){extra=`<br><
   const testLogBtn=`<button class="btn btn-xs btn-outline" data-on-click="showTestLog" data-args='${_dataArgs(c.id, c.name)}'>📋 日志</button>`;
   return `<tr><td class="muted-12-w50">${c.id}</td><td>${escHtml(c.name)}${extra}</td><td>${chTypeChip(c.type)}</td><td><span class="badge badge-${c.is_active?'ok':'err'}">${c.is_active?'启用':'停用'}</span></td><td><button class="btn btn-xs btn-outline" data-on-click="openChModal" data-args='${_dataArgs(c.id)}'>编辑</button> <button class="btn btn-xs btn-success" data-on-click="testCh" data-args='${_dataArgs(c.id, c.type)}'>测试</button> ${testLogBtn} <button class="btn btn-xs btn-outline" data-on-click="delCh" data-args='${_dataArgs(c.id)}'>删除</button></td></tr>`;}).join('');
   if(navStale(_seq))return;
-  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">📡 通知渠道 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openChModal">+ 添加渠道</button></div><div class="card-bd"><table><tr><th class="w50">ID</th><th>名称</th><th>类型</th><th>状态</th><th>操作</th></tr>${rows||'<tr><td colspan="5" class="empty">暂无渠道</td></tr>'}</table></div></div>`;}
+  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">📡 通知渠道 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openChModal">+ 添加渠道</button></div><div class="card-bd"><div class="tbl-scroll"><table class="tbl-ch"><tr><th class="w50">ID</th><th>名称</th><th>类型</th><th>状态</th><th>操作</th></tr>${rows||'<tr><td colspan="5" class="empty">暂无渠道</td></tr>'}</table></div></div></div>`;}
 function chTypeCh(){
   const t=document.getElementById('cht').value,d=document.getElementById('chcfg');
   d.innerHTML=t==='email'?`
@@ -607,7 +607,7 @@ async function customers(){
 
   let rows=list.map(c=>`<tr><td class="muted-12-w50">${c.id}</td><td>${esc(c.name)}</td><td>${esc(c.company||'')}</td><td>${esc(c.email||'')}</td><td class="fs11">${escHtml((c.owned_products||[]).map(_assetLabel).join(', '))}</td><td class="nowrap-11">${_custPushCell(c.id)}</td><td>${c.attachment_max_mb?'<span class="muted-11">附件≤'+c.attachment_max_mb+'MB</span>':''}</td><td><button class="btn btn-xs btn-outline" data-on-click="openSvcReport" data-args='${_dataArgs(c.id, c.name)}'>报告</button> <button class="btn btn-xs btn-outline" data-on-click="openCModal" data-args='${_dataArgs(c.id, c.name, c.company||'', c.email||'', c.phone||'', c.owned_products||[], c.attachment_max_mb||0)}'>编辑</button> <button class="btn btn-danger btn-xs" data-on-click="delC" data-args='${_dataArgs(c.id)}'>删除</button></td></tr>`).join('');
   if(navStale(_seq))return;
-  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">👥 客户 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openCModal">+ 添加客户</button></div><div class="card-bd"><table><tr><th class="w50">ID</th><th>名称</th><th>公司</th><th>邮箱</th><th>产品 / 版本</th><th>推送 / 成功率（近30天）</th><th>附件</th><th>操作</th></tr>${rows||'<tr><td colspan="8" class="empty">暂无</td></tr>'}</table></div></div>`;}
+  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">👥 客户 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openCModal">+ 添加客户</button></div><div class="card-bd"><div class="tbl-scroll"><table class="tbl-cust"><tr><th class="w50">ID</th><th>名称</th><th>公司</th><th>邮箱</th><th>产品 / 版本</th><th>推送 / 成功率（近30天）</th><th>附件</th><th>操作</th></tr>${rows||'<tr><td colspan="8" class="empty">暂无</td></tr>'}</table></div></div></div>`;}
 
 let _custPushStats=null;
 function _custPushCell(cid){

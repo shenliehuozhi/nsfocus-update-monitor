@@ -750,8 +750,8 @@ async function products(){
           </select>
         </div>
       </div>
-      <div class="ox-auto">
-      <table class="table w-full">
+      <div class="ox-auto tbl-scroll">
+      <table class="table w-full tbl-prod">
         <thead><tr>
           <th class="w36">#</th>
           <th class="w40"><input class="pointer" type="checkbox" id="prod-sel-all" data-on-change="toggleAllProds" data-args='${_dataArgs('$checked')}' data-tip="全选/取消全选"></th>

@@ -37,7 +37,10 @@ def test_disabled_rules_are_visually_distinct():
     assert 'class="rule-status-cell"' in source
     assert 'class="rule-actions-cell"' in source
     # 状态列紧跟 ID 列
-    assert '<th class="w50">ID</th><th class="w60">状态</th>' in source
+    assert '<th class="w44">ID</th><th class="w76">状态</th>' in source
+    # 宽表放进横向滚动容器，列宽合计不再撑破卡片
+    assert '<div class="tbl-scroll"><table class="table-fixed w-full rule-tbl">' in source
+    assert '.rule-status-cell,.rule-actions-cell,.rule-status-cell .badge{white-space:nowrap}' in CSS
     assert '<td class="muted-12-w50">${r.id}</td><td class="rule-status-cell">' in source
     assert '.rule-row-off td:not(.rule-status-cell):not(.rule-actions-cell)' in CSS
     assert '.rule-row-off td:first-child' in CSS
@@ -66,7 +69,7 @@ def test_rule_list_shows_push_hits_and_drills_down():
     """订阅列表增加近 30 天命中计数，便于识别长期未命中的无效规则。"""
     source = js_source()
     assert "api('/subscriptions/push-summary?days=30')" in source
-    assert '命中 / 最近（近30天）' in source
+    assert 'data-tip="近 30 天命中次数与最近推送时间">命中 / 最近</th>' in source
     assert 'function _rulePushCell' in source
     assert 'if(_rulePushStats===null)' in source
     assert '近30天没有匹配到推送包' in source
