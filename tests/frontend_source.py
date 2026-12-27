@@ -13,7 +13,7 @@ INDEX_HTML = WEB / 'templates' / 'index.html'
 def script_paths() -> list[Path]:
     html = INDEX_HTML.read_text(encoding='utf-8')
     srcs = re.findall(r'<script src="/static/([^"]+)"></script>', html)
-    return [WEB / 'static' / src for src in srcs]
+    return [WEB / 'static' / src.split('?', 1)[0] for src in srcs]
 
 
 def js_source() -> str:
