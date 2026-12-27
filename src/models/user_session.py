@@ -167,18 +167,14 @@ _hb_logger = None
 
 
 def _get_hb_logger():
-    """Get or create the heartbeat logger with RotatingFileHandler."""
+    """Get or create the heartbeat logger (shared factory: logs/heartbeat.log)."""
     global _hb_logger
     if _hb_logger is not None:
         return _hb_logger
 
-    from src.core.logger import new_rotating_file_handler
-    import logging
+    from src.core.logger import get_file_logger
 
-    _hb_logger = logging.getLogger('heartbeat')
-    _hb_logger.setLevel(logging.INFO)
-    _hb_logger.propagate = False
-    _hb_logger.addHandler(new_rotating_file_handler('heartbeat.log'))
+    _hb_logger = get_file_logger('heartbeat', 'heartbeat.log')
     return _hb_logger
 
 
@@ -188,10 +184,10 @@ def log_heartbeat(session_id: int, hb_status: str, latency_ms: int = 0, error_ms
     Does NOT write to DB — caller (scheduler pre-flight or _session_heartbeat)
     is responsible for updating user_sessions heartbeat fields separately.
 
-    Format: ts | sid=N | purpose | collect_mode | status | latency_ms | msg
+    Written line (local time from the shared formatter):
+        2026-12-27 12:50:00 [INFO] heartbeat: sid=N | purpose | collect_mode | status | latency_ms | msg
     """
-    ts = _dt.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')
-    line = f'{ts} | sid={session_id} | {purpose} | {collect_mode} | {hb_status} | {latency_ms}ms | {error_msg}'
+    line = f'sid={session_id} | {purpose} | {collect_mode} | {hb_status} | {latency_ms}ms | {error_msg}'
     _get_hb_logger().info(line)
 
 
@@ -214,11 +210,21 @@ def get_heartbeat_history(session_id: int, limit: int = 20) -> list:
     from datetime import datetime
     rows = []
     for line in reversed(matching):
-        m = re.match(r'([\d\-: ]+) UTC\s+\| sid=(\d+)\s+\| (\w*)\s+\| (\w*)\s+\| (\w+)\s+\| (\d+ms)\s+\| (.*)', line)
-        if m:
-            ts_str, sid, purpose, collect_mode, status, latency, msg = m.groups()
-            # Convert "2026-05-30 17:33:37 UTC" -> "2026-05-30T17:33:37Z" for JS fmtTZ
-            iso_ts = ts_str.strip().replace(' UTC', '') + 'Z'
+        # Current format: "2026-12-27 12:50:00 [INFO] heartbeat: sid=21 | collect | standard | 正常 | 383ms | msg"
+        m_new = re.match(
+            r'(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s+\[\w+\]\s+heartbeat:\s+'
+            r'sid=(\d+)\s+\| (\w*)\s+\| (\w*)\s+\| (\w+)\s+\| (\d+ms)\s+\| (.*)', line)
+        # Legacy format: "2026-12-27 04:21:00 UTC | sid=21 | collect | standard | 正常 | 383ms | msg"
+        m_old = None if m_new else re.match(
+            r'([\d\-: ]+) UTC\s+\| sid=(\d+)\s+\| (\w*)\s+\| (\w*)\s+\| (\w+)\s+\| (\d+ms)\s+\| (.*)', line)
+        if m_new or m_old:
+            ts_str, sid, purpose, collect_mode, status, latency, msg = (m_new or m_old).groups()
+            if m_old:
+                # "2026-05-30 17:33:37 UTC" captured as "2026-05-30 17:33:37" -> UTC ISO
+                iso_ts = ts_str.strip().replace(' ', 'T') + 'Z'
+            else:
+                # Local CST time -> explicit +08:00 so fmtTZ keeps it as CST
+                iso_ts = ts_str.strip().replace(' ', 'T') + '+08:00'
             rows.append({
                 'created_at': iso_ts,
                 'session_id': int(sid),

@@ -17,6 +17,35 @@ _log_dir = None
 _ROTATE_MAX_BYTES = 10 * 1024 * 1024
 _ROTATE_BACKUP_COUNT = 10
 
+# Canonical log formats. All active log files use local time (%Y-%m-%d %H:%M:%S)
+# and the same "[LEVEL] <name>: <message>" shape, except access.log whose
+# compact level-less line is parsed by log_scanner.ACCESS_LOG_PATTERN.
+LOG_FORMAT = '%(asctime)s [%(levelname)s] %(name)s: %(message)s'
+LOG_DATETIME_FMT = '%Y-%m-%d %H:%M:%S'
+ACCESS_LOG_FORMAT = '%(asctime)s %(message)s'
+
+
+def resolve_log_dir() -> str:
+    """Resolve the active log directory: $MONITOR_LOG_DIR or <project>/logs.
+
+    Cached on first call. Replaces the old per-module defaults (/tmp,
+    hard-coded /root/nsfocus-monitor/logs) so every log file lands together.
+    """
+    global _log_dir
+    if _log_dir:
+        return _log_dir
+    d = os.getenv('MONITOR_LOG_DIR', '').strip()
+    if not d:
+        # src/core/logger.py -> project root
+        d = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+            'logs',
+        )
+    os.makedirs(d, exist_ok=True)
+    _log_dir = d
+    return _log_dir
+
+
 
 def _resolve_level(name: str) -> int:
     """Resolve log level from env or string."""
@@ -50,16 +79,12 @@ def get_logger(name: str = 'monitor') -> logging.Logger:
     if _logger is not None:
         return _logger.getChild(name)
 
-    _log_dir = os.getenv('MONITOR_LOG_DIR', '/tmp')
-    os.makedirs(_log_dir, exist_ok=True)
+    _log_dir = resolve_log_dir()
 
     # Default level from env, fallback INFO
     default_level = _resolve_level(os.getenv('MONITOR_LOG_LEVEL', 'INFO'))
 
-    fmt = logging.Formatter(
-        '%(asctime)s [%(levelname)s] %(name)s: %(message)s',
-        datefmt='%Y-%m-%d %H:%M:%S'
-    )
+    fmt = logging.Formatter(LOG_FORMAT, datefmt=LOG_DATETIME_FMT)
 
     # File handler with rotation (10 MB, keep 10)
     _file_handler = logging.handlers.RotatingFileHandler(
@@ -92,29 +117,74 @@ def get_logger(name: str = 'monitor') -> logging.Logger:
 
 def get_log_dir() -> str:
     """Return the log directory path."""
-    global _log_dir
-    if _log_dir is None:
-        _log_dir = os.getenv('MONITOR_LOG_DIR', '/tmp')
-    return _log_dir
+    return resolve_log_dir()
 
 
-def new_rotating_file_handler(filename: str, level: int = logging.INFO) -> logging.handlers.RotatingFileHandler:
-    """Create a RotatingFileHandler with shared config (10 MB, 10 backups).
+def new_rotating_file_handler(filename: str, level: int = logging.INFO,
+                              formatter: Optional[logging.Formatter] = None,
+                              max_bytes: int = _ROTATE_MAX_BYTES,
+                              backup_count: int = _ROTATE_BACKUP_COUNT
+                              ) -> logging.handlers.RotatingFileHandler:
+    """Create a RotatingFileHandler under the resolved log directory.
 
     Use this instead of plain FileHandler for all log files so they all
     get automatic rotation and cleanup.
     """
-    global _log_dir
-    log_dir = _log_dir or os.getenv('MONITOR_LOG_DIR', '/tmp')
-    os.makedirs(log_dir, exist_ok=True)
+    log_dir = resolve_log_dir()
     handler = logging.handlers.RotatingFileHandler(
         os.path.join(log_dir, filename),
-        maxBytes=_ROTATE_MAX_BYTES,
-        backupCount=_ROTATE_BACKUP_COUNT,
+        maxBytes=max_bytes,
+        backupCount=backup_count,
         encoding='utf-8'
     )
     handler.setLevel(level)
+    if formatter is not None:
+        handler.setFormatter(formatter)
     return handler
+
+
+def get_file_logger(name: str, filename: str, *,
+                    level: int = logging.INFO,
+                    formatter: Optional[logging.Formatter] = None,
+                    default_format: str = LOG_FORMAT,
+                    max_bytes: int = _ROTATE_MAX_BYTES,
+                    backup_count: int = _ROTATE_BACKUP_COUNT) -> logging.Logger:
+    """Return a dedicated, non-propagating logger writing to <log_dir>/<filename>.
+
+    Idempotent: once a logger has handlers it is returned as-is, so all call
+    sites share one handler per file (no duplicate rotation on the same file).
+    """
+    lg = logging.getLogger(name)
+    if lg.handlers:
+        return lg
+    lg.setLevel(level)
+    lg.propagate = False
+    if formatter is None:
+        formatter = logging.Formatter(default_format, datefmt=LOG_DATETIME_FMT)
+    lg.addHandler(new_rotating_file_handler(
+        filename, level=level, formatter=formatter,
+        max_bytes=max_bytes, backup_count=backup_count))
+    return lg
+
+
+def get_audit_logger() -> logging.Logger:
+    """Shared security-audit logger (audit.log, 10 MB × 10, canonical format)."""
+    return get_file_logger('audit', 'audit.log')
+
+
+def log_audit(action: str, user_id='?', ip: Optional[str] = None,
+              details: Optional[dict] = None) -> None:
+    """Best-effort audit entry to audit.log (never raises).
+
+    Line: 2026-12-27 12:00:00 [INFO] audit: [action] user_id=1 ip=1.2.3.4 details={...}
+    ip is omitted when not in a request context (e.g. background thread).
+    """
+    try:
+        ip_part = f' ip={ip}' if ip is not None else ''
+        get_audit_logger().info(
+            f'[{action}] user_id={user_id}{ip_part} details={details or {}}')
+    except Exception:
+        pass
 
 
 def get_current_level() -> str:

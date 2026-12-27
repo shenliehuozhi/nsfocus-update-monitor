@@ -15,55 +15,18 @@ def _get_client_ip() -> str:
     return request.headers.get('X-Forwarded-For', request.remote_addr) or ''
 
 
+from src.core.logger import get_audit_logger, log_audit
+
+
 def _audit(user_id, action: str, details: dict = None):
-    """Log audit entry to file. Ignores errors (best-effort)."""
-    try:
-        audit = _get_audit_logger()
-        ip = _get_client_ip()
-        audit.info(f'[{action}] user_id={user_id} ip={ip} details={details or {}}')
-    except Exception:
-        pass
+    """Log audit entry to audit.log via the shared implementation (best-effort)."""
+    log_audit(action, user_id=user_id, ip=_get_client_ip(), details=details)
 
-
-import logging
-import os
-from logging.handlers import RotatingFileHandler
-from src.core.logger import _ROTATE_MAX_BYTES, _ROTATE_BACKUP_COUNT
-
-_audit_logger = None
-
-
-def _get_audit_logger():
-    """Dedicated logger for security audit events (login attempts, etc).
-    Writes to logs/audit.log, separate from app.log, to avoid DB lock issues."""
-    global _audit_logger
-    if _audit_logger is not None:
-        return _audit_logger
-
-    LOG_DIR = os.getenv('MONITOR_LOG_DIR', '/root/nsfocus-monitor/logs')
-    audit_log_path = os.path.join(LOG_DIR, 'audit.log')
-
-    _audit_logger = logging.getLogger('audit')
-    _audit_logger.setLevel(logging.INFO)
-    _audit_logger.propagate = False
-
-    handler = RotatingFileHandler(
-        audit_log_path,
-        maxBytes=_ROTATE_MAX_BYTES,
-        backupCount=_ROTATE_BACKUP_COUNT,
-        encoding='utf-8'
-    )
-    handler.setFormatter(logging.Formatter(
-        '%(asctime)s - %(message)s',
-        datefmt='%Y-%m-%dT%H:%M:%S'
-    ))
-    _audit_logger.addHandler(handler)
-    return _audit_logger
 
 @bp.route('/login', methods=['POST'])
 def login():
     import time as _t; _t0 = _t.time()
-    audit = _get_audit_logger()
+    audit = get_audit_logger()
     client_ip = _get_client_ip()
     audit.info(f'[LOGIN] start ip={client_ip}')
 

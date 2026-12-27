@@ -16,10 +16,9 @@ from datetime import datetime
 from threading import Thread, Event
 from typing import Optional
 
-# LOG_DIR must be resolved before any logging.FileHandler is created
-LOG_DIR = os.getenv('MONITOR_LOG_DIR', '/root/nsfocus-monitor/logs')
+import logging
 
-from src.core.logger import get_logger
+from src.core.logger import get_logger, get_log_dir, get_file_logger
 from src.models.event_log import is_event_enabled, get_config
 from src.core.event_handler import emit_log_error
 
@@ -27,26 +26,12 @@ logger = get_logger('log_scanner')
 
 # Scanner writes to its own file (avoids feedback loop: scanner's own
 # "Log alert sent" lines must not be picked up in the next scan cycle)
-import logging as _scanner_logging
-_scanner_handler = _scanner_logging.handlers.RotatingFileHandler(
-    os.path.join(LOG_DIR, 'log_scanner.log'),
-    maxBytes=10 * 1024 * 1024,
-    backupCount=5,
-    encoding='utf-8'
-)
-_scanner_handler.setLevel(_scanner_logging.DEBUG)
-_scanner_handler.setFormatter(_scanner_logging.Formatter(
-    '%(asctime)s [%(levelname)s] %(name)s: %(message)s',
-    datefmt='%Y-%m-%d %H:%M:%S'
-))
-_scanner_log = _scanner_logging.getLogger('monitor.log_scanner')
-_scanner_log.addHandler(_scanner_handler)
-_scanner_log.setLevel(_scanner_logging.DEBUG)
-_scanner_log.propagate = False  # Do NOT propagate to parent (monitor) logger
+_scanner_log = get_file_logger('monitor.log_scanner', 'log_scanner.log',
+                               level=logging.DEBUG, backup_count=5)
 
 # ── Config ───────────────────────────────────────────────
 
-LOG_DIR = os.getenv('MONITOR_LOG_DIR', '/root/nsfocus-monitor/logs')
+LOG_DIR = get_log_dir()
 SCAN_INTERVAL = 30 * 60  # 30 minutes
 TRACEBACK_LINES = 5  # lines to capture after Exception keyword
 SCAN_POS_FILE = os.path.join(LOG_DIR, '.log_scanner_positions.json')
@@ -148,8 +133,19 @@ _LOGIN_FAIL_COUNT: dict[str, list] = {}   # ip → failure list
 # key = f"sid={sid}|status={status}", value = last_ts
 _HB_NOTIFY_KEY: dict = {}
 
-# Heartbeat log line format: ts | sid=N | purpose | collect_mode | status | latency_ms | msg
+# Heartbeat log line formats:
+#   current: "2026-12-27 12:50:00 [INFO] heartbeat: sid=21 | collect | standard | 正常 | 383ms | msg"
+#   legacy : "2026-12-27 04:21:00 UTC | sid=21 | collect | standard | 正常 | 383ms | msg"
 _HB_LINE_RE = re.compile(
+    r'^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s+\[\w+\]\s+heartbeat:\s+'
+    r'sid=(\d+)'
+    r' \| (\w+)'
+    r' \| (\w*)'
+    r' \| (\w+)'
+    r' \| (\d+)ms'
+    r' \| (.+)'
+)
+_HB_LINE_OLD_RE = re.compile(
     r'(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC)'
     r' \| sid=(\d+)'
     r' \| (\w+)'
@@ -158,6 +154,16 @@ _HB_LINE_RE = re.compile(
     r' \| (\d+)ms'
     r' \| (.+)'
 )
+
+
+def _parse_hb_line(line: str):
+    """Parse one heartbeat.log line (current or legacy format).
+
+    Returns (ts, sid, purpose, collect_mode, status, latency_ms, msg) or None.
+    """
+    s = line.strip()
+    m = _HB_LINE_RE.match(s) or _HB_LINE_OLD_RE.match(s)
+    return m.groups() if m else None
 
 # NVD 是外部依赖，单条 CVE 的超时/5xx/限流已由 cve_meta 自己退避重试，
 # 不应再生成「网络错误」日志事件；调度层真正的 sync failed 仍会进入扫描。
@@ -182,8 +188,11 @@ def _is_collection_running() -> bool:
 
 
 def _get_log_files() -> list:
-    """Get all log files to scan (app.log and rotated backups, service_error.log).
-    Excludes log_scanner's own log file and the positions JSON to avoid feedback loops.
+    """Get the active text log files to scan: app.log and service_error.log.
+
+    Rotated backups are skipped on purpose (position tracking relies on the
+    active file; backups would re-report old errors). log_scanner's own log
+    file and the positions JSON are excluded to avoid feedback loops.
     """
     files = []
     
@@ -367,11 +376,11 @@ def _scan_heartbeat_log() -> list:
             notify_on_failure = _get_setting('heartbeat_log_notify_on_failure', '1') == '1'
 
             for line in lines:
-                m = _HB_LINE_RE.match(line.strip())
-                if not m:
+                parsed = _parse_hb_line(line)
+                if not parsed:
                     continue
 
-                ts, sid, purpose, collect_mode, status, latency_ms, msg = m.groups()
+                ts, sid, purpose, collect_mode, status, latency_ms, msg = parsed
                 dedup_key = f'sid={sid}|status={status}'
 
                 # Deduplication: skip if already notified for this combination at same or later ts

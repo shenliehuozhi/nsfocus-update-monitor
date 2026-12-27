@@ -370,19 +370,11 @@ def create_app(config_path=None):
     def _get_access_logger():
         nonlocal _access_logger
         if _access_logger is None:
-            log_dir = app.config['LOG_DIR']
-            os.makedirs(log_dir, exist_ok=True)
-            _access_logger = logging.getLogger('access')
-            _access_logger.setLevel(logging.INFO)
-            _access_logger.propagate = False
-            fh = logging.handlers.RotatingFileHandler(
-                os.path.join(log_dir, 'access.log'),
-                maxBytes=10 * 1024 * 1024,
-                backupCount=10,
-                encoding='utf-8'
-            )
-            fh.setFormatter(logging.Formatter('%(asctime)s %(message)s', datefmt='%Y-%m-%d %H:%M:%S'))
-            _access_logger.addHandler(fh)
+            from src.core.logger import (ACCESS_LOG_FORMAT, LOG_DATETIME_FMT,
+                                         get_file_logger)
+            _access_logger = get_file_logger(
+                'access', 'access.log',
+                formatter=logging.Formatter(ACCESS_LOG_FORMAT, datefmt=LOG_DATETIME_FMT))
         return _access_logger
 
     @app.before_request

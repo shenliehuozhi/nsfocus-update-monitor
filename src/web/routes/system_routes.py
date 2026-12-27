@@ -1,6 +1,6 @@
 """System routes: log viewer, log level control, manual collection trigger."""
 
-from src.core.logger import get_log_dir
+from src.core.logger import get_log_dir, log_audit
 import glob
 import hashlib
 import json
@@ -166,23 +166,9 @@ def _get_refresh_pool():
 
 
 def _audit(action: str, details: dict = None):
-    """Log audit entry to file (best-effort)."""
-    try:
-        import logging, os
-        from logging.handlers import RotatingFileHandler
-        log_path = os.getenv('MONITOR_LOG_DIR', '/root/nsfocus-monitor/logs')
-        audit_log_path = os.path.join(log_path, 'audit.log')
-        audit_logger = logging.getLogger('audit.file')
-        if not audit_logger.handlers:
-            audit_logger.setLevel(logging.INFO)
-            audit_logger.propagate = False
-            handler = RotatingFileHandler(audit_log_path, maxBytes=10_000_000, backupCount=5, encoding='utf-8')
-            handler.setFormatter(logging.Formatter('%(asctime)s - %(message)s', datefmt='%Y-%m-%dT%H:%M:%S'))
-            audit_logger.addHandler(handler)
-        ip = request.headers.get('X-Forwarded-For', request.remote_addr) or ''
-        audit_logger.info(f'[{action}] user_id={getattr(g, "user_id", "?")} ip={ip} details={details or {}}')
-    except Exception:
-        pass
+    """委托统一审计实现（src.core.logger.log_audit），不再各自维护审计 handler。"""
+    ip = request.headers.get('X-Forwarded-For', request.remote_addr) or ''
+    log_audit(action, user_id=getattr(g, 'user_id', '?'), ip=ip, details=details)
 
 
 # ── Log file listing ──────────────────────────────────────────────
@@ -195,13 +181,22 @@ def list_log_files():
     import os
     log_dir = get_log_dir()
     files = []
-    patterns = ['app.log*', 'access.log*']
+    seen = set()
+    # 活跃日志及其轮转备份（当前文件在前，按文件名排序）
+    patterns = ['app.log', 'access.log', 'audit.log', 'heartbeat.log', 'log_scanner.log',
+                'service.log', 'service_error.log',
+                'app.log.*', 'access.log.*', 'audit.log.*', 'heartbeat.log.*',
+                'log_scanner.log.*', 'service.log.*', 'service_error.log.*']
     for pat in patterns:
         for path in sorted(glob.glob(os.path.join(log_dir, pat))):
+            name = os.path.basename(path)
+            if name in seen:
+                continue
+            seen.add(name)
             try:
                 st = os.stat(path)
                 files.append({
-                    'name': os.path.basename(path),
+                    'name': name,
                     'size': st.st_size,
                     'size_human': _fmt_size(st.st_size),
                     'modified': _fmt_time(st.st_mtime),
@@ -243,9 +238,20 @@ def tail_logs():
     # Read last N lines efficiently (seek from end)
     lines = _tail_file(filepath, n)
 
-    # Filter by level if requested
-    if level_filter in ('DEBUG', 'INFO', 'WARNING', 'ERROR'):
-        lines = [l for l in lines if f'[{level_filter}]' in l]
+    # Filter by level if requested.
+    # - access.log / service*.log 是裸文本（无 [LEVEL] 标记），忽略级别过滤，
+    #   否则默认 INFO 会把 service_error.log 等直接筛成空。
+    # - audit.log / heartbeat.log 改版前的旧行无 [LEVEL] 标记，按 INFO 对待，
+    #   保证默认视图仍能看到历史记录。
+    _LEVEL_LESS = ('access.log', 'service.log', 'service_error.log')
+    if level_filter in ('DEBUG', 'INFO', 'WARNING', 'ERROR') and \
+            not filename.startswith(_LEVEL_LESS):
+        if level_filter == 'INFO':
+            _level_marker_re = re.compile(r'\[(?:DEBUG|INFO|WARNING|ERROR)\]')
+            lines = [l for l in lines
+                     if '[INFO]' in l or not _level_marker_re.search(l)]
+        else:
+            lines = [l for l in lines if f'[{level_filter}]' in l]
 
     # Filter by source_id (only keep lines mentioning the product's name or sid)
     # Match patterns: collector logs use 【产品名】 (no `name=` prefix).
@@ -1465,21 +1471,7 @@ def discover_products_confirm():
 
         def _audit_in_thread(action: str, details: dict = None):
             """Thread-safe audit to file (no g/request access)."""
-            try:
-                import logging, os
-                from logging.handlers import RotatingFileHandler
-                log_path = os.getenv('MONITOR_LOG_DIR', '/root/nsfocus-monitor/logs')
-                audit_log_path = os.path.join(log_path, 'audit.log')
-                audit_logger = logging.getLogger('audit.file')
-                if not audit_logger.handlers:
-                    audit_logger.setLevel(logging.INFO)
-                    audit_logger.propagate = False
-                    handler = RotatingFileHandler(audit_log_path, maxBytes=10_000_000, backupCount=5, encoding='utf-8')
-                    handler.setFormatter(logging.Formatter('%(asctime)s - %(message)s', datefmt='%Y-%m-%dT%H:%M:%S'))
-                    audit_logger.addHandler(handler)
-                audit_logger.info(f'[{action}] user_id={user_id} details={details or {}}')
-            except Exception:
-                pass
+            log_audit(action, user_id=user_id, details=details)
 
         try:
             # ── Insert added products ────────────────────────────────
