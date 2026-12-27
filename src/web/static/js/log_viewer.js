@@ -138,7 +138,7 @@ function _logFmtLineHtml(line, idx, term){
   return `<div class="log-line log-fmt log-fmt-${tone}" data-on-click="logCopyLine" data-args='${_dataArgs(idx)}' data-tip="点击复制该行">`
     + `<span class="log-fmt-ts"><span class="log-fmt-date">${dateHtml}</span> <span class="log-fmt-time">${timeHtml}</span></span>`
     + `<span class="log-fmt-lv log-fmt-lv-${tone}">${escHtml(level)}</span>`
-    + `<span class="log-fmt-mod" title="${escHtml(mod)}">${modHtml}</span>`
+    + `<span class="log-fmt-mod" data-tip="${escHtml(mod)}">${modHtml}</span>`
     + `<span class="log-fmt-msg">${msgHtml}</span>`
     + '</div>';
 }
