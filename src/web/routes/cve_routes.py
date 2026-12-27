@@ -8,6 +8,7 @@
 - 「关联 CVE」包含规则包的历史防护覆盖，不等同于本次修复。
 """
 
+import json
 import re
 from datetime import datetime, timedelta
 
@@ -346,6 +347,18 @@ _HISTORY_CVE_PRODUCTS = (
 )
 
 
+def _safe_json_object(value):
+    """content_sources.package_type_discovered 存的是 JSON 字符串，前端 picker 需要对象。"""
+    if isinstance(value, (dict, list)):
+        return value
+    if isinstance(value, str) and value.strip():
+        try:
+            return json.loads(value)
+        except (ValueError, TypeError):
+            return {}
+    return {}
+
+
 @bp.route('/searchable-products', methods=['GET'])
 @require_auth
 def cve_searchable_products():
@@ -390,7 +403,7 @@ def cve_searchable_products():
             'cve_count': st['cve_count'] if st else 0,
             'rule_matches': st['rule_matches'] if st else 0,
             'in_database': bool(st),
-            'package_type_discovered': src['package_type_discovered'],
+            'package_type_discovered': _safe_json_object(src['package_type_discovered']),
         })
     products.sort(key=lambda x: (-x['cve_count'], -x['rule_matches'], x['name']))
     db_cve_links = query('SELECT COUNT(*) AS n FROM snapshot_cve')[0]['n']

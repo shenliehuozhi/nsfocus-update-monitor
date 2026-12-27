@@ -228,7 +228,9 @@ async function toolDiffOpenPicker(expectedKind){
   // (跟采集数据左侧产品目录同款树形,只是过滤后只显示"规则升级包/规则库升级包"路径)
   const rdpKind = 'rdp_' + expectedKind;
   bd.innerHTML = products.map((p, idx) => {
-    const allPaths = (p.package_type_discovered && p.package_type_discovered.paths) || [];
+    let ptd = p.package_type_discovered;
+    if (typeof ptd === 'string') { try { ptd = JSON.parse(ptd); } catch (e) { ptd = {}; } }
+    const allPaths = (ptd && ptd.paths) || [];
     // DIFF 工具只关心规则库对比 → 过滤 chain 任一段含"规则升级"或"规则库升级"
     // 兼容三种命名:规则升级包(标准) / 规则库升级包(IDPS) / 规则升级(信创海光,无"包"字)
     const ruleLibPaths = allPaths.filter(pth => {
@@ -1105,7 +1107,9 @@ async function tcsOpenPicker(){
   // 与 IDPS / WAF picker 一致：每个产品一张卡片，展开后用 buildDataTreeHtml 渲染规则库路径树
   const rdpKind = 'tcs_p';
   list.innerHTML = products.map((p, idx) => {
-    const allPaths = (p.package_type_discovered && p.package_type_discovered.paths) || [];
+    let ptd = p.package_type_discovered;
+    if (typeof ptd === 'string') { try { ptd = JSON.parse(ptd); } catch (e) { ptd = {}; } }
+    const allPaths = (ptd && ptd.paths) || [];
     // 兼容「规则升级包 / 规则库升级包 / 研判规则包 / 攻击识别规则包 / 规则升级」
     const ruleLibPaths = allPaths.filter(pth => (pth.chain || []).some(seg => /规则(?:库)?(?:升级)?包|规则(?:库)?升级/.test(seg)));
     const shown = (_tcs.pkg_kind === 'rule' && ruleLibPaths.length) ? ruleLibPaths : allPaths;
