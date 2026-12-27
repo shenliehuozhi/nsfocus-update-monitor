@@ -245,12 +245,37 @@ def apply_security_headers(response):
     return response
 
 
+_LOCAL_ACCESS_BENIGN_STATUS = frozenset((400, 401, 403, 405, 422))
+
+
+def _is_benign_local_access_error(path: str, status: int) -> bool:
+    """本地回环上的预期 4xx（登录探测/参数校验/静态图标）不生成事件。
+
+    这类请求属于正常客户端行为（未登录访问 /api/auth/me、旧书签、favicon 等），
+    曾导致验收/刷新登录页时批量写入 WARNING 事件并外发通知。
+    真正需要关注的是 5xx，以及不存在的 /api/* 路径（404）。
+    """
+    if status < 400:
+        return True
+    if status in _LOCAL_ACCESS_BENIGN_STATUS:
+        return True
+    if path.startswith('/api/auth/'):
+        return True
+    if status == 404 and not path.startswith('/api/'):
+        return True
+    return False
+
+
 def report_local_access_error(ip: str, method: str, path: str, status: int) -> None:
-    """本地回环请求出现 4xx/5xx 时结构化上报（原 log_scanner access.log 规则的实时版）。
+    """本地回环请求出现异常 4xx/5xx 时结构化上报（原 log_scanner access.log 规则的实时版）。
 
     上下文不带耗时：同一接口同一状态码 5 分钟内由 event_reporter 自动去重。
+    登录态 401/403、参数校验 400/405/422 及非 /api 静态路径 404 视为预期噪声，
+    不写入事件、也不触发通知。
     """
-    if ip != '127.0.0.1' or status < 400:
+    if ip not in ('127.0.0.1', '::1'):
+        return
+    if _is_benign_local_access_error(path, status):
         return
     try:
         from src.core.event_reporter import report_log_event

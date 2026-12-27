@@ -193,10 +193,14 @@ def list_log_files():
             if name in seen:
                 continue
             seen.add(name)
+            base = name[:-3] if name.endswith('.gz') else name
+            base = re.sub(r'\.\d+$', '', base)
             try:
                 st = os.stat(path)
                 files.append({
                     'name': name,
+                    'base': base,
+                    'kind': 'active' if name == base else 'rotated',
                     'size': st.st_size,
                     'size_human': _fmt_size(st.st_size),
                     'modified': _fmt_time(st.st_mtime),
@@ -211,101 +215,135 @@ def list_log_files():
 @bp.route('/logs', methods=['GET'])
 @require_auth
 def tail_logs():
-    """Tail the last N lines of a log file, optionally filtered by level.
+    """Tail the last N matching lines of a log file.
 
     Query params:
         file      - log file name (default: app.log); rotated backups such as
-                    app.log.1 or service_error.log.2.gz are readable too
-        lines     - number of lines (default: 200, max: 1000)
+                    app.log.1 or service_error.log.3.gz are readable too
+        lines     - matched lines to return (default: 200, max: 5000)
         level     - filter level: DEBUG, INFO, WARNING, ERROR (default: all)
-        since_ts  - ISO timestamp; only return lines after this (for incremental polling)
-        source_id - if set, only return lines mentioning this source_id (for single-product banner)
-    """
-    from src.core.logger import get_log_dir
-    filename = request.args.get('file', 'app.log')
-    n = min(int(request.args.get('lines', 200)), 5000)
-    level_filter = request.args.get('level', '').upper()
-    since_ts = request.args.get('since_ts', '').strip()
-    source_id = request.args.get('source_id', '').strip()
+        q         - case-insensitive keyword include filter
+        exclude   - case-insensitive keyword exclude filter
+        order     - asc (oldest first, for log viewer) | desc (newest first, default)
+        since_ts  - ISO timestamp cursor; since_inclusive=1 includes lines at the timestamp
+        source_id - only return lines mentioning this source_id (single-product banner)
+        mask      - 1 (default) masks tokens/cookies/emails, 0 returns raw text
 
-    # Security: only allow known log files and their rotated backups
-    # (app.log.1 / service_error.log.3.gz). No path separators or traversal.
-    if '..' in filename or '/' in filename or '\\' in filename or \
-            not re.match(r'^[A-Za-z0-9_][A-Za-z0-9_.-]*\.log(\.\d+)?(\.gz)?$', filename):
+    Filtering happens while scanning backwards, so a level/keyword filter does not
+    return a misleading empty result just because the last N lines had no match.
+    """
+    from src.core.logger import get_log_dir, get_current_level, get_debug_restore_info
+    filename = request.args.get('file', 'app.log')
+    if not _is_valid_log_filename(filename):
         return {'code': 400, 'message': 'Invalid filename'}, 400
+    try:
+        n = int(request.args.get('lines', 200))
+    except (TypeError, ValueError):
+        n = 200
+    n = max(1, min(n, 5000))
+    level_filter = request.args.get('level', '').upper()
+    if level_filter not in ('DEBUG', 'INFO', 'WARNING', 'ERROR'):
+        level_filter = ''
+    q = request.args.get('q', '').strip()[:200]
+    exclude = request.args.get('exclude', '').strip()[:200]
+    since_ts = request.args.get('since_ts', '').strip()[:32]
+    since_inclusive = request.args.get('since_inclusive', '').lower() in ('1', 'true', 'yes')
+    source_id = request.args.get('source_id', '').strip()[:32]
+    order = 'asc' if request.args.get('order', 'desc').lower() == 'asc' else 'desc'
+    mask = request.args.get('mask', '1').lower() not in ('0', 'false', 'no')
 
     filepath = os.path.join(get_log_dir(), filename)
     if not os.path.exists(filepath):
         return {'code': 404, 'message': f'Log file not found: {filename}'}, 404
 
-    # Read last N lines efficiently (seek from end; gz backups stream through)
-    if filename.endswith('.gz'):
-        lines = _tail_file_gz(filepath, n)
-    else:
-        lines = _tail_file(filepath, n)
+    result = _query_log_lines(
+        filepath, filename, n=n, level_filter=level_filter,
+        q=q, exclude=exclude, since_ts=since_ts,
+        since_inclusive=since_inclusive, source_id=source_id,
+        order=order, mask=mask,
+    )
 
-    # Filter by level if requested.
-    # - access.log / service*.log 是裸文本（无 [LEVEL] 标记），忽略级别过滤，
-    #   否则默认 INFO 会把 service_error.log 等直接筛成空。
-    # - audit.log / heartbeat.log 改版前的旧行无 [LEVEL] 标记，按 INFO 对待，
-    #   保证默认视图仍能看到历史记录。
-    _LEVEL_LESS = ('access.log', 'service.log', 'service_error.log')
-    if level_filter in ('DEBUG', 'INFO', 'WARNING', 'ERROR') and \
-            not filename.startswith(_LEVEL_LESS):
-        if level_filter == 'INFO':
-            _level_marker_re = re.compile(r'\[(?:DEBUG|INFO|WARNING|ERROR)\]')
-            lines = [l for l in lines
-                     if '[INFO]' in l or not _level_marker_re.search(l)]
-        else:
-            lines = [l for l in lines if f'[{level_filter}]' in l]
-
-    # Filter by source_id (only keep lines mentioning the product's name or sid)
-    # Match patterns: collector logs use 【产品名】 (no `name=` prefix).
-    if source_id:
-        sid_filter = f'source_id={source_id}'
-        # Also fetch product name for fuzzy match
-        name_filter = ''
-        try:
-            from src.models.snapshot import get_source
-            src = get_source(int(source_id))
-            if src:
-                # collector logs embed name as 【<name>】 — wrap with 【】 for exact substring match
-                name_filter = f"【{src['name']}】"
-        except Exception:
-            pass
-        filtered = []
-        for l in lines:
-            if sid_filter in l or (name_filter and name_filter in l):
-                filtered.append(l)
-            # Also keep scheduler-level lines about the source (no source_id but in window)
-            elif 'Single product' in l and source_id in l:
-                filtered.append(l)
-        lines = filtered
-
-    # Filter by since_ts (incremental: only lines with timestamp > since_ts)
-    if since_ts:
-        lines = [l for l in lines if l[:19] > since_ts]
-
-    # Newest first for display
-    lines.reverse()
-
-    # Get current log level for display
-    from src.core.logger import get_current_level
-    current_level = get_current_level()
-
+    debug_info = get_debug_restore_info() or {}
     return {
         'code': 0,
         'data': {
             'file': filename,
-            'lines': lines,
-            'total': len(lines),
+            'lines': result['lines'],
+            'total': len(result['lines']),
+            'matched': result['matched'],
+            'scanned': result['scanned'],
+            'scan_limited': result['scan_limited'],
             'requested': n,
             'level': level_filter or 'ALL',
-            'current_log_level': current_level,
+            'current_log_level': get_current_level(),
+            'auto_restore_at': debug_info.get('auto_restore_at'),
+            'seconds_remaining': debug_info.get('seconds_remaining'),
             'source_id': source_id or None,
             'since_ts': since_ts or None,
+            'order': order,
+            'masked': mask,
         }
     }
+
+
+@bp.route('/logs/download', methods=['GET'])
+@require_auth
+def download_log():
+    """Download a masked log file, or the current filtered view (view=1)."""
+    from flask import Response
+    from src.core.logger import get_log_dir
+
+    filename = request.args.get('file', 'app.log')
+    if not _is_valid_log_filename(filename):
+        return {'code': 400, 'message': 'Invalid filename'}, 400
+    filepath = os.path.join(get_log_dir(), filename)
+    if not os.path.exists(filepath):
+        return {'code': 404, 'message': f'Log file not found: {filename}'}, 404
+
+    view = request.args.get('view', '0').lower() in ('1', 'true', 'yes')
+    if view:
+        try:
+            n = max(1, min(int(request.args.get('lines', 200)), 5000))
+        except (TypeError, ValueError):
+            n = 200
+        level_filter = request.args.get('level', '').upper()
+        if level_filter not in ('DEBUG', 'INFO', 'WARNING', 'ERROR'):
+            level_filter = ''
+        result = _query_log_lines(
+            filepath, filename, n=n, level_filter=level_filter,
+            q=request.args.get('q', '').strip()[:200],
+            exclude=request.args.get('exclude', '').strip()[:200],
+            since_ts=request.args.get('since_ts', '').strip()[:32],
+            since_inclusive=False,
+            source_id=request.args.get('source_id', '').strip()[:32],
+            order='asc' if request.args.get('order', 'asc').lower() == 'asc' else 'desc',
+            mask=True,
+        )
+        content = '\n'.join(result['lines']) + ('\n' if result['lines'] else '')
+        download_name = filename
+    else:
+        # Full file: plain text, always masked. .gz is expanded so the browser
+        # receives a readable .log download rather than an opaque archive.
+        try:
+            if filename.endswith('.gz'):
+                import gzip
+                with gzip.open(filepath, 'rt', encoding='utf-8', errors='replace') as f:
+                    raw_lines = f.read().splitlines()
+            else:
+                with open(filepath, 'r', encoding='utf-8', errors='replace') as f:
+                    raw_lines = f.read().splitlines()
+        except (OSError, EOFError):
+            return {'code': 500, 'message': 'Failed to read log file'}, 500
+        content = '\n'.join(_mask_sensitive_log_line(l) for l in raw_lines)
+        if content:
+            content += '\n'
+        download_name = filename[:-3] if filename.endswith('.gz') else filename
+
+    _audit('log_download', {'file': filename, 'view': view})
+    resp = Response(content.encode('utf-8'), content_type='text/plain; charset=utf-8')
+    resp.headers['Content-Disposition'] = f'attachment; filename="{download_name}"'
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
 
 
 # ── Log level control ─────────────────────────────────────────────
@@ -317,10 +355,15 @@ def control_log_level():
     
     POST body: {"level": "DEBUG", "auto_restore_minutes": 30}
     """
-    from src.core.logger import get_current_level, set_log_level
+    from src.core.logger import get_current_level, get_debug_restore_info, set_log_level
 
     if request.method == 'GET':
-        return {'code': 0, 'data': {'level': get_current_level()}}
+        debug_info = get_debug_restore_info() or {}
+        return {'code': 0, 'data': {
+            'level': get_current_level(),
+            'auto_restore_at': debug_info.get('auto_restore_at'),
+            'seconds_remaining': debug_info.get('seconds_remaining'),
+        }}
 
     body = request.get_json(silent=True) or {}
     level = body.get('level', 'INFO').upper()
@@ -330,12 +373,15 @@ def control_log_level():
     auto_restore = int(body.get('auto_restore_minutes', 30))
     new_level = set_log_level(level, auto_restore_minutes=auto_restore)
     _audit('log_level_change', {'level': new_level, 'auto_restore': auto_restore})
+    debug_info = get_debug_restore_info() or {}
 
     return {
         'code': 0,
         'data': {
             'level': new_level,
             'auto_restore_minutes': auto_restore if new_level == 'DEBUG' else None,
+            'auto_restore_at': debug_info.get('auto_restore_at'),
+            'seconds_remaining': debug_info.get('seconds_remaining'),
         },
         'message': f'Log level set to {new_level}' +
                    (f' (auto-restore INFO in {auto_restore}min)' if new_level == 'DEBUG' else ''),
@@ -498,6 +544,7 @@ def list_events():
 
     severity = request.args.get('severity', '').strip()
     event_type = request.args.get('event_type', '').strip()
+    q = request.args.get('q', '').strip()[:100]
     state = request.args.get('state', '').strip().lower()
     if state not in ('open', 'acked', 'resolved'):
         state = ''
@@ -528,6 +575,14 @@ def list_events():
     if event_type:
         where.append('event_type = ?')
         params.append(event_type)
+    if q:
+        like = '%' + q.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+        where.append(
+            "(message LIKE ? ESCAPE '\\' OR event_type LIKE ? ESCAPE '\\' "
+            "OR COALESCE(product_name, '') LIKE ? ESCAPE '\\' "
+            "OR COALESCE(source_url, '') LIKE ? ESCAPE '\\')"
+        )
+        params.extend([like, like, like, like])
     where_sql = ' AND '.join(where) or '1=1'
 
     sql = f"""SELECT id, event_type, severity, product_name, source_url,
@@ -562,12 +617,16 @@ def list_events():
         if sev in counts:
             counts[sev] = cnt
             counts['unread_total'] += cnt
+    type_rows = query("SELECT DISTINCT event_type FROM system_event_log "
+                      "WHERE event_type IS NOT NULL AND event_type != '' ORDER BY event_type")
+    event_types = [r['event_type'] for r in type_rows]
 
     return jsonify({
         'code': 0,
         'data': {
             'events': [dict(r) for r in rows],
             'unread_counts': counts,
+            'event_types': event_types,
             'total': total,
             'limit': limit,
             'offset': offset,
@@ -2072,26 +2131,129 @@ def _tail_file_gz(filepath: str, n: int) -> list:
     from collections import deque
     try:
         with gzip.open(filepath, 'rt', encoding='utf-8', errors='replace') as f:
-            return list(deque(f, maxlen=n))
+            return [line.rstrip('\r\n') for line in deque(f, maxlen=n)]
     except (OSError, EOFError):
         return []
 
 
 def _tail_file(filepath: str, n: int) -> list:
-    """Read last N lines of a file efficiently."""
+    """Read last N complete lines of a file by seeking backwards in chunks."""
+    if n <= 0:
+        return []
     with open(filepath, 'rb') as f:
-        f.seek(0, 2)  # end
+        f.seek(0, 2)
         size = f.tell()
         if size == 0:
             return []
-
-        # Estimate: read last N*200 bytes (avg line ~200 chars)
-        chunk_size = min(size, max(n * 200, 4096))
-        f.seek(max(0, size - chunk_size))
-        data = f.read()
-
+        pos = size
+        data = b''
+        step = max(65536, min(size, n * 128))
+        while pos > 0 and data.count(b'\n') <= n:
+            read_size = min(pos, step)
+            pos -= read_size
+            f.seek(pos)
+            data = f.read(read_size) + data
     lines = data.decode('utf-8', errors='replace').splitlines()
+    if pos > 0 and lines:
+        # The chunk started in the middle of a line; drop that partial line.
+        lines = lines[1:]
     return lines[-n:]
+
+
+def _is_valid_log_filename(filename: str) -> bool:
+    """Allow active logs and rotated backups only; reject separators/traversal."""
+    if not isinstance(filename, str):
+        return False
+    if '..' in filename or '/' in filename or '\\' in filename:
+        return False
+    return bool(re.match(r'^[A-Za-z0-9_][A-Za-z0-9_.-]*\.log(\.\d+)?(\.gz)?$', filename))
+
+
+_LOG_SECRET_RE = re.compile(
+    r'(?i)\b(session(?:id)?|jsessionid|cookie|token|password|passwd|secret|authorization|x-api-key)\b(\s*[=:]\s*)([^\s;,]+)'
+)
+_LOG_BEARER_RE = re.compile(r'(?i)\bBearer\s+[A-Za-z0-9._~+/\-=]+')
+_LOG_EMAIL_RE = re.compile(r'([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})')
+
+
+def _mask_sensitive_log_line(line: str) -> str:
+    """Redact credentials and email addresses before exposing logs to the UI."""
+    s = str(line)
+    s = _LOG_BEARER_RE.sub('Bearer ***', s)
+    s = _LOG_SECRET_RE.sub(lambda m: m.group(1) + m.group(2) + '***', s)
+    s = _LOG_EMAIL_RE.sub(r'\1***@\2', s)
+    return s
+
+
+def _query_log_lines(filepath: str, filename: str, *, n: int, level_filter: str = '',
+                     q: str = '', exclude: str = '', since_ts: str = '',
+                     since_inclusive: bool = False, source_id: str = '',
+                     order: str = 'desc', mask: bool = True) -> dict:
+    """Read + filter log lines, scanning enough history to satisfy filters."""
+    need_scan = any((level_filter, q, exclude))
+    scan_cap = min(max(n * 5, 2000), 20000) if need_scan else n
+    if filename.endswith('.gz'):
+        candidates = _tail_file_gz(filepath, scan_cap)
+    else:
+        candidates = _tail_file(filepath, scan_cap)
+    scanned = len(candidates)
+    lines = list(candidates)
+
+    # access.log / service*.log 是裸文本（无 [LEVEL] 标记），忽略级别过滤；
+    # audit.log / heartbeat.log 旧行无 [LEVEL] 标记，按 INFO 对待。
+    _level_less = ('access.log', 'service.log', 'service_error.log')
+    if level_filter in ('DEBUG', 'INFO', 'WARNING', 'ERROR') and \
+            not filename.startswith(_level_less):
+        if level_filter == 'INFO':
+            marker_re = re.compile(r'\[(?:DEBUG|INFO|WARNING|ERROR)\]')
+            lines = [l for l in lines if '[INFO]' in l or not marker_re.search(l)]
+        else:
+            lines = [l for l in lines if f'[{level_filter}]' in l]
+
+    if q:
+        ql = q.lower()
+        lines = [l for l in lines if ql in l.lower()]
+    if exclude:
+        exl = exclude.lower()
+        lines = [l for l in lines if exl not in l.lower()]
+
+    if source_id:
+        sid_filter = f'source_id={source_id}'
+        name_filter = ''
+        try:
+            from src.models.snapshot import get_source
+            src = get_source(int(source_id))
+            if src:
+                name_filter = f"【{src['name']}】"
+        except Exception:
+            pass
+        filtered = []
+        for l in lines:
+            if sid_filter in l or (name_filter and name_filter in l):
+                filtered.append(l)
+            elif 'Single product' in l and source_id in l:
+                filtered.append(l)
+        lines = filtered
+
+    if since_ts:
+        if since_inclusive:
+            lines = [l for l in lines if l[:19] >= since_ts]
+        else:
+            lines = [l for l in lines if l[:19] > since_ts]
+
+    matched = len(lines)
+    lines = lines[-n:]
+    scan_limited = bool(need_scan and scanned >= scan_cap and matched < n)
+    if order == 'desc':
+        lines.reverse()
+    if mask:
+        lines = [_mask_sensitive_log_line(l) for l in lines]
+    return {
+        'lines': lines,
+        'matched': matched,
+        'scanned': scanned,
+        'scan_limited': scan_limited,
+    }
 
 
 def _fmt_size(size: int) -> str:
@@ -2145,6 +2307,16 @@ def ingest_log_alert():
     keyword = body.get('keyword', '')
     context = body.get('context', '')
     line_number = body.get('line_number')
+
+    # 本地访问日志的预期客户端错误降噪：未登录探测/参数校验/静态图标 404
+    # 不应生成 WARNING 事件，也不应触发外部渠道通知。
+    if error_type == 'HTTP错误' and log_file == 'access.log':
+        kw = str(keyword).strip()
+        ctx = str(context or '')
+        if kw in ('HTTP 400', 'HTTP 401', 'HTTP 403', 'HTTP 405', 'HTTP 422'):
+            return jsonify({'code': 0, 'message': 'ignored benign access error', 'skipped': True}), 200
+        if kw == 'HTTP 404' and '/api/' not in ctx:
+            return jsonify({'code': 0, 'message': 'ignored benign access error', 'skipped': True}), 200
 
     # Deduplicate within 5 min. app.log 与 service_error.log 记录同一条 WARNING，
     # 按 context 去重可避免同一错误在事件中心出现两遍；context 为空时退回按文件去重。

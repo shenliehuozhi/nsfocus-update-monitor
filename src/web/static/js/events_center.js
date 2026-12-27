@@ -4,6 +4,45 @@ const _EVENTS_PER_PAGE = 50;
 // 事件列表有两个挂载面：仪表盘弹窗 + 「事件与日志」页签
 const EVENTS_SCOPE_MODAL = 'eventsCenterModal';
 const EVENTS_SCOPE_PAGE = 'eventsPage';
+const EVENT_TYPE_LABELS = {
+  collection_summary: '采集汇总',
+  log_error: '日志异常',
+  push_summary: '推送汇总',
+  push_success: '推送成功',
+  push_failed: '推送失败',
+  delivery_error: '投递失败',
+  release_overdue: '升级包超期',
+  release_recovered: '升级包恢复',
+  cleanup_summary: '数据清理',
+  site_unavailable: '站点不可用',
+  site_recovered: '站点恢复',
+  session_error: 'Session 异常',
+  session_expired: 'Session 失效',
+  channel_error: '渠道体检失败',
+  login_bruteforce: '登录失败',
+  test: '测试',
+};
+const _KNOWN_EVENT_TYPES = ['collection_summary', 'log_error', 'push_summary', 'release_overdue', 'release_recovered', 'cleanup_summary', 'site_unavailable', 'site_recovered', 'session_error', 'session_expired', 'channel_error', 'delivery_error', 'push_success'];
+
+function _eventTypeLabel(t){
+  return EVENT_TYPE_LABELS[t] ? `${EVENT_TYPE_LABELS[t]} (${t})` : t;
+}
+function _eventTypeOptionsHtml(selected){
+  return ['<option value="">全部类型</option>']
+    .concat(_KNOWN_EVENT_TYPES.map(t => `<option value="${escHtml(t)}"${t === selected ? ' selected' : ''}>${escHtml(_eventTypeLabel(t))}</option>`))
+    .join('');
+}
+function _syncEventTypeOptions(scope, types, selected){
+  const sel = _evtEl(scope, 'Type');
+  if(!sel) return;
+  const list = [];
+  (types || []).forEach(t => { if(t && !list.includes(t)) list.push(t); });
+  (selected ? [selected] : []).forEach(t => { if(t && !list.includes(t)) list.push(t); });
+  const cur = selected !== undefined && selected !== null ? selected : sel.value;
+  sel.innerHTML = ['<option value="">全部类型</option>'].concat(
+    list.map(t => `<option value="${escHtml(t)}"${t === cur ? ' selected' : ''}>${escHtml(_eventTypeLabel(t))}</option>`)
+  ).join('');
+}
 
 function _eventsState(scope){
   const key = scope === EVENTS_SCOPE_PAGE ? 'eventsPageState' : 'eventsCenterState';
@@ -25,6 +64,8 @@ function _eventsToolbarHtml(scope){
       <option value="WARNING">⚠️ WARNING</option>
       <option value="INFO">ℹ️ INFO</option>
     </select>
+    <span class="text-muted">类型</span>
+    <select id="${scope}Type" class="sel-sm dd" data-on-change="eventsGoPage" data-args='${_dataArgs(scope, 0)}'>${_eventTypeOptionsHtml('')}</select>
     <span class="text-muted">时间范围</span>
     <select id="${scope}Hours" class="sel-sm dd" data-on-change="eventsGoPage" data-args='${_dataArgs(scope, 0)}'>
       <option value="6">近 6 小时</option>
@@ -41,6 +82,8 @@ function _eventsToolbarHtml(scope){
       <option value="acked">已读未解决</option>
       <option value="resolved">已解决</option>
     </select>
+    <input id="${scope}Q" class="input-sm evt-search-input" placeholder="搜索标题/内容/IP" data-on-keydown="eventsSearch" data-key="Enter" data-args='${_dataArgs(scope)}'>
+    <button class="btn btn-xs btn-primary" data-on-click="eventsSearch" data-args='${_dataArgs(scope)}'>搜索</button>
     <button class="btn btn-xs btn-outline ml-auto" data-on-click="eventsAckCurrent" data-args='${_dataArgs(scope)}' data-tip="按当前严重度和时间范围，把未确认事件批量标记为已读（不代表问题已解决）">批量确认</button>
     <button class="btn btn-xs btn-soft-primary" data-on-click="eventsResolveCurrent" data-args='${_dataArgs(scope)}' data-tip="按当前严重度和时间范围，把未解决事件标记为已解决">批量解决</button>
     <button class="btn btn-xs btn-outline" data-on-click="eventsReload" data-args='${_dataArgs(scope)}'>🔄 刷新</button>
@@ -111,6 +154,14 @@ async function retryDelivery(queueId, btn){
   }
 }
 
+async function openEventLog(file, context){
+  if(typeof closeEventsCenterModal==='function') closeEventsCenterModal();
+  const q = String(context || '').slice(0, 200);
+  if(typeof openLogsPage==='function'){
+    await openLogsPage(file || 'app.log', { search: q });
+  }
+}
+
 function _sevTone(sev){return {CRITICAL:'critical',ERROR:'error',WARNING:'warning',INFO:'info'}[sev]||'info';}
 
 function _obsDefaultHours(){
@@ -149,6 +200,10 @@ function openEventsCenterModal(severity, hours, unacked){
   const stateEl = document.getElementById('eventsCenterModalState');
   const targetHours = (hours === undefined || hours === null) ? String(_obsDefaultHours()) : String(hours);
   sevEl.value = severity || '';
+  const typeEl = document.getElementById('eventsCenterModalType');
+  if(typeEl) typeEl.value = '';
+  const qEl = document.getElementById('eventsCenterModalQ');
+  if(qEl) qEl.value = '';
   if(!Array.from(hoursEl.options).some(opt => opt.value === targetHours)){
     const opt = document.createElement('option');
     opt.value = targetHours;
@@ -189,6 +244,10 @@ function eventsNextPage(scope){
 function eventsReload(scope){
   _loadEventsPanel(scope);
 }
+function eventsSearch(scope){
+  _eventsState(scope).offset = 0;
+  _loadEventsPanel(scope);
+}
 
 function loadEventsCenterModal(){ return _loadEventsPanel(EVENTS_SCOPE_MODAL); }
 function loadEventsPage(){ return _loadEventsPanel(EVENTS_SCOPE_PAGE); }
@@ -207,9 +266,13 @@ async function _loadEventsPanel(scope){
   const seq = state.requestSeq = (state.requestSeq || 0) + 1;
   const navSeq = _navSeq;
   const sevEl = _evtEl(scope, 'Sev');
+  const typeEl = _evtEl(scope, 'Type');
+  const qEl = _evtEl(scope, 'Q');
   const hrsEl = _evtEl(scope, 'Hours');
   const stateEl = _evtEl(scope, 'State');
   const sev = sevEl ? sevEl.value : '';
+  const typeFilter = typeEl ? typeEl.value : '';
+  const q = qEl ? qEl.value.trim() : '';
   const hrs = (hrsEl && hrsEl.value) || '168';
   const stateFilter = stateEl ? stateEl.value : '';
   const offset = state.offset || 0;
@@ -219,6 +282,8 @@ async function _loadEventsPanel(scope){
     since_hours: hrs
   });
   if(sev) params.set('severity', sev);
+  if(typeFilter) params.set('event_type', typeFilter);
+  if(q) params.set('q', q);
   if(stateFilter) params.set('state', stateFilter);
   // 第一次加载才显示"加载中",后续刷新不闪
   if(!state.loadedOnce){
@@ -233,6 +298,9 @@ async function _loadEventsPanel(scope){
   const data = r.data || {};
   const events = data.events || [];
   const total = data.total || 0;
+  if(Array.isArray(data.event_types)){
+    _syncEventTypeOptions(scope, data.event_types, typeFilter);
+  }
   state.total = total;
   if(!events.length){
     body.innerHTML = '<div class="empty-success-lg">✅ 当前条件下无事件</div>';
@@ -329,10 +397,14 @@ function renderEventsTableRow(e, scope){
   const isResolved = !!e.resolved_at;
   const isAcked = !!e.acked_at;
   const isUnread = (e.severity==='CRITICAL'||e.severity==='ERROR'||e.severity==='WARNING') && !isAcked && !isResolved;
-  const productCell = e.product_name
+  let productCell = e.product_name
     ? `<div>${escHtml(e.product_name)}</div>`
     + (e.source_url ? `<div class="muted-10 mt2 ellipsis" data-tip="${escHtml(e.source_url)}">${escHtml(e.source_url)}</div>` : '')
     : (e.source_url ? `<div class="muted-10 ellipsis" data-tip="${escHtml(e.source_url)}">${escHtml(e.source_url)}</div>` : '<span class="text-muted">—</span>');
+  if(!e.product_name && !e.source_url && t === 'log_error' && (m.log_file || m.context)){
+    const ctx = String(m.context || '');
+    productCell = `<div class="muted-10 ellipsis" data-tip="${escHtml(ctx)}">${escHtml(m.log_file || 'log')}${ctx ? ' · ' + escHtml(ctx.slice(0, 48)) : ''}</div>`;
+  }
   const channelCell = e.channel_type
     ? `<div>${escHtml(e.channel_type)}</div>`
     + (e.channel_id ? `<div class="muted-10 mt2">#${e.channel_id}</div>` : '')
@@ -356,7 +428,13 @@ function renderEventsTableRow(e, scope){
       ${m.last_published_at?`<span><b>最后发布:</b> ${escHtml(String(m.last_published_at).slice(0,10))}</span>`:''}
       ${e.acked_at?`<span><b>已读:</b> ${escHtml(serverTime(e.acked_at, true))}</span>`:''}
       ${e.resolved_at?`<span><b>已解决:</b> ${escHtml(serverTime(e.resolved_at, true))}${e.resolved_by?' · '+escHtml(e.resolved_by):''}</span>`:''}
+      ${m.log_file?`<span><b>日志文件:</b> ${escHtml(String(m.log_file))}</span>`:''}
+      ${m.error_type?`<span><b>异常类型:</b> ${escHtml(String(m.error_type))}</span>`:''}
+      ${m.keyword?`<span><b>关键词:</b> ${escHtml(String(m.keyword))}</span>`:''}
+      ${m.line_number?`<span><b>行号:</b> ${escHtml(String(m.line_number))}</span>`:''}
+      ${t==='log_error'?`<button class="btn btn-xs btn-soft-primary chip-xs" data-on-click="openEventLog" data-stop data-args='${_dataArgs(m.log_file || 'app.log', m.context || m.keyword || '')}'>📋 查看对应日志</button>`:''}
     </div>
+    ${m.context?`<div class="muted-11 mb8 break-all"><b>上下文：</b>${escHtml(String(m.context).slice(0, 500))}</div>`:''}
     ${t==='delivery_error'?_deliveryErrorItemsHtml(m):''}
     <details>
       <summary class="pointer text-muted no-select">📦 原始 message JSON</summary>

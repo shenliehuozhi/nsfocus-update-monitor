@@ -987,6 +987,8 @@ function _obsJobLabel(id){
     nsfocus_cve_extract: 'CVE 提取',
     nsfocus_cve_extract_full: 'CVE 全量重扫',
     nsfocus_cve_meta: 'CVE 评分同步',
+    nsfocus_cnvd_import: 'CNVD 导入',
+    nsfocus_release_watch: '发布节奏守护',
   };
   return map[id] || id || '未命名任务';
 }

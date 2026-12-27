@@ -1308,3 +1308,40 @@ table thead th{height:36px!important;min-height:0!important;max-height:36px!impo
 .tcs-detail-row td{background:var(--gray-bg);padding:0 8px 10px;cursor:default}
 .tcs-detail-row:hover td{background:var(--gray-bg)}
 .tcs-snap-detail{border:1px solid var(--border);border-radius:8px;background:var(--card);padding:10px 12px}
+
+/* ── Log viewer v2: grouped files, search, incremental refresh, structured tables ── */
+.log-view-panel{display:flex;flex-direction:column;min-width:0}
+.log-toolbar-main{gap:8px}
+.log-search-input{width:150px}
+.log-subbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 16px;border-bottom:1px solid var(--gray-border);background:var(--card);font-size:12px}
+.log-debug-state{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.log-new-hint{display:block;margin:0 0 8px auto;padding:4px 10px;font-size:12px;border-radius:14px;border:1px solid var(--primary);background:var(--primary-light);color:var(--primary-text);cursor:pointer}
+.log-line{border-radius:3px;padding:0 2px;cursor:copy}
+.log-line:hover{background:rgba(255,255,255,.07)}
+.log-hit{background:#f2cc60;color:#111;border-radius:2px;padding:0 1px}
+.log-more{color:#79c0ff;text-decoration:underline;cursor:pointer}
+.log-dark.log-nowrap{white-space:pre;word-break:normal;overflow-x:auto}
+.log-dark.log-table-wrap{white-space:normal;padding:0;overflow:auto}
+.log-table{width:100%;border-collapse:collapse;font-size:11px;line-height:1.5;color:#c9d1d9}
+.log-table th{position:sticky;top:0;z-index:1;background:#161b22;color:#8b949e;text-align:left;font-weight:600;padding:7px 10px;border-bottom:1px solid #30363d;white-space:nowrap}
+.log-table td{padding:6px 10px;border-bottom:1px solid #21262d;vertical-align:top;word-break:break-all}
+.log-table tr:hover td{background:rgba(255,255,255,.04)}
+.log-path-cell{max-width:420px}
+.log-nowrap-cell{white-space:nowrap}
+.log-num-cell{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.log-raw-cell{color:#c9d1d9;white-space:pre-wrap}
+.log-st{display:inline-block;padding:1px 6px;border-radius:8px;font-size:10px;font-weight:600}
+.log-st-ok{background:rgba(63,185,80,.18);color:#7ee787}
+.log-st-info{background:rgba(56,139,253,.18);color:#79c0ff}
+.log-st-warn{background:rgba(210,153,29,.2);color:#e3b341}
+.log-st-err{background:rgba(248,81,73,.2);color:#ff7b72}
+.log-action{display:inline-block;padding:1px 6px;border-radius:4px;background:rgba(56,139,253,.16);color:#79c0ff;font-size:10px}
+.log-view-panel.log-fullscreen{position:fixed;inset:12px;z-index:1400;background:var(--card);border:1px solid var(--border);border-radius:10px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.log-view-panel.log-fullscreen .card-bd{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
+.log-view-panel.log-fullscreen #logContent{max-height:none;flex:1;min-height:0}
+.evt-search-input{width:170px}
+@media (max-width:900px){
+ .log-search-input,.evt-search-input{width:120px}
+ .log-debug-state{margin-left:0}
+ .log-subbar,.log-toolbar-main{padding:8px 10px}
+}

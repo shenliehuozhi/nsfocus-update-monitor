@@ -2,6 +2,7 @@
 
 import os
 import sys
+import time
 import logging
 import logging.handlers
 import threading
@@ -13,6 +14,7 @@ _logger = None
 _file_handler: Optional[logging.FileHandler] = None
 _console_handler: Optional[logging.StreamHandler] = None
 _debug_restore_timer: Optional[threading.Timer] = None
+_debug_restore_deadline: Optional[float] = None
 _log_dir = None
 
 # Shared rotation config (10 MB per file, keep 10 backups)
@@ -258,7 +260,7 @@ def set_log_level(level: str, auto_restore_minutes: int = 30) -> str:
     Returns:
         New level string (e.g. 'DEBUG')
     """
-    global _file_handler, _console_handler, _debug_restore_timer
+    global _file_handler, _console_handler, _debug_restore_timer, _debug_restore_deadline
     level_value = _resolve_level(level)
 
     if _file_handler:
@@ -268,11 +270,13 @@ def set_log_level(level: str, auto_restore_minutes: int = 30) -> str:
     if _debug_restore_timer:
         _debug_restore_timer.cancel()
         _debug_restore_timer = None
+    _debug_restore_deadline = None
 
     # Auto-restore DEBUG to INFO after timeout
     if level_value == logging.DEBUG and auto_restore_minutes > 0:
         lg = get_logger('logger')
         lg.info(f'Debug mode enabled, auto-restore to INFO in {auto_restore_minutes}min')
+        _debug_restore_deadline = time.time() + auto_restore_minutes * 60
         _debug_restore_timer = threading.Timer(
             auto_restore_minutes * 60,
             _auto_restore_info
@@ -286,11 +290,24 @@ def set_log_level(level: str, auto_restore_minutes: int = 30) -> str:
     return level.upper()
 
 
+def get_debug_restore_info() -> Optional[dict]:
+    """Return remaining auto-restore window while DEBUG is active, else None."""
+    if get_current_level() != 'DEBUG' or not _debug_restore_deadline:
+        return None
+    remaining = max(0, int(round(_debug_restore_deadline - time.time())))
+    if remaining <= 0:
+        return None
+    from datetime import datetime
+    restore_at = datetime.fromtimestamp(_debug_restore_deadline).astimezone().isoformat(timespec='seconds')
+    return {'auto_restore_at': restore_at, 'seconds_remaining': remaining}
+
+
 def _auto_restore_info():
     """Timer callback: restore log level to INFO."""
-    global _file_handler, _debug_restore_timer
+    global _file_handler, _debug_restore_timer, _debug_restore_deadline
     if _file_handler:
         _file_handler.setLevel(logging.INFO)
     _debug_restore_timer = None
+    _debug_restore_deadline = None
     lg = logging.getLogger('monitor.logger')
     lg.info('Debug mode auto-restored to INFO')

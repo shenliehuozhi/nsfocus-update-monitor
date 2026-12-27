@@ -250,6 +250,8 @@ function _clearPageTimers(page){
   if(typeof closeCveModal==='function')closeCveModal();
   if(page==='logs'){
     if(_logTimer){clearInterval(_logTimer);_logTimer=null;}
+    if(typeof _stopDebugTimer==='function')_stopDebugTimer();
+    if(typeof _stopEventsPageTimer==='function')_stopEventsPageTimer();
   }else if(page==='observability'){
     if(window._obsTimer){clearInterval(window._obsTimer);window._obsTimer=null;}
   }
