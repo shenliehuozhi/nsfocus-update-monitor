@@ -1772,7 +1772,7 @@ def refresh_scheduler_jobs():
         if not _scheduler.get_job('nsfocus_collect'):
             _scheduler.add_job(_smart_collect, 'interval', hours=interval_hours,
                                id='nsfocus_collect', name='NSFOCUS Smart Collection',
-                               next_run_time=datetime.utcnow() + timedelta(seconds=10))
+                               next_run_time=datetime.now() + timedelta(seconds=10))
             logger.info(f'Collection job added: every {interval_hours}h')
         else:
             _scheduler.reschedule_job('nsfocus_collect', trigger='interval', hours=interval_hours)
@@ -1783,7 +1783,7 @@ def refresh_scheduler_jobs():
             if not _scheduler.get_job('nsfocus_heartbeat'):
                 _scheduler.add_job(_session_heartbeat, 'interval', minutes=hb_interval,
                                   id='nsfocus_heartbeat', name='Session Heartbeat',
-                                  next_run_time=datetime.utcnow())
+                                  next_run_time=datetime.now())
                 logger.info('[HEARTBEAT] nsfocus_heartbeat job ADDED, interval=%d min', hb_interval)
             else:
                 _scheduler.reschedule_job('nsfocus_heartbeat', trigger='interval', minutes=hb_interval)
@@ -1797,7 +1797,7 @@ def refresh_scheduler_jobs():
         if not _scheduler.get_job('nsfocus_digest'):
             _scheduler.add_job(_digest_check, 'interval', minutes=15,
                                 id='nsfocus_digest', name='Digest Summary Check',
-                                next_run_time=datetime.utcnow())
+                                next_run_time=datetime.now())
         else:
             _scheduler.reschedule_job('nsfocus_digest', trigger='interval', minutes=15)
         # 延迟队列独立轮询：否则只能等下一轮采集（默认 4h）才处理到期/重试项，
@@ -1805,7 +1805,7 @@ def refresh_scheduler_jobs():
         if not _scheduler.get_job('nsfocus_delivery_queue'):
             _scheduler.add_job(process_delayed_queue, 'interval', minutes=5,
                                id='nsfocus_delivery_queue', name='Delivery Queue Retry',
-                               next_run_time=datetime.utcnow() + timedelta(seconds=30))
+                               next_run_time=datetime.now() + timedelta(seconds=30))
         else:
             _scheduler.reschedule_job('nsfocus_delivery_queue', trigger='interval', minutes=5)
         # 数据库清理：每天凌晨 3 点执行
@@ -2394,11 +2394,17 @@ def _run_cnvd_import():
 # ── Database cleanup ──────────────────────────────────────────────────────────
 
 def _next_cleanup_run():
-    """返回明天凌晨 3:00 UTC 的 datetime，用于 cron trigger 的 next_run_time。"""
-    tomorrow = datetime.utcnow().replace(hour=3, minute=0, second=0, microsecond=0)
-    if tomorrow <= datetime.utcnow():
-        tomorrow += timedelta(days=1)
-    return tomorrow
+    """返回下一个本地凌晨 3:00 的 datetime，用于 cron trigger 的 next_run_time。
+
+    必须与调度器时区一致（BackgroundScheduler 默认使用本机时区，cron 的
+    hour=3 同样按本机时间解释）；用 utcnow() 会偏 8 小时，启动时被 APScheduler
+    判为「missed by ...」刷警告。
+    """
+    now = datetime.now()
+    nxt = now.replace(hour=3, minute=0, second=0, microsecond=0)
+    if nxt <= now:
+        nxt += timedelta(days=1)
+    return nxt
 
 
 def _delete_snapshots_with_children(ids):
