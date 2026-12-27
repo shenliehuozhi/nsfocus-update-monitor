@@ -789,33 +789,11 @@ def emit_session_error(username: str, product_name: str, reason: str, source: st
         }
     )
 
-    # 发送通知
-    notifier = _get_notifier(channel)
-    if notifier:
-        from src.notifiers.base import NotificationMessage, _format_markdown_bodies
-        msg = NotificationMessage(
-            title='绿盟监控 - Session 异常',
-            product_name='',
-            version_branch='',
-            package_type='',
-            file_name='',
-            package_version='',
-            md5_hash='',
-            description_full=message_text,
-        )
-        try:
-            bodies = _format_markdown_bodies(msg, skip_empty_meta=True)
-            name = channel.get('name', '')
-            for i, body in enumerate(bodies):
-                payload = {'msgtype': 'markdown', 'markdown': {'content': body}}
-                resp = requests.post(channel.get('config', {}).get('webhook_url'), json=payload, timeout=10)
-                result = resp.json()
-                if result.get('errcode') != 0:
-                    logger.error(f'Failed to send session error notification: {result.get("errmsg", "unknown")}')
-                    return
-            logger.info(f'Event notification sent: {event_type}')
-        except Exception as e:
-            logger.error(f'Failed to send session error notification: {e}')
+    # 发送通知：统一出口（企微/钉钉/飞书自适应 + IM 节流与重试一次）
+    result = _deliver_event(channel, '绿盟监控 - Session 异常', message_text,
+                            tag='Session error')
+    if result is not None and result.success:
+        logger.info(f'Event notification sent: {event_type}')
 
 
 def emit_session_expired(session_id: int, purpose: str, collect_mode: str, reason: str, source: str = 'pre-flight'):
@@ -848,31 +826,11 @@ def emit_session_expired(session_id: int, purpose: str, collect_mode: str, reaso
         "建议：请重新登录获取新的 Session cookie 并更新",
     ])
 
-    notifier = _get_notifier(channel)
-    if notifier:
-        from src.notifiers.base import NotificationMessage, _format_markdown_bodies
-        msg = NotificationMessage(
-            title='绿盟监控 - Session 失效',
-            product_name='',
-            version_branch='',
-            package_type='',
-            file_name='',
-            package_version='',
-            md5_hash='',
-            description_full=message_text,
-        )
-        try:
-            bodies = _format_markdown_bodies(msg, skip_empty_meta=True)
-            for i, body in enumerate(bodies):
-                payload = {'msgtype': 'markdown', 'markdown': {'content': body}}
-                resp = requests.post(channel.get('config', {}).get('webhook_url'), json=payload, timeout=10)
-                result = resp.json()
-                if result.get('errcode') != 0:
-                    logger.error(f'Failed to send session_expired notification: {result.get("errmsg", "unknown")}')
-                    return
-            logger.info(f'Session expired notification sent: sid={session_id} ({purpose}{collect_tag})')
-        except Exception as e:
-            logger.error(f'Failed to send session_expired notification: {e}')
+    # 发送通知：统一出口（企微/钉钉/飞书自适应 + IM 节流与重试一次）
+    result = _deliver_event(channel, '绿盟监控 - Session 失效', message_text,
+                            tag='Session expired')
+    if result is not None and result.success:
+        logger.info(f'Session expired notification sent: sid={session_id} ({purpose}{collect_tag})')
 
 
 def emit_log_error(log_file: str, error_type: str, keyword: str,
@@ -919,32 +877,11 @@ def emit_log_error(log_file: str, error_type: str, keyword: str,
     except Exception as e:
         logger.error(f'Failed to write log_error event to DB: {e}')
 
-    # 发送通知
-    notifier = _get_notifier(channel)
-    if notifier:
-        from src.notifiers.base import NotificationMessage, _format_markdown_bodies
-        msg = NotificationMessage(
-            title='绿盟监控 - 日志异常',
-            product_name='',
-            version_branch='',
-            package_type='',
-            file_name='',
-            package_version='',
-            md5_hash='',
-            description_full=message_text,
-        )
-        try:
-            bodies = _format_markdown_bodies(msg, skip_empty_meta=True)
-            for i, body in enumerate(bodies):
-                payload = {'msgtype': 'markdown', 'markdown': {'content': body}}
-                resp = requests.post(channel.get('config', {}).get('webhook_url'), json=payload, timeout=10)
-                result = resp.json()
-                if result.get('errcode') != 0:
-                    logger.error(f'Failed to send log error notification: {result.get("errmsg", "unknown")}')
-                    return
-            logger.info(f'Event notification sent: {event_type}')
-        except Exception as e:
-            logger.error(f'Failed to send log error notification: {e}')
+    # 发送通知：统一出口（企微/钉钉/飞书自适应 + IM 节流与重试一次）
+    result = _deliver_event(channel, '绿盟监控 - 日志异常', message_text,
+                            tag='Log error')
+    if result is not None and result.success:
+        logger.info(f'Event notification sent: {event_type}')
 
 
 def emit_channel_error(failures: list, checked: int = 0):
@@ -1117,32 +1054,11 @@ def emit_network_error(errors: list, source: str = 'collector'):
 
     lines.extend(["", "建议：请检查网络连通性或调整 collect_timeout 配置"])
 
-    # 发送通知（不写 DB）
-    notifier = _get_notifier(channel)
-    if notifier:
-        from src.notifiers.base import NotificationMessage, _format_markdown_bodies
-        msg = NotificationMessage(
-            title='绿盟监控 - 采集网络错误',
-            product_name='',
-            version_branch='',
-            package_type='',
-            file_name='',
-            package_version='',
-            md5_hash='',
-            description_full='\n'.join(lines),
-        )
-        try:
-            bodies = _format_markdown_bodies(msg, skip_empty_meta=True)
-            for i, body in enumerate(bodies):
-                payload = {'msgtype': 'markdown', 'markdown': {'content': body}}
-                resp = requests.post(channel.get('config', {}).get('webhook_url'), json=payload, timeout=10)
-                result = resp.json()
-                if result.get('errcode') != 0:
-                    logger.error(f'Failed to send network error notification: {result.get("errmsg", "unknown")}')
-                    return
-            logger.info(f'Event notification sent: {event_type}, count={len(errors)}')
-        except Exception as e:
-            logger.error(f'Failed to send network error notification: {e}')
+    # 发送通知（不写 DB）：统一出口（企微/钉钉/飞书自适应 + IM 节流与重试一次）
+    result = _deliver_event(channel, '绿盟监控 - 采集网络错误', '\n'.join(lines),
+                            tag='Network error')
+    if result is not None and result.success:
+        logger.info(f'Event notification sent: {event_type}, count={len(errors)}')
 
 
 def _build_release_watch_message(overdue: list, recovered: list) -> str:
@@ -1289,29 +1205,8 @@ def emit_login_bruteforce(ip: str, count: int, recent_failures: list):
         }
     )
 
-    # 发送通知
-    notifier = _get_notifier(channel)
-    if notifier:
-        from src.notifiers.base import NotificationMessage, _format_markdown_bodies
-        msg = NotificationMessage(
-            title='绿盟监控 - 登录暴力破解告警',
-            product_name='',
-            version_branch='',
-            package_type='',
-            file_name='',
-            package_version='',
-            md5_hash='',
-            description_full=message_text,
-        )
-        try:
-            bodies = _format_markdown_bodies(msg, skip_empty_meta=True)
-            for i, body in enumerate(bodies):
-                payload = {'msgtype': 'markdown', 'markdown': {'content': body}}
-                resp = requests.post(channel.get('config', {}).get('webhook_url'), json=payload, timeout=10)
-                result = resp.json()
-                if result.get('errcode') != 0:
-                    logger.error(f'Failed to send login_bruteforce notification: {result.get("errmsg", "unknown")}')
-                    return
-            logger.info(f'Event notification sent: {event_type}')
-        except Exception as e:
-            logger.error(f'Failed to send login_bruteforce notification: {e}')
+    # 发送通知：统一出口（企微/钉钉/飞书自适应 + IM 节流与重试一次）
+    result = _deliver_event(channel, '绿盟监控 - 登录暴力破解告警', message_text,
+                            tag='Login bruteforce')
+    if result is not None and result.success:
+        logger.info(f'Event notification sent: {event_type}')

@@ -548,9 +548,10 @@ def _send_alert_via_http(finding: dict):
     """
     import requests as _requests
 
+    port = os.getenv('MONITOR_PORT', '9999')
     try:
         resp = _requests.post(
-            'http://127.0.0.1:9999/api/system/events/ingest',
+            f'http://127.0.0.1:{port}/api/system/events/ingest',
             json={
                 'log_file': finding.get('log_file', ''),
                 'error_type': finding.get('error_type', ''),
@@ -558,7 +559,9 @@ def _send_alert_via_http(finding: dict):
                 'context': finding.get('context', ''),
                 'line_number': finding.get('line_number'),
             },
-            timeout=5,
+            # ingest 内统一走 _deliver_event，遇 IM 节流/重试可能耗时 >5s；
+            # 连接阶段仍 5s 快速失败，读取阶段给足 125s。
+            timeout=(5, 125),
         )
         if resp.status_code == 200:
             data = resp.json()
@@ -568,6 +571,10 @@ def _send_alert_via_http(finding: dict):
                 _scanner_log.info(f"Log alert sent: [{finding.get('error_type')}] {finding.get('keyword')}")
         else:
             _scanner_log.warning(f"Log alert HTTP {resp.status_code}: {resp.text[:100]}")
+    except _requests.exceptions.ReadTimeout:
+        # 请求已送达 ingest（可能已完成入库/通知），只是等待节流或重试超时；
+        # 不再降级重发，避免重复写入事件/重复推送
+        _scanner_log.warning(f"Log alert ingest slow (read timeout): {finding.get('keyword')}")
     except Exception:
         # Fallback to DB path if HTTP endpoint unavailable
         emit_log_error(

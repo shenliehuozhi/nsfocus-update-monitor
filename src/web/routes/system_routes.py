@@ -2206,15 +2206,18 @@ def ingest_log_alert():
         return jsonify({'code': 3, 'message': 'no webhook URL'}), 200
 
     # ── Send notification ──
+    # 统一走 event_handler._deliver_event：企微/钉钉/飞书自适应（原裸 POST 只有企微
+    # markdown 格式，渠道换飞书/钉钉即全部失败），并复用 IM 节流与失败重试一次。
     try:
-        import requests as _requests
-        payload = {'msgtype': 'markdown', 'markdown': {'content': message_text}}
-        resp = _requests.post(webhook_url, json=payload, timeout=10)
-        result = resp.json()
-        if result.get('errcode') == 0:
+        from src.core.event_handler import _deliver_event
+        result = _deliver_event(channel, '绿盟监控 - 日志异常', message_text,
+                                tag='Log alert ingest')
+        if result is None:
+            return jsonify({'code': 3, 'message': 'channel not supported'}), 200
+        if result.success:
             return jsonify({'code': 0, 'message': 'notified'}), 200
-        else:
-            return jsonify({'code': 4, 'message': f"wechat error: {result.get('errmsg')}", 'skipped': False}), 200
+        return jsonify({'code': 4, 'message': result.error_message or 'notify failed',
+                        'skipped': False}), 200
     except Exception as e:
         return jsonify({'code': 5, 'message': f'notification failed: {e}', 'skipped': False}), 200
 
