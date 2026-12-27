@@ -41,6 +41,15 @@ const _DIFF_WHITELIST = {
   ips: new Set(['网络入侵防护系统(IPS)','网络入侵检测系统(IDS)']),
   waf: new Set(['WEB应用防护系统(WAF)']),
 };
+// CVE 搜索: 基于历史数据(930 个 CVE / 6504 条规则包关联)筛出的支持产品, 接口不可用时的兜底白名单
+const _CVE_WHITELIST = new Set([
+  '绿盟综合威胁探针(UTS)','网络入侵检测系统(IDS)','工控安全审计系统(SAS-ICS)',
+  '网络入侵防护系统(IPS)','工业防火墙(ISG)','公共互联网安全（TDC）',
+  '防病毒网关(NAVG)','下一代防火墙(NF/SG)','绿盟网络攻击阻断系统(NABS)',
+  '绿盟智能安全运营平台(ISOP-H)','绿盟智能安全运营平台(ISOP)','智能安全监管平台(ISOP-RA)',
+  'VPN综合安全网关(VPN)','魔力防火墙(NF-SSE)','日志数据安全性分析系统(BSA)',
+  '工控入侵检测系统(IDS-ICS)','安全网关(SG)','恶意代码检测方案(MDPS)',
+]);
 const _DIFF_KIND_LABEL = { ips: 'IDPS', waf: 'WAF' };
 // picker 弹层缓存:{[expectedKind]: productsArray}
 const _toolDiffProductsCache = {};
@@ -888,7 +897,7 @@ function _tcsRenderScope(){
   if (_tcs.source_url) chips.push(`<span class="chip-primary-sm">路径: ${escHtml(_tcs.source_label || _tcs.source_url)} <span class="pointer" data-on-click="tcsClearPath">×</span></span>`);
   bar.innerHTML = chips.length
     ? `<span class="muted-12 mr8">已选范围：</span>${chips.join(' ')} <button class="btn btn-outline btn-xs ml8" data-on-click="tcsClearScope">清除范围</button>`
-    : `<span class="muted-12">当前范围：全部产品 · 仅防护规则包（点「📂 选择产品路径」可勾选产品或选取规则库路径）</span>`;
+    : `<span class="muted-12">当前范围：全部支持 CVE 规则库的产品 · 仅防护规则包（点「📂 选择产品路径」可勾选产品或选取规则库路径）</span>`;
   bar.classList.remove('hidden');
 }
 
@@ -977,7 +986,10 @@ function _tcsRenderResult(d){
   if (!el) return;
   const items = d.items || [];
   if (!items.length){
-    el.innerHTML = `<div class="empty">未在数据库中找到匹配记录。<div class="muted-12 mt8">可尝试更换 CVE 编号，或切换到「全部升级包」、清除产品/路径范围。</div></div>`;
+    const emptyHint = d.db_has_cves === false
+      ? '当前实例数据库尚未采集任何 CVE 与规则包的关联记录（全新部署空库），因此查询为空。请切换到已采集的生产实例查询，或完成采集后再试。'
+      : '可尝试更换 CVE 编号，或切换到「全部升级包」、清除产品/路径范围。';
+    el.innerHTML = `<div class="empty">未在数据库中找到匹配记录。<div class="muted-12 mt8">${emptyHint}</div></div>`;
     return;
   }
   const cards = items.map(it => {
@@ -1032,8 +1044,9 @@ async function tcsOpenPicker(){
         <button class="btn btn-xs btn-outline" data-on-click="_removeById" data-args='${_dataArgs('tcsPickerOverlay')}'>✕ 关闭</button>
       </div>
       <div class="rd-picker-bd">
+        <div class="muted-11 p8x18" id="tcsPickerHint">按历史 CVE 规则包关联数据加载支持的产品…</div>
         <div class="p8x18"><input type="text" id="tcsPickerFilter" class="input-sm w-full-center" placeholder="筛选产品名…"></div>
-        <div id="tcsPickerList"><div class="rd-picker-loading">加载产品目录中...</div></div>
+        <div id="tcsPickerList"><div class="rd-picker-loading">加载支持 CVE 搜索的产品目录中...</div></div>
       </div>
       <div class="rd-picker-hd flex items-center gap8">
         <span class="muted-12" id="tcsPickerSelInfo"></span>
@@ -1047,23 +1060,45 @@ async function tcsOpenPicker(){
   overlay._selLabel = _tcs.source_label;
 
   let products = _tcs.catalog;
+  let catalogMeta = null;
   if (!products){
     try {
-      const r = await api('/system/products');
+      const r = await api('/cve/searchable-products');
       if (r.code !== 0) throw new Error(r.message || '加载失败');
       const d = r.data || {};
-      products = (Array.isArray(d) ? d : (d.products || [])).filter(p => p.is_active);
+      catalogMeta = d;
+      products = d.products || [];
       _tcs.catalog = products;
     } catch (e) {
-      const list = document.getElementById('tcsPickerList');
-      if (list) list.innerHTML = `<div class="rd-picker-error">⚠️ 加载失败: ${escHtml(e.message || String(e))}</div>`;
-      return;
+      // 接口不可用时回退：只列历史白名单内的启用产品
+      try {
+        const r = await api('/system/products');
+        if (r.code !== 0) throw new Error(r.message || '加载失败');
+        const d = r.data || {};
+        products = (Array.isArray(d) ? d : (d.products || []))
+          .filter(p => p.is_active && _CVE_WHITELIST.has(p.name))
+          .map(p => ({...p, cve_count: 0, rule_matches: 0}));
+        _tcs.catalog = products;
+      } catch (e2) {
+        const list = document.getElementById('tcsPickerList');
+        if (list) list.innerHTML = `<div class="rd-picker-error">⚠️ 加载失败: ${escHtml(e2.message || String(e2))}</div>`;
+        return;
+      }
     }
   }
   const list = document.getElementById('tcsPickerList');
   if (!list) return;
+  const hint = document.getElementById('tcsPickerHint');
+  if (hint) {
+    const meta = catalogMeta || {};
+    const totalSources = meta.total_sources || products.length;
+    const dbLinks = meta.db_cve_links;
+    hint.innerHTML = dbLinks === 0
+      ? `仅列出历史上有 CVE 规则库关联的 <b>${products.length}</b> 个产品（共 ${totalSources} 个启用产品）；当前实例数据库尚未采集 CVE 关联记录，搜索结果为空属正常。`
+      : `仅列出有 CVE 规则包关联证据的 <b>${products.length}</b> 个产品（共 ${totalSources} 个启用产品）；数字为该产品在库中的规则包 CVE 命中数。`;
+  }
   if (!products.length){
-    list.innerHTML = '<div class="rd-picker-error">⚠️ 当前没有启用的产品</div>';
+    list.innerHTML = '<div class="rd-picker-error">⚠️ 当前没有支持 CVE 规则库搜索的启用产品</div>';
     return;
   }
 
@@ -1071,7 +1106,8 @@ async function tcsOpenPicker(){
   const rdpKind = 'tcs_p';
   list.innerHTML = products.map((p, idx) => {
     const allPaths = (p.package_type_discovered && p.package_type_discovered.paths) || [];
-    const ruleLibPaths = allPaths.filter(pth => (pth.chain || []).some(seg => /规则(?:库)?升级(?:包)?/.test(seg)));
+    // 兼容「规则升级包 / 规则库升级包 / 研判规则包 / 攻击识别规则包 / 规则升级」
+    const ruleLibPaths = allPaths.filter(pth => (pth.chain || []).some(seg => /规则(?:库)?(?:升级)?包|规则(?:库)?升级/.test(seg)));
     const shown = (_tcs.pkg_kind === 'rule' && ruleLibPaths.length) ? ruleLibPaths : allPaths;
     const cardId = `${rdpKind}_card_${idx}`;
     const bodyId = cardId + '_body';
@@ -1083,6 +1119,9 @@ async function tcsOpenPicker(){
     } else {
       treeHtml = buildDataTreeHtml({paths: shown}, {}, typeCN, {}, '', `${rdpKind}_${idx}`);
     }
+    const cveBadge = p.cve_count
+      ? `<span class="rd-picker-count">${p.cve_count} CVE · ${shown.length} / ${allPaths.length} paths</span>`
+      : `<span class="rd-picker-count">历史支持 · ${shown.length} / ${allPaths.length} paths</span>`;
     return `<div class="rd-picker-product tcs-prod-item" id="${cardId}" data-tcs-name="${escHtml(p.name)}">
       <div class="rd-picker-prod-hd">
         <span class="rd-picker-arrow">▶</span>
@@ -1090,7 +1129,7 @@ async function tcsOpenPicker(){
           <input type="checkbox" class="tcs-picker-cb" data-tcs-name="${escHtml(p.name)}" ${overlay._selProducts.indexOf(p.name) >= 0 ? 'checked' : ''}>
           <span>${escHtml(p.name)}</span>
         </label>
-        <span class="rd-picker-count">${shown.length} / ${allPaths.length} paths</span>
+        ${cveBadge}
       </div>
       <div class="rd-picker-paths-wrap hidden" id="${bodyId}">${treeHtml}</div>
     </div>`;

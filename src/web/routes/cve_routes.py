@@ -321,6 +321,86 @@ def cve_list():
 _CVE_EXACT_RE = re.compile(r'^CVE-\d{4}-\d{4,7}$', re.IGNORECASE)
 _CNVD_EXACT_RE = re.compile(r'^CNVD-\d{4}-\d+$', re.IGNORECASE)
 
+# 基于 2026-12-27 生产库历史数据（930 个 CVE / 6504 条 snapshot_cve 关联）统计：
+# 仅以下产品存在「防护规则包 ↔ CVE」的实际关联证据，其余产品没有这类规则库。
+# 用作全新/空库部署时的兜底白名单，避免产品选择器列出全部 80+ 个产品。
+_HISTORY_CVE_PRODUCTS = (
+    '绿盟综合威胁探针(UTS)',
+    '网络入侵检测系统(IDS)',
+    '工控安全审计系统(SAS-ICS)',
+    '网络入侵防护系统(IPS)',
+    '工业防火墙(ISG)',
+    '公共互联网安全（TDC）',
+    '防病毒网关(NAVG)',
+    '下一代防火墙(NF/SG)',
+    '绿盟网络攻击阻断系统(NABS)',
+    '绿盟智能安全运营平台(ISOP-H)',
+    '绿盟智能安全运营平台(ISOP)',
+    '智能安全监管平台(ISOP-RA)',
+    'VPN综合安全网关(VPN)',
+    '魔力防火墙(NF-SSE)',
+    '日志数据安全性分析系统(BSA)',
+    '工控入侵检测系统(IDS-ICS)',
+    '安全网关(SG)',
+    '恶意代码检测方案(MDPS)',
+)
+
+
+@bp.route('/searchable-products', methods=['GET'])
+@require_auth
+def cve_searchable_products():
+    """返回支持「CVE 防护规则库搜索」的产品清单与历史命中统计。
+
+    口径：取当前库中 pkg_kind='rule' 且存在 snapshot_cve 关联的产品，
+    再与历史统计白名单合并（空库部署时仍有正确产品范围，只是命中数为 0）。
+    """
+    from src.models.database import query
+
+    stats = {}
+    for row in query(_window_cte(False) + """
+        SELECT product_name,
+               COUNT(DISTINCT cve_id) AS cve_count,
+               COUNT(*) AS rule_matches
+        FROM cve_window
+        WHERE pkg_kind = 'rule'
+        GROUP BY product_name
+        ORDER BY cve_count DESC, rule_matches DESC, product_name
+    """):
+        stats[row['product_name']] = {
+            'cve_count': row['cve_count'],
+            'rule_matches': row['rule_matches'],
+        }
+
+    sources = query("""
+        SELECT id, name, display_name, is_active, package_type_discovered
+        FROM content_sources
+        WHERE is_active = 1
+        ORDER BY name
+    """)
+    products = []
+    for src in sources:
+        name = src['name']
+        st = stats.get(name)
+        if st is None and name not in _HISTORY_CVE_PRODUCTS:
+            continue
+        products.append({
+            'id': src['id'],
+            'name': name,
+            'display_name': src['display_name'] or name,
+            'cve_count': st['cve_count'] if st else 0,
+            'rule_matches': st['rule_matches'] if st else 0,
+            'in_database': bool(st),
+            'package_type_discovered': src['package_type_discovered'],
+        })
+    products.sort(key=lambda x: (-x['cve_count'], -x['rule_matches'], x['name']))
+    db_cve_links = query('SELECT COUNT(*) AS n FROM snapshot_cve')[0]['n']
+    return jsonify({'code': 0, 'data': {
+        'products': products,
+        'history_whitelist': list(_HISTORY_CVE_PRODUCTS),
+        'total_sources': len(sources),
+        'db_cve_links': db_cve_links,
+    }})
+
 
 @bp.route('/search', methods=['GET'])
 @require_auth
@@ -470,4 +550,5 @@ def cve_search():
         'source_url': source_url,
         'pkg_kind': pkg_kind,
         'severity': severity,
+        'db_has_cves': bool(query('SELECT 1 FROM snapshot_cve LIMIT 1')),
     }})
