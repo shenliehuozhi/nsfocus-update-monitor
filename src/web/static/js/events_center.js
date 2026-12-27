@@ -285,6 +285,21 @@ function renderEventsTable(events, scope){
   return head + rows + '</tbody></table>';
 }
 
+function _logErrorTitle(m){
+  const et = m.error_type || '日志异常';
+  const kw = m.keyword || '';
+  const hb = { 'hb_正常': '正常', 'hb_过期': '已过期', 'hb_污染': '被污染', 'hb_错误': '失败' };
+  if(hb[et]){
+    const sid = (kw.match(/sid=(\S+)/) || [])[1];
+    return `Session 心跳${hb[et]}${sid ? ` · sid=${sid}` : ''}`;
+  }
+  if(et === '采集错误' && kw === 'collection failed') return '采集失败';
+  if(et === '采集错误' && kw === 'download failed') return '附件下载失败';
+  if(et === '认证错误' && kw === 'Session expired') return 'Session 过期';
+  if(et === '认证错误' && kw === 'SMTP auth failed') return 'SMTP 认证失败';
+  return kw ? `${et} · ${kw}` : et;
+}
+
 function renderEventsTableRow(e, scope){
   let m = {};
   if(typeof e.message === 'string'){
@@ -299,7 +314,7 @@ function renderEventsTableRow(e, scope){
   if(m.title) title = String(m.title);
   else if(t === 'session_error') title = (m.username?`Session 污染 (${m.username})`:'Session 污染')+': '+(m.reason||'未知');
   else if(t === 'session_expired') title = (m.session_id?`Session ${m.session_id} 失效`:'Session 失效')+': '+(m.reason||'');
-  else if(t === 'log_error') title = (m.error_type||'日志异常')+(m.keyword?` / ${m.keyword}`:'');
+  else if(t === 'log_error') title = _logErrorTitle(m);
   else if(t === 'collection_summary') title = m.ok===false ? '⚠️ 采集异常' : `采集完成 新增 ${m.total_new||0} / 回滚 ${m.total_rollback||0}`;
   else if(t === 'push_summary') title = m.success>0 ? `推送 ${m.success} 成功` : (m.total?`推送 ${m.total} 条`:'本次无推送');
   else if(t === 'push_success') title = (m.product_name||'')+(m.file_name?` ${m.file_name}`:'')+(m.success===false?' 推送失败':' 推送成功');

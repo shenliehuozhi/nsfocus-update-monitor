@@ -77,7 +77,7 @@ def test_async_pages_check_navigation_generation():
     pages = {
         'history.js': ['async function history', 'async function settings', 'async function products'],
         'data.js': ['async function dataPage'],
-        'collection.js': ['async function logs'],
+        'log_viewer.js': ['async function logs'],
         'pages.js': ['async function sessions', 'async function channels',
                      'async function customers', 'async function subscriptions'],
     }

@@ -214,7 +214,8 @@ def tail_logs():
     """Tail the last N lines of a log file, optionally filtered by level.
 
     Query params:
-        file      - log file name (default: app.log)
+        file      - log file name (default: app.log); rotated backups such as
+                    app.log.1 or service_error.log.2.gz are readable too
         lines     - number of lines (default: 200, max: 1000)
         level     - filter level: DEBUG, INFO, WARNING, ERROR (default: all)
         since_ts  - ISO timestamp; only return lines after this (for incremental polling)
@@ -227,16 +228,21 @@ def tail_logs():
     since_ts = request.args.get('since_ts', '').strip()
     source_id = request.args.get('source_id', '').strip()
 
-    # Security: only allow *.log files
-    if not filename.endswith('.log') or '..' in filename or '/' in filename:
+    # Security: only allow known log files and their rotated backups
+    # (app.log.1 / service_error.log.3.gz). No path separators or traversal.
+    if '..' in filename or '/' in filename or '\\' in filename or \
+            not re.match(r'^[A-Za-z0-9_][A-Za-z0-9_.-]*\.log(\.\d+)?(\.gz)?$', filename):
         return {'code': 400, 'message': 'Invalid filename'}, 400
 
     filepath = os.path.join(get_log_dir(), filename)
     if not os.path.exists(filepath):
         return {'code': 404, 'message': f'Log file not found: {filename}'}, 404
 
-    # Read last N lines efficiently (seek from end)
-    lines = _tail_file(filepath, n)
+    # Read last N lines efficiently (seek from end; gz backups stream through)
+    if filename.endswith('.gz'):
+        lines = _tail_file_gz(filepath, n)
+    else:
+        lines = _tail_file(filepath, n)
 
     # Filter by level if requested.
     # - access.log / service*.log 是裸文本（无 [LEVEL] 标记），忽略级别过滤，
@@ -2059,6 +2065,17 @@ def _safe_json_load(s):
 
 
 # ── Helpers ───────────────────────────────────────────────────────
+
+def _tail_file_gz(filepath: str, n: int) -> list:
+    """Read last N lines of a gzip-compressed rotated log (sequential stream)."""
+    import gzip
+    from collections import deque
+    try:
+        with gzip.open(filepath, 'rt', encoding='utf-8', errors='replace') as f:
+            return list(deque(f, maxlen=n))
+    except (OSError, EOFError):
+        return []
+
 
 def _tail_file(filepath: str, n: int) -> list:
     """Read last N lines of a file efficiently."""

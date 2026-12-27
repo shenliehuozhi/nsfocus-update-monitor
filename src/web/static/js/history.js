@@ -365,7 +365,7 @@ async function settings(){
             <div class="flex wrap gap8 mt6 nowrap">
               <label class="cfg-event-label"><input type="checkbox" class="cfg-event-type" value="push_summary" ${(cfg.event_types||[]).includes('push_summary')?'checked':''}> 推送汇总</label>
               <label class="cfg-event-label"><input type="checkbox" class="cfg-event-type" value="collection_summary" ${(cfg.event_types||[]).includes('collection_summary')?'checked':''}> 采集完成</label>
-              <label class="cfg-event-label"><input type="checkbox" class="cfg-event-type" value="log_error" ${(cfg.event_types||[]).includes('log_error')?'checked':''}> 日志异常</label>
+              <label class="cfg-event-label"><input type="checkbox" class="cfg-event-type" value="log_error" ${(cfg.event_types||[]).includes('log_error')?'checked':''}> 日志异常<span class="muted-11">（含心跳/采集/邮件/网络/系统错误）</span></label>
               <label class="cfg-event-label"><input type="checkbox" class="cfg-event-type" value="session_error" ${(cfg.event_types||[]).includes('session_error')?'checked':''}> Session异常</label>
               <label class="cfg-event-label"><input type="checkbox" class="cfg-event-type" value="channel_error" ${(cfg.event_types||[]).includes('channel_error')?'checked':''}> 渠道体检失败</label>
               <label class="cfg-event-label"><input type="checkbox" class="cfg-event-type" value="delivery_error" ${(cfg.event_types||[]).includes('delivery_error')?'checked':''}> 投递终止</label>
@@ -373,6 +373,15 @@ async function settings(){
               <label class="cfg-event-label"><input type="checkbox" class="cfg-event-type" value="release_recovered" ${(cfg.event_types||[]).includes('release_recovered')?'checked':''}> 升级包恢复</label>
             </div>
             <p class="cfg-hint">推送汇总合并本 cycle 所有推送成功/失败详情(单条不再发);采集完成=cycle 末汇总;空=全部启用</p>
+          </div>
+        </div>
+        <div class="cfg-row">
+          <div class="form-group"><label>心跳通知</label>
+            <div class="flex wrap gap8 mt6 nowrap">
+              <label class="cfg-event-label"><input type="checkbox" id="cfg-hb-notify-failure" ${(cfg.heartbeat_log_notify_on_failure===undefined?'1':cfg.heartbeat_log_notify_on_failure)==='1'?'checked':''}> 失效通知（过期 / 污染 / 错误）</label>
+              <label class="cfg-event-label"><input type="checkbox" id="cfg-hb-notify-success" ${cfg.heartbeat_log_notify_on_success==='1'?'checked':''}> 恢复正常也通知</label>
+            </div>
+            <p class="cfg-hint">同一 Session 持续同一状态只通知一次，状态变化才再次推送；心跳类通知同样受「日志异常」事件类型开关控制</p>
           </div>
         </div>
       </div>
@@ -581,15 +590,9 @@ function _hideCollectBanner() {
 }
 
 function _openCollectLog() {
-  // 跳转系统日志页面 + 自动定位最近 5min 采集日志 (复用既有日志查看器)
+  // 跳转系统日志页 + 定位 app.log 并滚到底部（实现见 log_viewer.js）
   location.hash = 'logs';
-  logs();
-  setTimeout(() => {
-    const sel = document.querySelector('select'); // 日志文件选择
-    if (sel && sel.value !== 'app.log') sel.value = 'app.log';
-    const logBox = document.getElementById('logContent') || document.querySelector('[id^="log"]');
-    if (logBox) logBox.scrollTop = logBox.scrollHeight; // 滚到底部 (最新日志)
-  }, 200);
+  openLogsPage('app.log');
 }
 
 function _showDiscBanner(state){

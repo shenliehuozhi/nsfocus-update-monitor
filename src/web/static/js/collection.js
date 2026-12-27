@@ -79,11 +79,7 @@ function _renderSingleBanner(state){
         return;
       }
       log.innerHTML = '<div class="opacity-60">⏳ 加载日志...</div>';
-      const sid = state.source_id;
-      const params = new URLSearchParams({file:'app.log', lines:2000});
-      if(sid) params.set('source_id', String(sid));
-      api('/system/logs?' + params.toString()).then(r => {
-        const fresh = (r && r.data && r.data.lines) || [];
+      fetchLogTail({file:'app.log', lines:2000, sourceId: state.source_id||''}).then(fresh => {
         state._tail_lines = fresh.slice().reverse();
         _renderSingleLog(state);
       }).catch(()=>{
@@ -107,7 +103,7 @@ function _renderSingleLog(state){
   const logLines = state.log_lines || [];
   const tailLines = state._tail_lines || [];
   const lines = logLines.length > 0 ? logLines : tailLines;
-  log.innerHTML = lines.map(l=>`<div class="mb2 break-all">${escHtml(l)}</div>`).join('');
+  log.innerHTML = lines.map(l=>`<div class="mb2 break-all">${escLogLine(l)}</div>`).join('');
   log.scrollTop = log.scrollHeight;
 }
 
@@ -159,7 +155,7 @@ function _updateSingleBannerInPlace(state){
     const wasScrollBottom = (logEl.scrollTop + logEl.clientHeight) >= logEl.scrollHeight - 5;
     // Prefer scheduler summary (log_lines); fall back to app.log tail
     const lines = logLines.length > 0 ? logLines : tailLines;
-    logEl.innerHTML = lines.map(l=>`<div class="mb2 break-all">${escHtml(l)}</div>`).join('');
+    logEl.innerHTML = lines.map(l=>`<div class="mb2 break-all">${escLogLine(l)}</div>`).join('');
     if(wasScrollBottom) logEl.scrollTop = logEl.scrollHeight;
   }
 }
@@ -172,11 +168,8 @@ function _startSingleLogTail(sid){
       const r = await api('/system/products/0/collect-status');
       if(!r || !r.data) return;
       const s = r.data;
-      // 2) Get tail lines from app.log
-      const params = new URLSearchParams({file:'app.log', lines:2000, source_id:String(sid)});
-      if(_singleLogTailSince) params.set('since_ts', _singleLogTailSince);
-      const logR = await api('/system/logs?' + params.toString());
-      let tailLines = (logR && logR.data && logR.data.lines) || [];
+      // 2) Get tail lines from app.log（共用 log_viewer 的请求封装）
+      let tailLines = await fetchLogTail({file:'app.log', lines:2000, sourceId:sid, sinceTs:_singleLogTailSince||''});
       // Bump cursor to newest line's timestamp (we want future polls to fetch
       // strictly newer lines; backend tail returns newest-first so [0] is newest).
       if(tailLines.length > 0){
@@ -247,6 +240,9 @@ async function forceStopAndSave(){
     ops_contact_name:document.getElementById('cfg-ops-name').value.trim(),
     ops_contact_email:document.getElementById('cfg-ops-email').value.trim(),
     ops_contact_phone:document.getElementById('cfg-ops-phone').value.trim()};
+  const hbFailEl=document.getElementById('cfg-hb-notify-failure'), hbOkEl=document.getElementById('cfg-hb-notify-success');
+  if(hbFailEl) d.heartbeat_log_notify_on_failure=hbFailEl.checked?'1':'0';
+  if(hbOkEl) d.heartbeat_log_notify_on_success=hbOkEl.checked?'1':'0';
   const r=await api('/settings/force-stop',{method:'POST',body:JSON.stringify(d)});
   await saveEventConfig();
   toast(r.code===0?'采集已停止，配置已保存':'保存失败',r.code===0?'success':'error');
@@ -453,126 +449,4 @@ function startCollectBannerPoll(){
 function stopCollectBannerPoll(){
   if (_collectBannerPollTimer) { clearInterval(_collectBannerPollTimer); _collectBannerPollTimer = null; }
   _hideCollectBanner();
-}
-
-// ── Debug Toggle ──
-async function toggleDebug(){
-  const lr=await api('/system/log-level');
-  const cur=lr.data?.level||'INFO';
-  const next=cur==='DEBUG'?'INFO':'DEBUG';
-  const r=await api('/system/log-level',{method:'POST',body:JSON.stringify({level:next,auto_restore_minutes:30})});
-  if(r.code===0)toast(r.message,'success');else toast(r.message,'error');
-}
-
-// ── 事件与日志（事件与告警 + 系统日志）──
-let _logTimer=null;
-async function logs(){
-  const _seq=_navSeq;
-  _stopLogTimer();
-
-  // Get log files and current level
-  const[fR,lR]=await Promise.all([
-    api('/system/log-files').catch(()=>({data:{files:[]}})),
-    api('/system/log-level').catch(()=>({data:{level:'INFO'}}))
-  ]);
-  const files=fR.data?.files||[],curLevel=lR.data?.level||'INFO';
-
-  let fOpts=files.map(f=>`<option value="${escHtml(f.name)}">${escHtml(f.name)} (${escHtml(f.size_human||'')})</option>`).join('');
-  if(!fOpts)fOpts='<option value="app.log">app.log</option><option value="access.log">access.log</option>';
-
-  if(navStale(_seq))return;
-  _eventsState('eventsPage').offset=0;
-  document.getElementById('app').innerHTML=`
-    <div class="card">
-      <div class="card-hd">🗂 事件与日志
-        <span class="ml8 muted-11-400" id="eventsPageCount"></span>
-        <span class="muted-12 fw400" id="logsEventsNote">未读口径：CRITICAL / ERROR / WARNING</span>
-        <div class="seg ml-auto" role="tablist">
-          <button class="seg-btn-active" id="logsTabEvents" data-on-click="logsSwitchTab" data-args='${_dataArgs("events")}'>🔔 事件与告警</button>
-          <button class="tab-flat" id="logsTabSys" data-on-click="logsSwitchTab" data-args='${_dataArgs("syslog")}'>📋 系统日志</button>
-        </div>
-      </div>
-      <div id="logsPaneEvents">${eventsPageHtml()}</div>
-      <div id="logsPaneSys" class="hidden">
-        <div class="evt-tools-bar">
-          <span class="text-muted">文件</span>
-          <select id="logFile" class="sel-sm dd">${fOpts}</select>
-          <span class="text-muted">级别</span>
-          <select id="logLevel" class="sel-sm dd"><option value="">全部</option><option value="DEBUG">DEBUG</option><option value="INFO" selected>INFO</option><option value="WARNING">WARNING</option><option value="ERROR">ERROR</option></select>
-          <span class="text-muted">行数</span>
-          <select id="logLines" class="sel-sm dd"><option value="100">100</option><option value="200" selected>200</option><option value="500">500</option><option value="1000">1000</option></select>
-          <button class="btn btn-xs btn-primary" data-on-click="loadLogs">查询</button>
-          <button class="btn btn-xs btn-outline" id="logAutoBtn" data-on-click="toggleAutoRefresh">自动刷新</button>
-          <span class="ml-auto muted-12 fw400">当前级别: <span class="badge badge-${curLevel==='DEBUG'?'warn':'ok'}">${curLevel}</span>
-            <button class="btn btn-xs ${curLevel==='DEBUG'?'btn-danger':'btn-outline'} ml4" data-on-click="toggleDebug">${curLevel==='DEBUG'?'关闭调试':'开启调试'}</button>
-          </span>
-        </div>
-        <div class="card-bd">
-          <div class="log-dark" id="logContent">
-            点击「查询」加载日志...
-          </div>
-        </div>
-      </div>
-    </div>`;
-
-  loadEventsPage();
-}
-
-function logsSwitchTab(tab){
-  const evBtn=document.getElementById('logsTabEvents'),sysBtn=document.getElementById('logsTabSys');
-  const evPane=document.getElementById('logsPaneEvents'),sysPane=document.getElementById('logsPaneSys');
-  if(!evBtn||!sysBtn||!evPane||!sysPane)return;
-  const showEvents=tab!=='syslog';
-  evBtn.className=showEvents?'seg-btn-active':'tab-flat';
-  sysBtn.className=showEvents?'tab-flat':'seg-btn-active';
-  const note=document.getElementById('logsEventsNote');
-  if(note)note.classList.toggle('hidden',!showEvents);
-  const count=document.getElementById('eventsPageCount');
-  if(count)count.classList.toggle('hidden',!showEvents);
-  evPane.classList.toggle('hidden',!showEvents);
-  sysPane.classList.toggle('hidden',showEvents);
-  if(showEvents){_stopLogTimer();loadEventsPage();}
-  else loadLogs();
-}
-
-function _stopLogTimer(){
-  if(_logTimer){clearInterval(_logTimer);_logTimer=null;}
-  const btn=document.getElementById('logAutoBtn');
-  if(btn){btn.textContent='自动刷新';btn.classList.remove('btn-success');btn.classList.add('btn-outline');}
-}
-
-async function loadLogs(){
-  const f=document.getElementById('logFile')?.value||'app.log';
-  const l=document.getElementById('logLevel')?.value||'';
-  const n=document.getElementById('logLines')?.value||'200';
-  const box=document.getElementById('logContent');
-  if(!box)return;
-  box.textContent='加载中...';
-  try{
-    const r=await api(`/system/logs?file=${encodeURIComponent(f)}&lines=${n}${l?'&level='+l:''}`);
-    if(r.code===0){
-      const lines=r.data.lines||[];
-      box.innerHTML=lines.map(l=>{
-        let cls='log-lv-debug';
-        if(l.includes('[ERROR]'))cls='log-lv-error';
-        else if(l.includes('[WARNING]'))cls='log-lv-warn';
-        else if(l.includes('[INFO]'))cls='log-lv-info';
-        return `<span class="${cls}">${l.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</span>`;
-      }).join('\n');
-      if(!lines.length)box.textContent='(无匹配日志)';
-    }else{
-      box.textContent=r.message||'加载失败';
-    }
-  }catch(e){box.textContent='加载失败: '+e.message;}
-}
-
-function toggleAutoRefresh(){
-  const btn=document.getElementById('logAutoBtn');
-  if(_logTimer){
-    clearInterval(_logTimer);_logTimer=null;
-    btn.textContent='自动刷新';btn.classList.remove('btn-success');btn.classList.add('btn-outline');
-  }else{
-    _logTimer=setInterval(loadLogs,5000);
-    btn.textContent='停止刷新';btn.classList.remove('btn-outline');btn.classList.add('btn-success');
-  }
 }
