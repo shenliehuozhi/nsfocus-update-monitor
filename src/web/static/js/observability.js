@@ -778,8 +778,11 @@ function _obsSchedulerCard(jobs){
     const next = j.next_run ? _obsTime(j.next_run) : '—';
     const countdown = j.seconds_until === null || j.seconds_until === undefined
       ? '—' : _obsCountdown(j.seconds_until);
+    const hbOff = j.id === 'nsfocus_heartbeat' && j.status !== 'running';
+    const tip = hbOff ? '未启用：点击前往「系统配置 → 高级选项」开启主动心跳' : st[1];
+    const jobCell = `<span class="sched-dot ${st[0]} mr4" data-tip="${tip}" aria-label="${st[1]}"></span>${escHtml(_obsJobLabel(j.id))}<span class="obs-muted fs105"> ${escHtml(j.id)}</span>`;
     return `<tr>
-      <td><span class="sched-dot ${st[0]} mr4" data-tip="${st[1]}" aria-label="${st[1]}"></span>${escHtml(_obsJobLabel(j.id))}<span class="obs-muted fs105"> ${escHtml(j.id)}</span></td>
+      <td>${hbOff ? `<span class="pointer" data-on-click="showPage" data-args='["settings"]' data-tip="${tip}">${jobCell}</span>` : jobCell}</td>
       <td>${next}</td>
       <td>${countdown}</td>
     </tr>`;

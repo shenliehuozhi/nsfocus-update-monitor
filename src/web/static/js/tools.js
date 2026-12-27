@@ -120,7 +120,7 @@ async function _toolDiffOpenImpl(title, placeholder, expectedKind){
               <thead><tr>
                 <th class="w36"></th><th class="w100">版本号</th><th class="w230">文件名</th><th class="w150">发布时间 (CST)</th><th class="w60">大小</th><th class="w260">MD5</th>
               </tr></thead>
-              <tbody></tbody>
+              <tbody><tr><td class="ta-center p30 text-muted" colspan="6">尚未加载版本列表：点击上方「📂 选择产品路径」，或粘贴产品 URL 后点击「🚀 提取规则信息」</td></tr></tbody>
             </table>
           </div>
           <div id="rdSelectedBar" class="rd-selected-bar hidden">

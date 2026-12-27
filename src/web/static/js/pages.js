@@ -641,7 +641,7 @@ function openSvcReport(cid,name){
   modal.id='svcReportWrap';
   modal.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.4);z-index:999;display:flex;align-items:center;justify-content:center';
   modal.onclick=function(e){if(e.target===this)this.remove();};
-  modal.innerHTML=`<div class="card modal-card-scroll"><div class="card-hd">📄 服务报告${name?' · '+escHtml(name):''} <button data-on-click="_removeById" data-args='${_dataArgs('svcReportWrap')}' class="icon-btn">×</button></div><div class="card-bd p16" id="svcBody"><div class="muted-11">加载中…</div></div></div>`;
+  modal.innerHTML=`<div class="card modal-card-scroll modal-card-report"><div class="card-hd">📄 服务报告${name?' · '+escHtml(name):''} <button data-on-click="_removeById" data-args='${_dataArgs('svcReportWrap')}' class="icon-btn">×</button></div><div class="card-bd p16" id="svcBody"><div class="muted-11">加载中…</div></div></div>`;
   document.body.appendChild(modal);
   _svcLoad();
 }
@@ -657,7 +657,7 @@ async function _svcLoad(){
   const dlStatus={sent:['已发送','badge-ok'],failed:['失败','badge-err'],pending:['待发送','badge-warn']};
   const dlRows=(d.deliveries||[]).map(x=>{
     const [lb,cl]=dlStatus[x.status]||[x.status||'—','badge-grey'];
-    return `<tr><td class="nowrap-11">${fmtTZ(x.sent_at,true)||'—'}</td><td>${escHtml(x.product_name)||'—'}</td><td class="fs11">${escHtml(x.version)||'—'}</td><td class="fs11">${escHtml(x.package_type)||'—'}</td><td><span class="badge ${cl}">${lb}</span></td></tr>`;
+    return `<tr><td class="nowrap-11">${fmtTZ(x.sent_at,true)||'—'}</td><td>${escHtml(x.product_name)||'—'}</td><td class="fs11">${escHtml(x.version)||'—'}</td><td class="fs11">${escHtml(x.package_type)||'—'}</td><td class="nowrap"><span class="badge ${cl}">${lb}</span></td></tr>`;
   }).join('');
   box.innerHTML=`<div class="items-center mb12"><button class="btn btn-xs btn-outline" data-on-click="_svcShift" data-args='${_dataArgs(-1)}'>‹ 上月</button><span class="fw600 ml8 mr8">${escHtml(d.month_label||month)}</span><button class="btn btn-xs btn-outline" data-on-click="_svcShift" data-args='${_dataArgs(1)}'${nextDisabled}>下月 ›</button><span class="muted-11 ml-auto">${escHtml(d.customer&&d.customer.company||'')}</span></div>
   <div class="mb12"><span class="badge badge-blue mr8">推送 ${s.total||0}</span><span class="badge badge-ok mr8">成功 ${s.success||0}</span><span class="badge badge-err mr8">失败 ${s.failed||0}</span><span class="badge badge-grey">成功率 ${rate}</span></div>

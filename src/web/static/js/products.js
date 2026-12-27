@@ -783,7 +783,7 @@ function _renderProductRows(prods){
       </td>
       <td><strong>${escHtml(p.name)}</strong></td>
       <td><span class="mono gray-muted-12">${escHtml(p.entry_url||'—')}</span></td>
-      <td><a class="text-purple fs12 no-underline" href="#" data-prevent data-on-click="editPkgType" data-args='${_dataArgs(p.id)}' data-tip="点击编辑包类型">${p.package_type_changed?'⚠️ ':''}${fmtPkgTypes(p.package_type)||'未设置'}</a></td>
+      <td><a class="text-purple fs12 no-underline pkg-type-link" href="#" data-prevent data-on-click="editPkgType" data-args='${_dataArgs(p.id)}' data-tip="${escHtml('点击编辑包类型：'+(fmtPkgTypes(p.package_type)||'未设置'))}">${p.package_type_changed?'⚠️ ':''}${escHtml(fmtPkgTypeBrief(p.package_type))}</a></td>
       <td><span class="hlth-badge nowrap ${p.is_active?hlthCls:'text-disabled'}">${p.is_active?'● '+_hlthLabel(hlth):'已禁用'}</span></td>
       <td><span class="gray-muted-12 nowrap">${last}</span></td>
       <td class="nowrap">

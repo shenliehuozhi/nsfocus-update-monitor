@@ -846,3 +846,11 @@ function fmtPkgTypes(v){
   if (Array.isArray(types)) return _fmtOldTypes(types);
   return '';
 }
+
+// 产品列表仅展示前 3 类 + 总数，完整清单在悬浮提示与「包类型设置」弹窗中查看
+function fmtPkgTypeBrief(v){
+  const full = fmtPkgTypes(v);
+  if(!full) return '未设置';
+  const parts = full.split(/,\s*/);
+  return parts.length <= 3 ? full : parts.slice(0,3).join(', ') + ' 等 ' + parts.length + ' 类';
+}
