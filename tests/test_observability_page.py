@@ -409,7 +409,7 @@ requests[1].resolve({code:0, data:{events:[{marker:'warning'}], total:1}});
 await newer;
 requests[0].resolve({code:0, data:{events:[{marker:'error'}], total:1}});
 await older;
-assert.equal(elements.eventsPageBody.innerHTML, 'warning');
+assert.equal(elements.eventsPageBody.innerHTML, '<div class="tbl-scroll">warning</div>');
 let hidden = false;
 elements.eventsCenterModal = {classList:{contains:() => hidden, add:() => {hidden = true;}}};
 elements.eventsCenterModalBody = {innerHTML:'modal'};
