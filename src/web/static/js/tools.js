@@ -4,23 +4,23 @@ async function toolsPage(){
   const app=document.getElementById('app');
   app.innerHTML=`
     <div class="card">
-      <div class="card-hd">🛠️ 其他工具</div>
+      <div class="card-hd">${icon('wrench')}其他工具</div>
       <div class="card-bd">
         <div class="tools-grid">
           <div class="tool-card" data-on-click="toolDiffRuleOpen">
-            <div class="tool-ico">🔍</div>
+            <div class="tool-ico">${icon('search')}</div>
             <div class="tool-title">IDPS 规则库 Diff</div>
             <div class="tool-desc">输入 vendor portal 规则库链接 (限 IPS / IDS 产品), 实时拉取所有升级包, 选择任意 2 个版本对比新增 / 修改 / 删除的规则, 支持 CSV / xlsx 导出。</div>
             <span class="tool-tag">IDPS · 规则库</span>
           </div>
           <div class="tool-card" data-on-click="toolDiffWafOpen">
-            <div class="tool-ico">🛡️</div>
+            <div class="tool-ico">${icon('shield')}</div>
             <div class="tool-title">WAF 规则库 Diff</div>
             <div class="tool-desc">输入 vendor portal 规则库链接 (限 WAF 产品), 实时拉取所有升级包, 选择任意 2 个版本对比新增 / 修改 / 删除的规则, 支持 CSV / xlsx 导出。</div>
             <span class="tool-tag">WAF · 规则库</span>
           </div>
           <div class="tool-card" data-on-click="toolCveSearchOpen">
-            <div class="tool-ico">🔎</div>
+            <div class="tool-ico">${icon('search')}</div>
             <div class="tool-title">CVE 漏洞搜索</div>
             <div class="tool-desc">输入 CVE / CNVD 编号或漏洞关键词, 默认从已有数据库查询对应的防护规则库匹配情况 (产品、规则包版本、匹配证据); 也可手动选择产品或规则库路径缩小范围。</div>
             <span class="tool-tag">CVE · 防护规则库</span>
@@ -76,13 +76,13 @@ const _rdKindLabel = { ips: 'IDPS', waf: 'WAF' };
 // 真实 kind 由后端 fetch 返 source_kind 决定 (line 6566 处 _rd.sourceKind = j.data.source_kind)
 // 防止「IDPS 入口粘 WAF URL」,在 rdUrlValidate / rdFetch 里校验强制
 async function toolDiffRuleOpen(){
-  return _toolDiffOpenImpl('🔍 IDPS 规则库 Diff',
+  return _toolDiffOpenImpl('IDPS 规则库 Diff',
     'https://update.nsfocus.com/update/listNewipsDetail/v/rule5.6.11_v2',
     'ips');
 }
 
 async function toolDiffWafOpen(){
-  return _toolDiffOpenImpl('🛡️ WAF 规则库 Diff',
+  return _toolDiffOpenImpl('WAF 规则库 Diff',
     'https://update.nsfocus.com/update/listWafV69Detail/v/rule',
     'waf');
 }
@@ -95,15 +95,15 @@ async function _toolDiffOpenImpl(title, placeholder, expectedKind){
   app.innerHTML=`
     <div class="card">
       <div class="card-hd">
-        ${title}
+        ${icon(expectedKind==='waf'?'shield':'search')}${title}
         <button class="btn btn-outline btn-sm ml-auto" data-on-click="toolsPage">← 返回工具列表</button>
       </div>
       <div class="card-bd">
         <div class="rd-toolbar">
-          <button class="btn btn-outline" id="rdPickerBtn" data-on-click="toolDiffOpenPicker" data-args='${_dataArgs(expectedKind)}' data-tip="从已有产品目录选择路径, 自动填 URL">📂 选择产品路径</button>
+          <button class="btn btn-outline" id="rdPickerBtn" data-on-click="toolDiffOpenPicker" data-args='${_dataArgs(expectedKind)}' data-tip="从已有产品目录选择路径, 自动填 URL">${icon('folder')} 选择产品路径</button>
           <input type="text" id="rdUrl" placeholder="${placeholder}" data-tip="可手动编辑 URL,或点「选择产品路径」自动填充">
-          <button class="btn btn-primary" id="rdFetchBtn" data-on-click="rdFetch" data-args='${_dataArgs(false)}'>🚀 提取规则信息</button>
-          <button class="btn btn-primary btn-sm" id="rdForceBtn" data-on-click="rdFetch" data-args='${_dataArgs(true)}' data-tip="跳过本地缓存, 重新从 vendor portal 拉取">🔄 强制刷新</button>
+          <button class="btn btn-primary" id="rdFetchBtn" data-on-click="rdFetch" data-args='${_dataArgs(false)}'>${icon('zap')} 提取规则信息</button>
+          <button class="btn btn-outline btn-sm" id="rdForceBtn" data-on-click="rdFetch" data-args='${_dataArgs(true)}' data-tip="跳过本地缓存, 重新从 vendor portal 拉取">${icon('refresh')} 强制刷新</button>
           <span class="rd-status" id="rdStatus"></span>
         </div>
         <div id="rdUrlHint" class="rd-url-hint hidden"></div>
@@ -113,7 +113,7 @@ async function _toolDiffOpenImpl(title, placeholder, expectedKind){
             <div class="fs13 fw600 text-body">
               ① 选择 2 个版本(只能选 2 个, 第 3 次勾选会自动取消最早选的)
             </div>
-            <button class="btn btn-outline btn-sm rd-reselect-btn hidden" id="rdReselectBtn" data-on-click="rdReselect">✏️ 修改选择</button>
+            <button class="btn btn-outline btn-sm rd-reselect-btn hidden" id="rdReselectBtn" data-on-click="rdReselect">${icon('edit')} 修改选择</button>
           </div>
           <div class="rd-table-container" id="rdPkgTableContainer">
             <table class="rd-table" id="rdPkgTable">
@@ -125,7 +125,7 @@ async function _toolDiffOpenImpl(title, placeholder, expectedKind){
           </div>
           <div id="rdSelectedBar" class="rd-selected-bar hidden">
             <span class="fs13 text-body flex-1" id="rdSelectedText"></span>
-            <button class="btn btn-primary btn-sm" id="rdCompareBtn" data-on-click="rdCompare">🔄 生成对比结果</button>
+            <button class="btn btn-primary btn-sm" id="rdCompareBtn" data-on-click="rdCompare">${icon('zap')} 生成对比结果</button>
           </div>
         </div>
 
@@ -849,13 +849,13 @@ async function toolCveSearchOpen(){
   app.innerHTML = `
     <div class="card">
       <div class="card-hd">
-        🔎 CVE 漏洞搜索
+        ${icon('search')}CVE 漏洞搜索
         <button class="btn btn-outline btn-sm ml-auto" data-on-click="toolsPage">← 返回工具列表</button>
       </div>
       <div class="card-bd">
         <div class="rd-toolbar">
           <input type="text" id="tcsQ" class="flex-1" placeholder="输入 CVE 编号，如 CVE-2025-30208；也支持 CNVD / 漏洞名 / 关键词" data-on-keydown="tcsSearchEnter" data-key="Enter">
-          <button class="btn btn-outline" data-on-click="tcsOpenPicker" data-tip="同 IDPS / WAF 的产品路径树：勾选产品，或点树叶「✅ 选取」指定规则库路径">📂 选择产品路径</button>
+          <button class="btn btn-outline" data-on-click="tcsOpenPicker" data-tip="同 IDPS / WAF 的产品路径树：勾选产品，或点树叶「✅ 选取」指定规则库路径">${icon('folder')} 选择产品路径</button>
           <select id="tcsPkgKind" class="dd sel-sm" data-on-change="tcsFilterChange" data-args='${_dataArgs('pkg_kind', '$value')}'>
             <option value="rule">仅防护规则包</option>
             <option value="all">全部升级包</option>

@@ -8,7 +8,7 @@ async function showAboutModal(){
     m.innerHTML=`
       <div class="modal-overlay" data-on-click="closeAboutModal" data-self>
         <div class="card modal-card-md">
-          <div class="card-hd">ⓘ 关于 nsfocus-monitor <span class="modal-close" data-on-click="closeAboutModal">×</span></div>
+          <div class="card-hd">${icon('info')}关于 <span class="fw400 muted-11">绿盟升级监控 · nsfocus-monitor</span><span class="modal-close" data-on-click="closeAboutModal">×</span></div>
           <div class="card-bd about-body" id="aboutBody">
             <div class="about-loading">加载中…</div>
           </div>

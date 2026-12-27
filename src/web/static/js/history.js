@@ -100,7 +100,7 @@ async function history(){
   const _pgBtn=(dis)=>`class="btn btn-xs btn-outline px2-10${dis?' pager-btn-disabled':''}"`;
   const pager=`<div class="cfg-foot"><span>共 <b class="text-body">${total}</b> 个包 · 第 ${page}/${pages} 页 (每页 200)</span><button ${_pgBtn(page<=1)} data-on-click="histSetPage" data-args='${_dataArgs(page-1)}'>← 上一页</button><button ${_pgBtn(page>=pages)} data-on-click="histSetPage" data-args='${_dataArgs(page+1)}'>下一页 →</button></div>`;
   if(navStale(_seq))return;
-  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">📜 推送历史 <span class="ml-auto muted-12 fw400 flex items-center gap8">${ruleSel}${custSel}${daysSel}<a href="#" data-on-click="history">刷新</a><button class="btn btn-xs btn-outline danger-outline-text" data-on-click="confirmClearHistory">🗑 清空</button></span></div><div class="card-bd pt0"><div class="tbl-scroll hist-wrap"><table class="hist-tbl"><thead><tr><th class="w140">时间</th><th class="w96">客户</th><th class="w110">产品</th><th class="w120">类型</th><th>文件名</th><th class="w76">紧急度</th><th class="w150">渠道</th><th class="w150">收件人</th><th class="w96">状态</th><th class="w96">操作</th></tr></thead><tbody>${html||'<tr><td colspan="10" class="empty">暂无推送记录</td></tr>'}</tbody></table></div>${pager}</div></div>`;
+  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">${icon('history')}推送历史 <span class="ml-auto muted-12 fw400 flex items-center gap8">${ruleSel}${custSel}${daysSel}<a href="#" data-on-click="history">刷新</a><button class="btn btn-xs btn-outline danger-outline-text" data-on-click="confirmClearHistory">清空</button></span></div><div class="card-bd pt0"><div class="tbl-scroll hist-wrap"><table class="hist-tbl"><thead><tr><th class="w140">时间</th><th class="w96">客户</th><th class="w110">产品</th><th class="w120">类型</th><th>文件名</th><th class="w76">紧急度</th><th class="w150">渠道</th><th class="w150">收件人</th><th class="w96">状态</th><th class="w96">操作</th></tr></thead><tbody>${html||'<tr><td colspan="10" class="empty">暂无推送记录</td></tr>'}</tbody></table></div>${pager}</div></div>`;
 }
 
 // 翻页: 只改 page, 保留当前过滤条件
@@ -186,7 +186,7 @@ async function settings(){
 
   if(navStale(_seq))return;
   document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd settings-hd items-center">
-    <span>⚙️ 系统配置</span>
+    ${icon('settings')}<span>系统配置</span>
     <span id="settings-save-state" class="fw400 fs115 text-muted">${isCollecting?'采集进行中 · 保存将停止采集':'修改后点击右上角保存'}</span>
     <span class="ml-auto flex items-center gap8">
       <button class="btn btn-sm ${isCollecting?'btn-danger':'btn-primary'}" data-on-click="${isCollecting?'forceStopAndSave':'saveSettings'}">${isCollecting?'强制停止并保存':'保存配置'}</button>
@@ -721,11 +721,11 @@ async function products(){
   let h=`<div class="card">
     <div class="card-hd flex items-center justify-between">
       <div class="flex items-center gap4">
-        🏭 产品管理
+        ${icon('box')}产品管理
         <span class="tp" data-tip="自动扫描绿盟升级站点，发现并添加新产品的入口页面">ⓘ</span>
       </div>
       <div class="flex items-center gap8">
-        <button class="btn btn-sm disc-btn${pendingDiscResult?' disc-btn-pending':''}" id="disc-btn" data-on-click="_handleDiscBtn">${pendingDiscResult?'⚠️ 待确认':'🔍 自动发现'}</button>
+        <button class="btn btn-sm disc-btn${pendingDiscResult?' disc-btn-pending':''}" id="disc-btn" data-on-click="_handleDiscBtn">${pendingDiscResult?'⚠️ 待确认':icon('search')+' 自动发现'}</button>
         <span class="tp" data-tip="自动扫描绿盟更新站点:\n• 用途:发现新增/下线产品 + 重新发现每个产品的包类型\n• 场景:首次接入系统 / 绿盟上线新产品 / 没找到自己想要的产品时全量扫描(\u{1F50D})或单产品刷新(\u{1F504})\n• 耗时:长任务(数分钟到十几分钟,跟现有产品数相关),可中途取消\n• 注意:后台每 4 小时自动 quick cycle,无需手动定期刷;立刻抓取绿盟站点,确认发现 Session 有效">ⓘ</span>
         <button class="btn btn-sm tag-info-soft" data-on-click="showProductForm">+ 手动添加</button>
         <span class="tp" data-tip="手动录入产品:\n• 用途:自动发现没扫到的产品(自定义/灰度/私有/内部测试)\n• 建议:绿盟标准产品 — 用「自动发现」批量加\n• 不推荐:已有同名产品(去重检查会失败)\n• 下一步:保存后弹窗问是否立即刷新包类型">ⓘ</span>

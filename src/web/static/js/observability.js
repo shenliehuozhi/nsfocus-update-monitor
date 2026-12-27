@@ -9,7 +9,7 @@ async function observability(){
   document.getElementById('app').innerHTML = `
     <div class="card">
       <div class="card-hd items-center">
-        <span>📈 仪表盘</span>
+        ${icon('activity')}<span>仪表盘</span>
         <span class="fw400 fs115 text-muted" id="obsMeta"></span>
         <span class="ml-auto flex items-center gap8 wrap">
           <select id="obsWindow" class="dd sel-sm" data-on-change="obsSetWindow" data-args='${_dataArgs('$value')}'>

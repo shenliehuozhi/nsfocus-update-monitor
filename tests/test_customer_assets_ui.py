@@ -14,7 +14,7 @@ def test_customer_page_no_standalone_upgrade_advice():
 def test_customer_add_button_matches_session_and_rule_layout():
     """「+ 添加客户」放在卡片头部右侧，与 Session、订阅规则页一致。"""
     source = js_source()
-    assert ('👥 客户 <button class="btn btn-primary ml-auto px5-14 fs12" '
+    assert ('${icon(\'users\')}客户 <button class="btn btn-primary ml-auto px5-14 fs12" '
             'data-on-click="openCModal">+ 添加客户</button>') in source
     assert 'data-on-click="openCModal">+ 添加客户</button><table class="mt16">' not in source
 

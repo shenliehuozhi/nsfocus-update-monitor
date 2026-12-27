@@ -1,4 +1,8 @@
 // 经典脚本，无构建；按 index.html 中的顺序加载，跨文件共享全局作用域。
+// 统一线性图标：引用 index.html 顶部 SVG sprite（.ico 类在 app.css）
+function icon(name, cls){
+  return '<svg class="ico' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><use href="#i-' + String(name).replace(/[^a-z0-9-]/gi, '') + '"></use></svg>';
+}
 const API='/api';
 // 会话凭证在 HttpOnly Cookie 里，JS 不保存 token；localStorage 仅用于兼容升级前
 // 已登录的旧标签页（/auth/me 成功后由 bootstrap 清掉）。
@@ -230,7 +234,7 @@ function renderLogin(){
   document.getElementById('header').classList.add('hidden');
   document.getElementById('app').innerHTML=`<div class="center-screen">
     <div class="ta-center">
-      <div class="big-icon">🛡️</div>
+      <div class="big-icon">${icon('shield')}</div>
       <div class="center-text-lg">绿盟升级监控</div>
       <button class="btn btn-primary btn-wide-lg" data-on-click="showLoginForm">登录系统</button>
     </div>
@@ -238,7 +242,7 @@ function renderLogin(){
 }
 
 function showLoginForm(){
-  document.getElementById('app').innerHTML=`<div class="login-box card"><div class="card-bd"><h2>🛡️ 绿盟升级监控</h2><div class="form-group"><label>用户名</label><input id="lu" placeholder="admin" autofocus></div><div class="form-group"><label>密码</label><input id="lp" type="password" data-on-keydown="doLogin" data-key="Enter"></div><button class="btn btn-primary w-full-center" data-on-click="doLogin">登录</button></div></div>`;
+  document.getElementById('app').innerHTML=`<div class="login-box card"><div class="card-bd"><h2>${icon('shield')}绿盟升级监控</h2><div class="form-group"><label>用户名</label><input id="lu" placeholder="admin" autofocus></div><div class="form-group"><label>密码</label><input id="lp" type="password" data-on-keydown="doLogin" data-key="Enter"></div><button class="btn btn-primary w-full-center" data-on-click="doLogin">登录</button></div></div>`;
   document.getElementById('lu').focus();
 }
 async function doLogin(){

@@ -599,12 +599,12 @@ async function logs(){
   _eventsState('eventsPage').offset = 0;
   document.getElementById('app').innerHTML = `
     <div class="card">
-      <div class="card-hd">🗂 事件与日志
+      <div class="card-hd">${icon('file')}事件与日志
         <span class="ml8 muted-11-400" id="eventsPageCount"></span>
         <span class="muted-12 fw400" id="logsEventsNote">未读口径：CRITICAL / ERROR / WARNING</span>
         <div class="seg ml-auto" role="tablist">
-          <button class="seg-btn-active" id="logsTabEvents" data-on-click="logsSwitchTab" data-args='${_dataArgs("events")}'>🔔 事件与告警</button>
-          <button class="tab-flat" id="logsTabSys" data-on-click="logsSwitchTab" data-args='${_dataArgs("syslog")}'>📋 系统日志</button>
+          <button class="seg-btn-active" id="logsTabEvents" data-on-click="logsSwitchTab" data-args='${_dataArgs("events")}'>事件与告警</button>
+          <button class="tab-flat" id="logsTabSys" data-on-click="logsSwitchTab" data-args='${_dataArgs("syslog")}'>系统日志</button>
         </div>
       </div>
       <div id="logsPaneEvents">${eventsPageHtml()}</div>

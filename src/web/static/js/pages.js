@@ -106,7 +106,7 @@ async function sessions(){
     return `<tr><td>${s.id}</td><td><span class="pointer" data-on-click="editSesType" data-args='${_dataArgs(s.id,s.purpose,s.collect_mode,lastCollect)}' data-tip="点击修改 Session 类型">${sesBadge(s.purpose,s.collect_mode)}</span></td><td><span class="badge badge-${s.status==='active'?'ok':s.status==='expired'?'err':'warn'}">${s.status==='active'?'活跃':s.status==='expired'?'失效':'未知'}</span></td><td>${hbInfo}</td><td>${hbTime}</td><td class="fs11">${s.heartbeat_count||0}次</td><td>${s.last_valid||'—'}</td><td>${s.expires_at||'—'}</td><td><button class="btn btn-xs btn-outline" data-on-click="validateSes" data-args='${_dataArgs(s.id)}'>验证</button> <button class="btn btn-soft-danger btn-xs" data-on-click="delSes" data-args='${_dataArgs(s.id,lastCollect)}'>删除</button></td></tr>`;
   }).join('');
   if(navStale(_seq))return;
-  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">🔑 Session <span class="muted-12 fw400">活跃 ${pool.active}/${pool.total}${pool.active_but_expired?` <span class="text-danger">⚠️${pool.active_but_expired}个已过期</span>`:''}</span><button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openAddSesModal">+ 添加 Session</button></div><div class="card-bd">
+  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">${icon('key')}Session <span class="muted-12 fw400">活跃 ${pool.active}/${pool.total}${pool.active_but_expired?` <span class="text-danger">⚠️${pool.active_but_expired}个已过期</span>`:''}</span><button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openAddSesModal">+ 添加 Session</button></div><div class="card-bd">
   <!-- 健康度概览 -->
   <div class="flex gap12 mb16">
     <div class="stat-card-success">
@@ -301,7 +301,7 @@ let rows=chList.map(c=>{let extra='';if(c.type==='email'&&c.config){extra=`<br><
   const testLogBtn=`<button class="btn btn-xs btn-outline" data-on-click="showTestLog" data-args='${_dataArgs(c.id, c.name)}'>📋 日志</button>`;
   return `<tr><td class="muted-12-w50">${c.id}</td><td>${escHtml(c.name)}${extra}</td><td>${chTypeChip(c.type)}</td><td><span class="badge badge-${c.is_active?'ok':'err'}">${c.is_active?'启用':'停用'}</span></td><td><button class="btn btn-xs btn-outline" data-on-click="openChModal" data-args='${_dataArgs(c.id)}'>编辑</button> <button class="btn btn-xs btn-success" data-on-click="testCh" data-args='${_dataArgs(c.id, c.type)}'>测试</button> ${testLogBtn} <button class="btn btn-xs btn-outline" data-on-click="delCh" data-args='${_dataArgs(c.id)}'>删除</button></td></tr>`;}).join('');
   if(navStale(_seq))return;
-  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">📡 通知渠道 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openChModal">+ 添加渠道</button></div><div class="card-bd"><div class="tbl-scroll"><table class="tbl-ch"><tr><th class="w50">ID</th><th>名称</th><th>类型</th><th>状态</th><th>操作</th></tr>${rows||'<tr><td colspan="5" class="empty">暂无渠道</td></tr>'}</table></div></div></div>`;}
+  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">${icon('send')}通知渠道 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openChModal">+ 添加渠道</button></div><div class="card-bd"><div class="tbl-scroll"><table class="tbl-ch"><tr><th class="w50">ID</th><th>名称</th><th>类型</th><th>状态</th><th>操作</th></tr>${rows||'<tr><td colspan="5" class="empty">暂无渠道</td></tr>'}</table></div></div></div>`;}
 function chTypeCh(){
   const t=document.getElementById('cht').value,d=document.getElementById('chcfg');
   d.innerHTML=t==='email'?`
@@ -607,7 +607,7 @@ async function customers(){
 
   let rows=list.map(c=>`<tr><td class="muted-12-w50">${c.id}</td><td>${esc(c.name)}</td><td>${esc(c.company||'')}</td><td>${esc(c.email||'')}</td><td class="fs11">${escHtml((c.owned_products||[]).map(_assetLabel).join(', '))}</td><td class="nowrap-11">${_custPushCell(c.id)}</td><td>${c.attachment_max_mb?'<span class="muted-11">附件≤'+c.attachment_max_mb+'MB</span>':''}</td><td><button class="btn btn-xs btn-outline" data-on-click="openSvcReport" data-args='${_dataArgs(c.id, c.name)}'>报告</button> <button class="btn btn-xs btn-outline" data-on-click="openCModal" data-args='${_dataArgs(c.id, c.name, c.company||'', c.email||'', c.phone||'', c.owned_products||[], c.attachment_max_mb||0)}'>编辑</button> <button class="btn btn-danger btn-xs" data-on-click="delC" data-args='${_dataArgs(c.id)}'>删除</button></td></tr>`).join('');
   if(navStale(_seq))return;
-  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">👥 客户 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openCModal">+ 添加客户</button></div><div class="card-bd"><div class="tbl-scroll"><table class="tbl-cust"><tr><th class="w50">ID</th><th>名称</th><th>公司</th><th>邮箱</th><th>产品 / 版本</th><th>推送 / 成功率（近30天）</th><th>附件</th><th>操作</th></tr>${rows||'<tr><td colspan="8" class="empty">暂无</td></tr>'}</table></div></div></div>`;}
+  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">${icon('users')}客户 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openCModal">+ 添加客户</button></div><div class="card-bd"><div class="tbl-scroll"><table class="tbl-cust"><tr><th class="w50">ID</th><th>名称</th><th>公司</th><th>邮箱</th><th>产品 / 版本</th><th>推送 / 成功率（近30天）</th><th>附件</th><th>操作</th></tr>${rows||'<tr><td colspan="8" class="empty">暂无</td></tr>'}</table></div></div></div>`;}
 
 let _custPushStats=null;
 function _custPushCell(cid){
@@ -641,7 +641,7 @@ function openSvcReport(cid,name){
   modal.id='svcReportWrap';
   modal.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.4);z-index:999;display:flex;align-items:center;justify-content:center';
   modal.onclick=function(e){if(e.target===this)this.remove();};
-  modal.innerHTML=`<div class="card modal-card-scroll modal-card-report"><div class="card-hd">📄 服务报告${name?' · '+escHtml(name):''} <button data-on-click="_removeById" data-args='${_dataArgs('svcReportWrap')}' class="icon-btn">×</button></div><div class="card-bd p16" id="svcBody"><div class="muted-11">加载中…</div></div></div>`;
+  modal.innerHTML=`<div class="card modal-card-scroll modal-card-report"><div class="card-hd">${icon('file')}服务报告${name?' · '+escHtml(name):''} <button data-on-click="_removeById" data-args='${_dataArgs('svcReportWrap')}' class="icon-btn">×</button></div><div class="card-bd p16" id="svcBody"><div class="muted-11">加载中…</div></div></div>`;
   document.body.appendChild(modal);
   _svcLoad();
 }
@@ -995,7 +995,7 @@ let rows=rules.map(r=>{let f=r.filter_conditions||{};let digestLabel={'weekly':'
         ? '首次采集正在进行中：请等本轮采集完成后再创建订阅规则，否则会把全部存量包当作新增批量推送。'
         : '尚未完成首次采集：现在创建订阅规则，会把首轮采集到的全部存量包当作新增一次性推送。请先执行一次全量采集，等待完成后再创建规则。'}</div><button class="btn btn-xs btn-outline shrink0" data-on-click="showPage" data-args='${_dataArgs('data')}'>前往采集数据</button></div>`
     : '';
-  document.getElementById('app').innerHTML=`${firstCollectBanner}<div class="card"><div class="card-hd">📋 订阅规则 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openRModal">+ 创建规则</button></div><div class="card-bd"><div class="tbl-scroll"><table class="table-fixed w-full rule-tbl"><thead><tr><th class="w44">ID</th><th class="w76">状态</th><th class="w130">名称</th><th class="w120">客户 / 收件人</th><th class="w226">通知对象</th><th>订阅条件</th><th class="w94" data-tip="近 30 天命中次数与最近推送时间">命中 / 最近</th><th class="w52">推送</th><th class="w96">通知模板</th><th class="w86">有效期</th><th class="w96">操作</th></tr></thead><tbody>${rows||'<tr><td colspan="11" class="empty">暂无规则</td></tr>'}</tbody></table></div></div>`;
+  document.getElementById('app').innerHTML=`${firstCollectBanner}<div class="card"><div class="card-hd">${icon('list')}订阅规则 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openRModal">+ 创建规则</button></div><div class="card-bd"><div class="tbl-scroll"><table class="table-fixed w-full rule-tbl"><thead><tr><th class="w44">ID</th><th class="w76">状态</th><th class="w130">名称</th><th class="w120">客户 / 收件人</th><th class="w226">通知对象</th><th>订阅条件</th><th class="w94" data-tip="近 30 天命中次数与最近推送时间">命中 / 最近</th><th class="w52">推送</th><th class="w96">通知模板</th><th class="w86">有效期</th><th class="w96">操作</th></tr></thead><tbody>${rows||'<tr><td colspan="11" class="empty">暂无规则</td></tr>'}</tbody></table></div></div>`;
 
   window._custs=list;window._chOpts=chOpts;window._chData=channels;}
 
