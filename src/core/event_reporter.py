@@ -34,7 +34,7 @@ _worker_lock = threading.Lock()
 _dedup: dict = {}
 _dedup_lock = threading.Lock()
 
-# 心跳通知去重状态：key = f'sid={sid}|status={status}'，value = 上次通知时间戳
+# 心跳状态去重：sid -> 最近一次观察到的状态；仅状态变化时通知（持续同一状态不重复推送）
 _HB_NOTIFY_KEY: dict = {}
 
 
@@ -66,7 +66,7 @@ def _worker_loop():
         try:
             deliver_event(item, log=logger)
         except Exception as e:
-            logger.warning(f'event delivery failed: {e}')
+            logger.warning(f'event delivery failed: {e} [EVT:event_reporter]')
         finally:
             _queue.task_done()
 
@@ -163,10 +163,10 @@ def report_heartbeat(session_id, status: str, latency_ms: int = 0, msg: str = ''
                      purpose: str = '', collect_mode: str = '') -> bool:
     """心跳状态结构化上报（在 log_heartbeat 写入日志后调用）。
 
-    语义与旧 log_scanner._scan_heartbeat_log 等价：
       - 正常 仅在 heartbeat_log_notify_on_success=1 时通知
       - 过期/污染/错误 在 heartbeat_log_notify_on_failure=1（默认开）时通知
-      - sid+status 去重；系统事件需启用 log_error
+      - 仅在状态变化时通知：同一 session 持续同一状态不重复推送
+        （旧版按秒去重，开启“成功也通知”时每次心跳都会推）；系统事件需启用 log_error
     """
     try:
         from src.models.event_log import is_event_enabled
@@ -181,16 +181,16 @@ def report_heartbeat(session_id, status: str, latency_ms: int = 0, msg: str = ''
         (status == '正常' and notify_on_success) or
         (status in ('过期', '污染', '错误') and notify_on_failure)
     )
-    if not should_notify:
-        return False
 
     ts = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-    dedup_key = f'sid={session_id}|status={status}'
+    hb_key = str(session_id)
     with _dedup_lock:
-        last = _HB_NOTIFY_KEY.get(dedup_key)
-        if last is not None and last >= ts:
+        if _HB_NOTIFY_KEY.get(hb_key) == status:
             return False
-        _HB_NOTIFY_KEY[dedup_key] = ts
+        # 即使当前状态按开关不推送也记录状态，保证恢复后再失效时能重新通知
+        _HB_NOTIFY_KEY[hb_key] = status
+    if not should_notify:
+        return False
 
     purpose_cn = '采集' if purpose == 'collect' else '探测'
     collect_tag = f'/[{collect_mode}]' if collect_mode else ''

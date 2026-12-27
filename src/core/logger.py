@@ -7,6 +7,8 @@ import logging.handlers
 import threading
 from typing import Optional
 
+from src.core.log_patterns import BRIDGE_CODES, BRIDGE_PATTERNS
+
 _logger = None
 _file_handler: Optional[logging.FileHandler] = None
 _console_handler: Optional[logging.StreamHandler] = None
@@ -19,7 +21,7 @@ _ROTATE_BACKUP_COUNT = 10
 
 # Canonical log formats. All active log files use local time (%Y-%m-%d %H:%M:%S)
 # and the same "[LEVEL] <name>: <message>" shape, except access.log whose
-# compact level-less line is parsed by log_scanner.ACCESS_LOG_PATTERN.
+# compact level-less line (ip method path status duration) is its own format.
 LOG_FORMAT = '%(asctime)s [%(levelname)s] %(name)s: %(message)s'
 LOG_DATETIME_FMT = '%Y-%m-%d %H:%M:%S'
 ACCESS_LOG_FORMAT = '%(asctime)s %(message)s'
@@ -74,6 +76,46 @@ def _console_log_level() -> int:
     return logging.INFO if interactive else logging.WARNING
 
 
+class _LegacyErrorBridge(logging.Filter):
+    """把尚未迁移的文本错误在日志写入瞬间转成结构化事件。
+
+    命中 BRIDGE_PATTERNS 的记录会追加 [EVT:bridge_<code>] 标记并调用
+    event_reporter.report_log_event（后台队列、5 分钟内按上下文去重）；
+    后续 log_scanner 轮询看到标记即忽略，不会重复告警。
+    监听器装饰在 handler 上，monitor.* 子 logger 与 werkzeug 等共用
+    同一 handler 的记录都会经过这里。
+    """
+
+    _SKIP_LOGGERS = ('monitor.event_reporter', 'monitor.log_scanner')
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            name = record.name or ''
+            if name.startswith(self._SKIP_LOGGERS):
+                return True
+            msg = record.getMessage()
+            if '[EVT:' in msg:
+                return True
+            for error_type, patterns in BRIDGE_PATTERNS.items():
+                for pattern in patterns:
+                    if not pattern.search(msg):
+                        continue
+                    code = BRIDGE_CODES.get(error_type, 'legacy')
+                    record.msg = f'{msg} [EVT:bridge_{code}]'
+                    record.args = ()
+                    try:
+                        from src.core.event_reporter import report_log_event
+                        report_log_event('app.log', error_type, pattern.pattern,
+                                         context=msg, source='logger.bridge')
+                    except Exception:
+                        pass
+                    return True
+            return True
+        except Exception:
+            # 桥接自身异常绝不能影响正常写日志
+            return True
+
+
 def get_logger(name: str = 'monitor') -> logging.Logger:
     global _logger, _file_handler, _console_handler, _log_dir
     if _logger is not None:
@@ -106,6 +148,11 @@ def get_logger(name: str = 'monitor') -> logging.Logger:
         pass
     _console_handler.setLevel(_console_log_level())
     _console_handler.setFormatter(fmt)
+
+    # 未迁移文本 → 结构化事件的写入时兜底（handler 级过滤器，覆盖所有子 logger）
+    _bridge = _LegacyErrorBridge()
+    _file_handler.addFilter(_bridge)
+    _console_handler.addFilter(_bridge)
 
     _logger = logging.getLogger('monitor')
     _logger.setLevel(logging.DEBUG)  # Root logger DEBUG; handlers control actual output

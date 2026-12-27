@@ -1063,7 +1063,7 @@ function _tcsMatchTableHtml(it){
     const detailRow = open
       ? `<tr class="tcs-detail-row"><td colspan="6">${_tcsSnapDetailHtml(m, it.cve_id)}</td></tr>`
       : '';
-    return `<tr class="tcs-match-row ${open ? 'open' : ''}" data-tcs-snap="${escHtml(m.snapshot_id)}" title="点击整行展开/收起规则描述详情">
+    return `<tr class="tcs-match-row ${open ? 'open' : ''}" data-tcs-snap="${escHtml(m.snapshot_id)}" data-tip="点击整行展开/收起规则描述详情">
       <td>${escHtml(m.product_name || '—')}<div class="cve-cell-sub">${kind}</div></td>
       <td>${escHtml(m.package_type || '—')}</td>
       <td>${version}<div class="cve-cell-sub">${_obsTime(m.released_at)}</div></td>
@@ -1197,7 +1197,7 @@ async function tcsOpenPicker(){
       <div class="rd-picker-prod-hd">
         <span class="rd-picker-arrow">▶</span>
         <label class="flex items-center gap8 pointer">
-          <input type="checkbox" class="tcs-picker-cb" data-tcs-name="${escHtml(p.name)}" ${overlay._selProducts.indexOf(p.name) >= 0 ? 'checked' : ''}>
+          <input type="checkbox" class="tcs-picker-cb" data-tcs-name="${escHtml(p.name)}" ${overlay._selProducts.indexOf(p.name) !== -1 ? 'checked' : ''}>
           <span>${escHtml(p.name)}</span>
         </label>
         ${cveBadge}

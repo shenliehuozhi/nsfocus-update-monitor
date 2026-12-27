@@ -102,17 +102,24 @@ def test_heartbeat_structured_report_respects_switches(app_db, monkeypatch):
             (json.dumps(['log_error']),))
     assert er.report_heartbeat(21, '过期', latency_ms=100,
                                msg='302 跳转', purpose='collect') is True
-    # 同一 sid+status 同一秒内不重复
+    # 持续同一状态不重复通知（仅状态变化时通知）
     assert er.report_heartbeat(21, '过期', latency_ms=100,
                                msg='302 跳转', purpose='collect') is False
-    # 成功状态默认不通知（heartbeat_log_notify_on_success 默认 0）
+    # 成功状态默认不通知，但仍记录状态
     assert er.report_heartbeat(21, '正常', latency_ms=50, purpose='collect') is False
+    # 开启「成功也通知」后：持续正常不再重复推，状态切换才通知
+    execute("INSERT OR REPLACE INTO system_settings (key, value) "
+            "VALUES ('heartbeat_log_notify_on_success', '1')")
+    assert er.report_heartbeat(21, '正常', latency_ms=50, purpose='collect') is False
+    assert er.report_heartbeat(21, '过期', latency_ms=100,
+                               msg='302 跳转', purpose='collect') is True
+    assert er.report_heartbeat(21, '正常', latency_ms=50, purpose='collect') is True
 
     er._ensure_worker()
     er._queue.join()
 
-    assert len(delivered) == 1
-    assert delivered[0]['error_type'] == 'hb_过期'
+    assert [d['error_type'] for d in delivered] == ['hb_过期', 'hb_过期', 'hb_正常']
     assert delivered[0]['keyword'] == 'sid=21 过期'
     assert 'Session 失效' in delivered[0]['context']
+    assert 'Session 心跳成功' in delivered[-1]['context']
     _reset_reporter()

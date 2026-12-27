@@ -1,15 +1,14 @@
-"""Log scanner — fallback keyword scan for logs not yet structured-reported.
+"""Log scanner — last-resort fallback expected to stay mostly idle.
 
-Scans:
-- app.log
-- service_error.log
-- access.log (for non-200 requests from 127.0.0.1)
-- audit.log (login_failed)
+Business errors report themselves via src.core.event_reporter at the source or
+through logger._LegacyErrorBridge at write time (both stamp [EVT:<code>] into
+the log line), so this scanner only picks up what neither path covered:
+- raw stderr text in service_error.log that never went through Python logging
+- unmarked lines in app.log if the write-time bridge failed to run
+- audit.log login failures for brute-force counting (kept as-is by design)
 
-Heartbeat notifications are no longer scanned from text: log_heartbeat()
-reports them via src.core.event_reporter. Business errors that opt into
-structured reporting append an [EVT:<code>] marker to their log line and
-are skipped here to avoid duplicate alerts.
+Access-log 127.0.0.1 non-2xx requests are reported in real time by
+app.report_local_access_error(); heartbeat states by report_heartbeat().
 
 Runs every 30 minutes, skips if collection is running.
 """
@@ -42,60 +41,9 @@ SCAN_INTERVAL = 30 * 60  # 30 minutes
 TRACEBACK_LINES = 5  # lines to capture after Exception keyword
 SCAN_POS_FILE = os.path.join(LOG_DIR, '.log_scanner_positions.json')
 
-# Keyword patterns grouped by error type
-ERROR_PATTERNS = {
-    'DB错误': [
-        re.compile(r'database is lock', re.IGNORECASE),
-        re.compile(r'OperationalError', re.IGNORECASE),
-        re.compile(r'database is closed', re.IGNORECASE),
-        re.compile(r'UNIQUE constraint failed', re.IGNORECASE),
-        re.compile(r'FOREIGN KEY constraint failed', re.IGNORECASE),
-    ],
-    '网络错误': [
-        re.compile(r'Connection refused', re.IGNORECASE),
-        re.compile(r'Connection timeout', re.IGNORECASE),
-        re.compile(r'Read timeout', re.IGNORECASE),
-        re.compile(r'HTTP 5\d{2}', re.IGNORECASE),
-    ],
-    '认证错误': [
-        re.compile(r'Session expired', re.IGNORECASE),
-        re.compile(r'Login failed', re.IGNORECASE),
-        re.compile(r'登录失败', re.IGNORECASE),
-        re.compile(r'authentication failed', re.IGNORECASE),
-        # 邮箱凭据失效：email.py 的日志文案是 "SMTP auth failed: <code> <server msg>"，
-        # 服务商返回体措辞不一（163/Microsoft/Gmail/腾讯企业邮各不相同），
-        # 故按各家实际返回串逐条匹配，避免只靠 authentication failed 漏报。
-        re.compile(r'SMTP auth failed', re.IGNORECASE),
-        re.compile(r'SMTPAuthenticationError', re.IGNORECASE),
-        re.compile(r'authentication unsuccessful', re.IGNORECASE),
-        re.compile(r'Username and Password not accepted', re.IGNORECASE),
-        re.compile(r'Login error', re.IGNORECASE),
-        re.compile(r'密码不正确|用户名密码', re.IGNORECASE),
-    ],
-    '登录失败': [
-        # audit_log: login_failed entries written by auth routes
-        re.compile(r'login_failed', re.IGNORECASE),
-    ],
-    '采集错误': [
-        re.compile(r'collection failed', re.IGNORECASE),
-        re.compile(r'fetch error', re.IGNORECASE),
-        re.compile(r'download failed', re.IGNORECASE),
-    ],
-    '系统错误': [
-        re.compile(r'disk full', re.IGNORECASE),
-        re.compile(r'No space left', re.IGNORECASE),
-        re.compile(r'Permission denied', re.IGNORECASE),
-        re.compile(r'MemoryError', re.IGNORECASE),
-    ],
-    'Python异常': [
-        re.compile(r'Exception', re.IGNORECASE),
-        re.compile(r'Traceback', re.IGNORECASE),
-    ],
-}
-
-# Access log pattern: non-200 from 127.0.0.1
-ACCESS_LOG_PATTERN = re.compile(
-    r'^(?P<time>\S+ \S+ \d+ \d+:\d+:\d+ \d+)\s+127\.0\.0\.1.*(?P<status>[4-5]\d{2})'
+from src.core.log_patterns import (  # noqa: F401 (re-exported for tests)
+    ERROR_PATTERNS, IGNORED_LINE_PATTERNS,
+    is_ignored_line as _is_ignored_line,
 )
 
 # Audit log pattern: login_failed audit entries
@@ -133,21 +81,6 @@ def _save_positions(positions: dict):
 # Counts login_failed audit events since last successful login.
 # After 3 failures, emits a login_bruteforce system event.
 _LOGIN_FAIL_COUNT: dict[str, list] = {}   # ip → failure list
-
-# NVD 是外部依赖，单条 CVE 的超时/5xx/限流已由 cve_meta 自己退避重试，
-# 不应再生成「网络错误」日志事件；调度层真正的 sync failed 仍会进入扫描。
-IGNORED_LINE_PATTERNS = (
-    re.compile(r'monitor\.cve_meta: \[CVE-META\] .* fetch failed:'),
-    re.compile(r'monitor\.cve_meta: \[CVE-META\] NVD rate limited'),
-    # 业务侧已通过 src.core.event_reporter 结构化上报，不再按文本重复识别
-    re.compile(r'\[EVT:[a-z0-9_]+\]'),
-)
-
-
-def _is_ignored_line(line: str) -> bool:
-    return any(p.search(line) for p in IGNORED_LINE_PATTERNS)
-
-
 
 # ── Core Logic ────────────────────────────────────────────
 
@@ -307,53 +240,6 @@ def _scan_audit_log() -> list:
     return findings
 
 
-def _scan_access_log() -> list:
-    """Scan access.log for non-200 requests from 127.0.0.1"""
-    findings = []
-    filepath = os.path.join(LOG_DIR, 'access.log')
-    last_pos = _positions.get(filepath, 0)
-    
-    try:
-        if not os.path.isfile(filepath):
-            return findings
-        
-        file_size = os.path.getsize(filepath)
-        if file_size < last_pos:
-            last_pos = 0
-        
-        with open(filepath, 'r', errors='replace') as f:
-            f.seek(last_pos)
-            new_content = f.read()
-            new_pos = f.tell()
-            _positions[filepath] = new_pos
-            
-            if not new_content.strip():
-                return findings
-            
-            lines = new_content.split('\n')
-            for line in lines:
-                line = line.strip()
-                if not line:
-                    continue
-                
-                match = ACCESS_LOG_PATTERN.search(line)
-                if match:
-                    findings.append({
-                        'error_type': 'HTTP错误',
-                        'keyword': f"HTTP {match.group('status')}",
-                        'context': line,
-                        'line_number': 0,
-                        'timestamp': match.group('time')[:19] if match.group('time') else '',
-                    })
-        
-        _positions[filepath] = new_pos
-        
-    except Exception as e:
-        _scanner_log.warning(f'Error scanning access.log: {e}')
-    
-    return findings
-
-
 def _do_scan() -> int:
     """Perform one scan cycle. Returns number of errors found.
     
@@ -380,14 +266,6 @@ def _do_scan() -> int:
                 **finding,
             })
     
-    # Scan access log
-    access_findings = _scan_access_log()
-    for finding in access_findings:
-        all_findings.append({
-            'log_file': 'access.log',
-            **finding,
-        })
-
     # Scan audit log for login failures
     try:
         audit_findings = _scan_audit_log()

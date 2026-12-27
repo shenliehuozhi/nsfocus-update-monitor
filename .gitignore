@@ -42,3 +42,8 @@ node_modules/
 .DS_Store
 Thumbs.db
 data/*.log
+
+# Runtime caches / generated assets (not source)
+data/cnvd/
+data/discover_backups/
+vibe_images/

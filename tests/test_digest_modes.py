@@ -279,7 +279,7 @@ def _patch_channel(monkeypatch, channel):
     monkeypatch.setattr(sub, 'log_delivery', lambda **kw: None)
 
 
-def test_digest_uses_signed_url_per_channel(monkeypatch):
+def test_digest_uses_signed_url_per_channel(monkeypatch, fresh_db):
     import requests
     import src.notifiers.router as router
 
@@ -305,7 +305,7 @@ def test_digest_uses_signed_url_per_channel(monkeypatch):
     assert 'timestamp=' in urls[0] and 'sign=' in urls[0]
 
 
-def test_digest_feishu_uses_post_payload(monkeypatch):
+def test_digest_feishu_uses_post_payload(monkeypatch, fresh_db):
     import requests
     import src.notifiers.router as router
 

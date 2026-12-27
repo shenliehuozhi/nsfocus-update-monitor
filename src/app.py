@@ -245,6 +245,23 @@ def apply_security_headers(response):
     return response
 
 
+def report_local_access_error(ip: str, method: str, path: str, status: int) -> None:
+    """本地回环请求出现 4xx/5xx 时结构化上报（原 log_scanner access.log 规则的实时版）。
+
+    上下文不带耗时：同一接口同一状态码 5 分钟内由 event_reporter 自动去重。
+    """
+    if ip != '127.0.0.1' or status < 400:
+        return
+    try:
+        from src.core.event_reporter import report_log_event
+        report_log_event(
+            'access.log', 'HTTP错误', f'HTTP {status}',
+            context=f'{ip} {method} {path} {status}',
+            source='app.access_log')
+    except Exception:
+        pass
+
+
 def create_app(config_path=None):
     app = Flask(__name__,
                 template_folder='src/web/templates',
@@ -407,6 +424,7 @@ def create_app(config_path=None):
         path = request.path
         status = response.status_code
         _get_access_logger().info(f'{ip} {method} {path} {status} {duration_ms}ms')
+        report_local_access_error(ip, method, path, status)
         response.headers['X-Response-Time-ms'] = str(duration_ms)
         return response
 
