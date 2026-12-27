@@ -1,6 +1,6 @@
 # 绿盟升级监控平台 — Docker 环境与镜像部署手册
 
-- 文档日期：2026-12-26
+- 文档日期：2026-12-27
 - 适用系统：Ubuntu 22.04 LTS（jammy，x86_64），其他 Linux 发行版可参考第 1.2 节调整包管理命令
 - 镜像仓库：`ghcr.io/shenliehuozhi/nsfocus-update-monitor`（GitHub Container Registry，公开可读）
 - 应用端口：`9999`（容器内监听 `0.0.0.0:9999`）
@@ -225,6 +225,47 @@ location / {
 ```
 
 执行 `nginx -t && systemctl reload nginx` 生效。
+
+### 3.4 容器挂载：宿主机与容器目录共用
+
+**可以共用。** Docker 的挂载机制把宿主机（或 Docker 托管的卷）的目录映射到容器内某个路径，容器对该路径的读写直接落到宿主机上，两边实时看到同一份文件。
+
+本项目实际配置（`/opt/nsfocus-monitor/docker-compose.yml`）：
+
+| 宿主机路径 | 容器内路径 | 用途 |
+|---|---|---|
+| `./data`（即 `/opt/nsfocus-monitor/data`） | `/app/data` | SQLite 数据库、初始密码文件、产品引导文件 |
+| `./logs` | `/app/logs` | `app.log`、`access.log`、`audit.log`、`log_scanner.log` |
+
+Compose 中写 `volumes: - ./data:/app/data`；`docker run` 中写 `-v /opt/nsfocus-monitor/data:/app/data`。规则是**左边宿主机路径 : 右边容器内路径**，compose 中的相对路径以 `docker-compose.yml` 所在目录为基准。
+
+**三种挂载方式对比**：
+
+| 类型 | 写法 | 存放位置 | 适用场景 |
+|---|---|---|---|
+| 绑定挂载 bind mount | `- ./data:/app/data` | 宿主机指定目录 | 配置、日志、需要直接查看/备份的数据（本项目在用） |
+| 命名卷 named volume | `- mydata:/app/data` | Docker 托管在 `/var/lib/docker/volumes` | 数据库等不关心物理位置的数据，用 `docker volume ls` 管理 |
+| 内存挂载 tmpfs | `--tmpfs /tmp` | 宿主机内存，容器停止即消失 | 临时缓存、敏感会话文件，不需要持久化 |
+
+**核对与验证命令**：
+
+```bash
+# 查看容器实际挂载（来源 -> 目标、读写模式）
+docker inspect nsupdate-monitor \
+  --format '{{range .Mounts}}{{.Source}} -> {{.Destination}} ({{.Mode}}){{"\n"}}{{end}}'
+
+# 在宿主机与容器两侧对照同一份文件
+ls -l /opt/nsfocus-monitor/data/
+docker exec nsupdate-monitor ls -l /app/data/
+```
+
+**五个必须注意的点**：
+
+1. **整目录遮蔽**：挂载会隐藏镜像内该路径下原有的文件。空 `./data` 挂到 `/app/data` 会挡住内置 `initial_sources.json`（即第 7 节「产品管理为空」的根因），首次部署需先按 3.1 节把引导文件拷入 `./data`。
+2. **升级镜像不会覆盖挂载目录**：数据库与日志因此能安全持久化，`docker compose pull && up -d` 不会丢数据；想恢复初始状态只能手动清空 `./data`（先备份）。
+3. **只读与单文件挂载**：`./config.yaml:/app/config.yaml:ro` 可只挂单个文件并限制容器内只读。
+4. **权限匹配**：容器内进程 UID/GID 需与宿主机目录属主兼容；本项目镜像以 root 运行，一般无需额外处理。若改用非 root 镜像，需 `chown` 宿主机目录或（SELinux 环境）加 `:Z`。
+5. **不要挂载整个 `/app`**：把宿主机源码目录挂到 `/app` 会用旧代码覆盖镜像内的新代码，导致升级镜像无效。
 
 ---
 
