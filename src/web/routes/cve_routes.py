@@ -43,6 +43,17 @@ def _window_cte(with_time: bool = True) -> str:
                 s.file_name,
                 s.package_version,
                 s.source_url,
+                s.description_raw,
+                s.description_parsed,
+                s.file_size,
+                s.md5_hash,
+                s.min_sys_version,
+                s.restart_required,
+                s.urgency,
+                s.download_id,
+                s.published_at,
+                s.first_seen_at,
+                s.last_seen_at,
                 {_RELEASED_AT} AS released_at,
                 COALESCE(NULLIF(m.severity, ''), 'unknown') AS severity,
                 m.cvss_score AS cvss_score,
@@ -534,7 +545,10 @@ def cve_search():
                    version_branch, file_name, package_version, source_url,
                    released_at, severity, cvss_score, cvss_version,
                    description_en AS description, snap_name_zh, name_zh, description_zh,
-                   cnvd_id, meta_status
+                   cnvd_id, meta_status,
+                   description_raw, description_parsed, file_size, md5_hash,
+                   min_sys_version, restart_required, urgency, download_id,
+                   published_at, first_seen_at, last_seen_at
             FROM cve_window
             {extra} cve_id IN ({placeholders})
             ORDER BY {_severity_rank_sql()} DESC,

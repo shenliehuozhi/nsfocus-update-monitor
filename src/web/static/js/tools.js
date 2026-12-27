@@ -839,10 +839,12 @@ async function rdExport(fmt, copy=false){
 const _tcs = {
   q: '', products: [], source_url: '', source_label: '',
   pkg_kind: 'rule', severity: '', page: 1, limit: 10,
-  data: null, seq: 0, catalog: null,
+  data: null, seq: 0, catalog: null, expanded: null, detailSnapId: null,
 };
 
 async function toolCveSearchOpen(){
+  _tcs.expanded = null;
+  _tcs.detailSnapId = null;
   const app = document.getElementById('app');
   app.innerHTML = `
     <div class="card">
@@ -870,6 +872,7 @@ async function toolCveSearchOpen(){
           <button class="btn btn-primary" data-on-click="tcsSearchEnter">🔍 搜索</button>
           <button class="btn btn-outline" data-on-click="tcsReset">重置</button>
         </div>
+        <div class="info-bar mt12"><b>💡 实时在线查询 CVE 需先指定具体产品</b>：点「📂 选择产品路径」勾选目标产品（或点树叶选取规则库路径），勾选后即实时在线检索该产品的 CVE 与规则包匹配情况；未指定产品时仅查询本地已采集的全量数据。</div>
         <div id="tcsScopeBar" class="rd-url-hint"></div>
         <div id="tcsSummary" class="flex items-center gap8 mt12 mb8"></div>
         <div id="tcsResult"></div>
@@ -879,7 +882,7 @@ async function toolCveSearchOpen(){
           <button class="btn btn-outline btn-sm" id="tcsPrevBtn" data-on-click="tcsGoPage" data-args='${_dataArgs(-1)}'>上一页</button>
           <button class="btn btn-outline btn-sm" id="tcsNextBtn" data-on-click="tcsGoPage" data-args='${_dataArgs(1)}'>下一页</button>
         </div>
-        <div class="obs-foot mt14">数据来源：本地已采集升级包描述中关联的 CVE（含规则包历史防护覆盖），不等同于本次修复；评分由 NVD / CNA 补齐。默认仅统计防护规则包，可切换范围。</div>
+        <div class="obs-foot mt14">数据来源：本地已采集升级包描述中关联的 CVE（含规则包历史防护覆盖），不等同于本次修复；评分由 NVD / CNA 补齐。默认仅统计防护规则包；结果默认全部收缩，点击 CVE 卡片展开匹配明细表格，点击任意一行展开规则描述详情（与采集数据详情一致）。实时在线查询 CVE 请先指定具体产品。</div>
       </div>
     </div>
   `;
@@ -899,7 +902,7 @@ function _tcsRenderScope(){
   if (_tcs.source_url) chips.push(`<span class="chip-primary-sm">路径: ${escHtml(_tcs.source_label || _tcs.source_url)} <span class="pointer" data-on-click="tcsClearPath">×</span></span>`);
   bar.innerHTML = chips.length
     ? `<span class="muted-12 mr8">已选范围：</span>${chips.join(' ')} <button class="btn btn-outline btn-xs ml8" data-on-click="tcsClearScope">清除范围</button>`
-    : `<span class="muted-12">当前范围：全部支持 CVE 规则库的产品 · 仅防护规则包（点「📂 选择产品路径」可勾选产品或选取规则库路径）</span>`;
+    : `<span class="muted-12">当前范围：全部支持 CVE 规则库的产品 · 仅本地已采集数据（未指定具体产品，不会触发实时在线查询；点「📂 选择产品路径」指定产品后立即实时在线搜索）</span>`;
   bar.classList.remove('hidden');
 }
 
@@ -950,6 +953,8 @@ function tcsGoPage(delta){
 
 async function tcsDoSearch(){
   tcsReadInputs();
+  _tcs.expanded = null; // 每次重新查询默认全部收缩
+  _tcs.detailSnapId = null;
   const seq = ++_tcs.seq;
   const params = new URLSearchParams();
   if (_tcs.q) params.set('q', _tcs.q);
@@ -996,20 +1001,82 @@ function _tcsRenderResult(d){
   }
   const cards = items.map(it => {
     const name = _cveName(it) || _cveDesc(it);
-    return `<div class="cve-search-card">
-      <div class="flex items-center gap8 flex-wrap">
+    const open = _tcs.expanded === it.cve_id;
+    return `<div class="cve-search-card tcs-cve-card ${open ? 'open' : ''}" data-tcs-cve="${escHtml(it.cve_id)}">
+      <div class="flex items-center gap8 flex-wrap tcs-cve-hd">
+        <span class="tcs-cve-arrow">▶</span>
         <span class="cve-id">${escHtml(it.cve_id)}</span>
         ${_cveSevBadge(it.severity)}
         ${_cveScore(it.cvss_score)}
         ${_cveCnvdLink(it)}
         <span class="cve-name-inline">${escHtml(name || '名称待同步')}</span>
         <span class="ml-auto chip-primary-sm">匹配 ${it.match_count} 条规则包 · ${it.product_count} 个产品</span>
+        <span class="muted-11 tcs-expand-hint">${open ? '点击收起' : '点击展开明细'}</span>
       </div>
+      ${open ? `<div class="tcs-match-wrap">${_tcsMatchTableHtml(it)}</div>` : ''}
     </div>`;
   }).join('');
-  const flat = [];
-  items.forEach(it => (it.matches || []).forEach(m => flat.push(m)));
-  el.innerHTML = `<div class="cve-search-cards">${cards}</div><div class="mt12">${_cveTableHtml(flat)}</div>`;
+  el.innerHTML = `<div class="cve-search-cards">${cards}</div>`;
+  el.querySelectorAll('.tcs-cve-card').forEach(card => {
+    card.onclick = ev => {
+      if (ev.target.closest('a') || ev.target.closest('.tcs-detail-row')) return; // 点详情/外链不收起卡片
+      const id = card.getAttribute('data-tcs-cve');
+      _tcs.expanded = (_tcs.expanded === id) ? null : id;
+      _tcsRenderResult(_tcs.data);
+    };
+  });
+  el.querySelectorAll('.tcs-match-row').forEach(tr => {
+    tr.onclick = ev => {
+      ev.stopPropagation();
+      const sid = String(tr.getAttribute('data-tcs-snap') || '');
+      _tcs.detailSnapId = (_tcs.detailSnapId === sid) ? null : sid;
+      _tcsRenderResult(_tcs.data);
+    };
+  });
+}
+
+// 与采集数据同款的规则描述详情：复用 data.js 的元信息网格与 .data-desc-box 样式，
+// 描述展示完整原文（可滚动），避免 800 字截断漏掉目标 CVE 对应的规则条目
+function _tcsSnapDetailHtml(m, cveId){
+  const raw = m.description_raw || '';
+  const base = typeof dataSnapDetailHtml === 'function'
+    ? dataSnapDetailHtml({...m, description_raw: '', source_url: (m.source_url || '').replace(/^https?:\/\/update\.nsfocus\.com/i, '')}, {})
+    : '';
+  const evidence = _cveClean(m.evidence);
+  return `<div class="tcs-snap-detail">
+    <div class="muted-12 mb8">规则描述详情 · 快照 #${escHtml(m.snapshot_id)}${cveId ? ' · ' + escHtml(cveId) : ''}（描述可滚动查看全文）</div>
+    ${base}
+    ${raw ? `<div class="data-desc-box">${escHtml(raw)}</div>` : ''}
+    ${evidence ? `<div class="data-detail-grid"><span class="data-detail-k">匹配证据</span><span>${escHtml(evidence)}</span></div>` : ''}
+  </div>`;
+}
+
+// 单个 CVE 的匹配明细表格：卡片头已展示 CVE/评分/名称，这里不再重复左侧列，避免大片空白
+function _tcsMatchTableHtml(it){
+  const rows = (it.matches || []).map(m => {
+    const kind = m.pkg_kind === 'rule' ? '规则包' : '系统包';
+    const confidence = Math.round((Number(m.confidence) || 0) * 100);
+    const file = m.file_name ? escHtml(m.file_name) : '—';
+    const version = escHtml(m.version_branch || m.package_version || '—');
+    const evidence = _cveClean(m.evidence);
+    const open = _tcs.detailSnapId != null && _tcs.detailSnapId === String(m.snapshot_id);
+    const detailRow = open
+      ? `<tr class="tcs-detail-row"><td colspan="6">${_tcsSnapDetailHtml(m, it.cve_id)}</td></tr>`
+      : '';
+    return `<tr class="tcs-match-row ${open ? 'open' : ''}" data-tcs-snap="${escHtml(m.snapshot_id)}" title="点击整行展开/收起规则描述详情">
+      <td>${escHtml(m.product_name || '—')}<div class="cve-cell-sub">${kind}</div></td>
+      <td>${escHtml(m.package_type || '—')}</td>
+      <td>${version}<div class="cve-cell-sub">${_obsTime(m.released_at)}</div></td>
+      <td class="tcs-cell-file">${file}</td>
+      <td>${evidence ? `<div class="cve-evidence" data-tip="${escHtml(evidence)}">${escHtml(evidence.length > 140 ? evidence.slice(0, 140) + '…' : evidence)}</div>` : '—'}</td>
+      <td class="ta-right"><span class="cve-conf${confidence < 60 ? ' low' : ''}">${confidence}%</span><div class="cve-cell-sub tcs-row-detail-btn">${open ? '▲ 收起' : '▼ 详情'}</div></td>
+    </tr>${detailRow}`;
+  }).join('');
+  return `<div class="tcs-match-tip muted-11 mb6">点击任意一行展开 / 收起该升级包的规则描述详情</div>
+    <div class="obs-scroll"><table class="cve-table tcs-match-table">
+    <thead><tr><th>产品 / 包分类</th><th>升级包类型</th><th>版本 / 发布</th><th>文件名</th><th>匹配证据</th><th class="ta-right">置信度</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="6" class="empty">该 CVE 暂无明细记录</td></tr>'}</tbody>
+  </table></div>`;
 }
 
 function _tcsUpdatePager(d){
@@ -1051,9 +1118,9 @@ async function tcsOpenPicker(){
         <div id="tcsPickerList"><div class="rd-picker-loading">加载支持 CVE 搜索的产品目录中...</div></div>
       </div>
       <div class="rd-picker-hd flex items-center gap8">
-        <span class="muted-12" id="tcsPickerSelInfo"></span>
+        <span class="muted-12" id="tcsPickerSelInfo">勾选产品后会立即实时在线搜索，无需再点「完成」</span>
         <button class="btn btn-outline btn-sm ml-auto" data-on-click="tcsPickerClear">清空</button>
-        <button class="btn btn-primary btn-sm" data-on-click="tcsPickerApply">应用范围</button>
+        <button class="btn btn-primary btn-sm" data-on-click="tcsPickerApply">完成</button>
       </div>
     </div>`;
   document.body.appendChild(overlay);
@@ -1096,8 +1163,8 @@ async function tcsOpenPicker(){
     const totalSources = meta.total_sources || products.length;
     const dbLinks = meta.db_cve_links;
     hint.innerHTML = dbLinks === 0
-      ? `仅列出历史上有 CVE 规则库关联的 <b>${products.length}</b> 个产品（共 ${totalSources} 个启用产品）；当前实例数据库尚未采集 CVE 关联记录，搜索结果为空属正常。`
-      : `仅列出有 CVE 规则包关联证据的 <b>${products.length}</b> 个产品（共 ${totalSources} 个启用产品）；数字为该产品在库中的规则包 CVE 命中数。`;
+      ? `<b>实时在线查询 CVE 需指定具体产品</b>：勾选目标产品后会立即实时在线搜索。仅列出历史上有 CVE 规则库关联的 <b>${products.length}</b> 个产品（共 ${totalSources} 个启用产品）；当前实例数据库尚未采集 CVE 关联记录，搜索结果为空属正常。`
+      : `<b>实时在线查询 CVE 需指定具体产品</b>：勾选目标产品后会立即实时在线搜索，无需再点「完成」。仅列出有 CVE 规则包关联证据的 <b>${products.length}</b> 个产品（共 ${totalSources} 个启用产品）；数字为该产品在库中的规则包 CVE 命中数。`;
   }
   if (!products.length){
     list.innerHTML = '<div class="rd-picker-error">⚠️ 当前没有支持 CVE 规则库搜索的启用产品</div>';
@@ -1177,7 +1244,7 @@ async function tcsOpenPicker(){
 
   const syncInfo = () => {
     const info = document.getElementById('tcsPickerSelInfo');
-    if (info) info.textContent = `已选 ${overlay._selProducts.length} 个产品${overlay._selUrl ? ' · 1 条路径' : ''}`;
+    if (info) info.textContent = overlay._liveText || `已选 ${overlay._selProducts.length} 个产品 · 勾选后立即实时在线搜索`;
     list.querySelectorAll('.tcs-picker-cb').forEach(cb => {
       cb.checked = overlay._selProducts.indexOf(cb.getAttribute('data-tcs-name')) >= 0;
     });
@@ -1189,7 +1256,15 @@ async function tcsOpenPicker(){
     const name = cb.getAttribute('data-tcs-name');
     if (cb.checked){ if (overlay._selProducts.indexOf(name) < 0) overlay._selProducts.push(name); }
     else { overlay._selProducts = overlay._selProducts.filter(p => p !== name); }
-    syncInfo();
+    // 勾选产品后即时同步范围并在线搜索（清除路径筛选，避免与产品范围冲突）
+    _tcs.products = overlay._selProducts.slice();
+    _tcs.source_url = '';
+    _tcs.source_label = '';
+    overlay._selUrl = '';
+    overlay._selLabel = '';
+    _tcs.page = 1;
+    _tcsRenderScope();
+    _tcsLiveSearch(overlay);
   });
   const filter = document.getElementById('tcsPickerFilter');
   if (filter) filter.addEventListener('input', () => {
@@ -1200,7 +1275,19 @@ async function tcsOpenPicker(){
   });
 }
 
-// 选取某条规则库路径：与 IDPS / WAF 的 toolDiffSelectPathByUrl 一致，选中即关闭弹层并查询
+// 产品选择后实时在线搜索，并在弹层底部与右上角给出明确提示
+async function _tcsLiveSearch(overlay){
+  const info = document.getElementById('tcsPickerSelInfo');
+  if (info) info.textContent = `已选 ${overlay._selProducts.length} 个产品 · 正在实时在线搜索…`;
+  await tcsDoSearch();
+  const d = _tcs.data || {};
+  const text = `已实时搜索：${overlay._selProducts.length} 个产品 · 命中 ${d.total_cves || 0} 个 CVE / ${d.total_matches || 0} 条规则包${overlay._selUrl ? ' · 1 条路径' : ''}`;
+  overlay._liveText = text;
+  if (info) info.textContent = text;
+  rdToast(text, 'success', 2600);
+}
+
+// 选取某条规则库路径：与 IDPS / WAF 的 toolDiffSelectPathByUrl 一致，选中即关闭弹层并实时查询
 function tcsPickerSelectPath(url, chainStr, prodName){
   const full = tcsFullUrl(url);
   if (!full){ rdToast('该路径没有 URL,无法筛选', 'error'); return; }
@@ -1211,7 +1298,10 @@ function tcsPickerSelectPath(url, chainStr, prodName){
   const overlay = document.getElementById('tcsPickerOverlay');
   if (overlay) overlay.remove();
   _tcsRenderScope();
-  return tcsDoSearch();
+  return tcsDoSearch().then(() => {
+    const d = _tcs.data || {};
+    rdToast(`已按所选路径实时搜索：命中 ${d.total_cves || 0} 个 CVE / ${d.total_matches || 0} 条规则包`, 'success', 2600);
+  });
 }
 
 function tcsPickerClear(){
@@ -1220,9 +1310,14 @@ function tcsPickerClear(){
   overlay._selProducts = [];
   overlay._selUrl = '';
   overlay._selLabel = '';
+  overlay._liveText = '';
   overlay.querySelectorAll('.tcs-picker-cb').forEach(cb => { cb.checked = false; });
-  const info = document.getElementById('tcsPickerSelInfo');
-  if (info) info.textContent = '已选 0 个产品';
+  _tcs.products = [];
+  _tcs.source_url = '';
+  _tcs.source_label = '';
+  _tcs.page = 1;
+  _tcsRenderScope();
+  return _tcsLiveSearch(overlay);
 }
 
 function tcsPickerApply(){
@@ -1234,7 +1329,10 @@ function tcsPickerApply(){
   _tcs.page = 1;
   overlay.remove();
   _tcsRenderScope();
-  return tcsDoSearch();
+  return tcsDoSearch().then(() => {
+    const d = _tcs.data || {};
+    rdToast(`已按所选范围在线搜索：命中 ${d.total_cves || 0} 个 CVE / ${d.total_matches || 0} 条规则包`, 'success', 2600);
+  });
 }
 
 function tcsExportCsv(){

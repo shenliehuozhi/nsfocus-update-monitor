@@ -1289,3 +1289,20 @@ table thead th{height:36px!important;min-height:0!important;max-height:36px!impo
 /* CVE 漏洞搜索（其他工具）— 产品/路径选择器复用 .rd-picker-* 与 .tree-node 样式 */
 .cve-search-cards{display:flex;flex-direction:column;gap:8px}
 .cve-search-card{padding:9px 12px;border:1px solid var(--gray-border);border-radius:8px;background:var(--gray-bg)}
+.tcs-cve-card{cursor:pointer;transition:border-color .15s,background .15s}
+.tcs-cve-card:hover{border-color:var(--primary);background:var(--card)}
+.tcs-cve-card.open{border-color:var(--primary);background:var(--card)}
+.tcs-cve-arrow{display:inline-block;color:var(--muted);font-size:11px;transition:transform .15s;flex-shrink:0}
+.tcs-cve-card.open .tcs-cve-arrow{transform:rotate(90deg);color:var(--primary)}
+.tcs-expand-hint{font-size:11px;flex-shrink:0}
+.tcs-match-wrap{margin-top:10px;padding-top:10px;border-top:1px dashed var(--gray-border)}
+.tcs-match-table th,.tcs-match-table td{padding:6px 8px;font-size:12px}
+.tcs-match-table .tcs-cell-file{max-width:280px;word-break:break-all}
+.tcs-match-table .cve-evidence{max-width:360px;word-break:break-word;line-height:1.5}
+.tcs-match-row{cursor:pointer}
+.tcs-match-row:hover td{background:var(--primary-light)}
+.tcs-match-row.open td{background:var(--primary-light)}
+.tcs-row-detail-btn{color:var(--primary);font-weight:600;white-space:nowrap}
+.tcs-detail-row td{background:var(--gray-bg);padding:0 8px 10px;cursor:default}
+.tcs-detail-row:hover td{background:var(--gray-bg)}
+.tcs-snap-detail{border:1px solid var(--border);border-radius:8px;background:var(--card);padding:10px 12px}
