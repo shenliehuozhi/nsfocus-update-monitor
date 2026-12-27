@@ -256,7 +256,7 @@ async function settings(){
           <div class="form-group"><label>缓存有效期 <span class="cfg-unit">(小时)</span></label><input id="cfg-attach-cache-ttl" type="number" value="${cfg.attachment_cache_ttl_hours||24}" min="1" max="720"><p class="cfg-hint">默认 24 小时，过期后自动删除并在下次发送时重新下载</p></div>
           <div class="form-group"><label>缓存上限 <span class="cfg-unit">(MB)</span></label><input id="cfg-attach-cache-max" type="number" value="${cfg.attachment_cache_max_mb||100}" min="10" max="4096"><p class="cfg-hint">超出后按最旧优先淘汰</p></div>
         </div>
-        <p class="cfg-hint">当前占用：${acText}　<button type="button" class="btn btn-xs btn-outline" data-on-click="clearAttachCache">立即清理</button></p>
+        <p class="cfg-hint">当前占用：${acText} <button type="button" class="btn btn-xs btn-outline" data-on-click="clearAttachCache">立即清理</button></p>
       </div>
       <div class="cfg-row">
         <div class="form-group"><label>历史保留条数 <span class="muted-10">(每版本+包类型组合)</span></label><input id="cfg-snapshots-per-group" type="number" value="${cfg.snapshots_per_group||5}" min="1" max="10"><p class="cfg-hint">每个(版本+包类型)组合保留几条历史快照。后端磁盘存储与前端采集数据页显示共用此值;超出自动删旧。</p></div>

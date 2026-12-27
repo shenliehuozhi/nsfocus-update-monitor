@@ -204,7 +204,7 @@ async function toolDiffOpenPicker(expectedKind){
       products = _toolDiffProductsCache[expectedKind];
     } else {
       const r = await api('/system/products');
-      if (r.code !== 0) throw new Error(r.message || '加载失败');
+      if (r.code !== 0) throw new Error(r.message || '加载失败', { cause: e });
       // /api/system/products 返回 {code, data:{products:[], total, ...}}, data 是包装对象
       const dataObj = r.data || {};
       const all = Array.isArray(dataObj) ? dataObj : (dataObj.products || []);
@@ -1133,7 +1133,7 @@ async function tcsOpenPicker(){
   if (!products){
     try {
       const r = await api('/cve/searchable-products');
-      if (r.code !== 0) throw new Error(r.message || '加载失败');
+      if (r.code !== 0) throw new Error(r.message || '加载失败', { cause: e });
       const d = r.data || {};
       catalogMeta = d;
       products = d.products || [];
@@ -1142,7 +1142,7 @@ async function tcsOpenPicker(){
       // 接口不可用时回退：只列历史白名单内的启用产品
       try {
         const r = await api('/system/products');
-        if (r.code !== 0) throw new Error(r.message || '加载失败');
+        if (r.code !== 0) throw new Error(r.message || '加载失败', { cause: e });
         const d = r.data || {};
         products = (Array.isArray(d) ? d : (d.products || []))
           .filter(p => p.is_active && _CVE_WHITELIST.has(p.name))
