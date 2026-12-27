@@ -74,7 +74,7 @@ _check_admin() {
 
 # 后台启动服务
 echo -e "${YELLOW}启动服务中...${NC}"
-nohup python3 run.py > logs/stdout.log 2>&1 &
+nohup python3 run.py >> logs/service.log 2>> logs/service_error.log &
 APP_PID=$!
 sleep 3
 

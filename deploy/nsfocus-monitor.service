@@ -13,8 +13,8 @@ RestartSec=30
 StartLimitBurst=5
 StartLimitIntervalSec=60
 MemoryMax=400M
-StandardOutput=append:{{WORKDIR}}/logs/service_stdout.log
-StandardError=append:{{WORKDIR}}/logs/service_stderr.log
+StandardOutput=append:{{WORKDIR}}/logs/service.log
+StandardError=append:{{WORKDIR}}/logs/service_error.log
 
 [Install]
 WantedBy=multi-user.target
