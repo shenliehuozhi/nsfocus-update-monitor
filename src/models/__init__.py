@@ -90,8 +90,16 @@ def _init_content_sources(db):
     """
     import json, os
 
-    seed_path = os.path.join(os.path.dirname(__file__), '..', '..', 'data', 'initial_sources.json')
-    if not os.path.exists(seed_path):
+    # 候选顺序：环境变量指定 > 本地/常规数据目录 > Docker 镜像内置种子目录
+    # Docker 部署时若把空 ./data 绑定挂载到 /app/data，会遮蔽镜像里的 /app/data/initial_sources.json，
+    # 因此镜像额外把同一份文件放在 /app/seed/（不会被挂载覆盖），保证全新部署也能自动引导产品树。
+    seed_candidates = [
+        os.environ.get('MONITOR_SEED_FILE') or '',
+        os.path.join(os.path.dirname(__file__), '..', '..', 'data', 'initial_sources.json'),
+        '/app/seed/initial_sources.json',
+    ]
+    seed_path = next((p for p in seed_candidates if p and os.path.isfile(p)), None)
+    if not seed_path:
         return
 
     with open(seed_path, encoding='utf-8') as f:

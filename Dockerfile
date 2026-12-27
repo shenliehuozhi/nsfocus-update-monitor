@@ -23,6 +23,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 # 复制应用代码
 COPY . .
 
+# 把产品引导种子放到挂载点之外：空 ./data 绑定挂载遮蔽 /app/data 时仍可自动初始化产品树
+COPY data/initial_sources.json /app/seed/initial_sources.json
+
 # 初始化目录并安装
 RUN mkdir -p data logs && \
     if [ ! -f data/nsfocus_monitor.db ]; then \

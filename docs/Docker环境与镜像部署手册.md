@@ -163,14 +163,7 @@ MONITOR_JWT_SECRET=replace-with-another-long-random-string
 
 可选环境变量（镜像默认值）：`MONITOR_HOST=0.0.0.0`、`MONITOR_PORT=9999`、`MONITOR_DATA_DIR=/app/data`、`MONITOR_LOG_DIR=/app/logs`。若修改 `MONITOR_PORT`，需同步修改 compose 的 `ports` 与 `healthcheck` 中的端口。
 
-**全新部署必做（避免产品管理为空）**：镜像内置 `/app/data/initial_sources.json`（80 条内置产品）和 `default_active_sources.txt`，但空 `./data` 挂载会遮蔽它们。首次启动前先从镜像取出到 `./data/`：
-
-```bash
-CID=$(docker create ghcr.io/shenliehuozhi/nsfocus-update-monitor:latest)
-docker cp "$CID:/app/data/initial_sources.json" ./data/initial_sources.json
-docker cp "$CID:/app/data/default_active_sources.txt" ./data/default_active_sources.txt
-docker rm "$CID"
-```
+> **无需手动拷贝初始产品文件**：镜像已把产品种子额外放到 `/app/seed/initial_sources.json`（挂载点之外），`_init_content_sources()` 在 `/app/data/initial_sources.json` 被空 `./data` 挂载遮蔽时会自动回退读取 `/app/seed/`。直接空目录启动即可自动初始化 SQLite 数据库、`admin` 账号与 80 条内置产品。旧版镜像（commit `cba173f` 之前）仍需手动预拷，建议先升级镜像。
 
 启动与查看：
 
@@ -193,7 +186,7 @@ docker exec -it nsupdate-monitor python3 /app/scripts/reset_password.py \
 
 首次登录后请立即修改密码，并 `chmod 600` 或删除 `initial_password.txt`。
 
-> **本服务器实际部署参数（2026-12-27 10:14 更新，独立测试环境）**：部署目录 `/opt/nsfocus-monitor`，宿主端口 `8888` 映射到容器 `9999`（`ports: ["8888:9999"]`，避开仍在 9999 运行的 systemd 服务），镜像使用 `:latest`，`.env` 使用随机生成的密钥（权限 600）。这是**全新独立测试库**（不导入生产数据），已放入 `initial_sources.json` 引导，初始化出 80 条内置产品与全新 `admin` 初始密码（位于 `/opt/nsfocus-monitor/data/initial_password.txt`）。访问地址：`http://<服务器IP>:8888/`，容器 `healthy`、`/api/health` 200。原始生产库副本已移出 Docker 部署目录，归档至 `/root/nsfocus-monitor-prod-copy-backup-20261226/`。
+> **本服务器实际部署参数（2026-12-27 10:25 更新，独立测试环境）**：部署目录 `/opt/nsfocus-monitor`，宿主端口 `8888` 映射到容器 `9999`（`ports: ["8888:9999"]`，避开仍在 9999 运行的 systemd 服务），镜像使用 `:latest`，`.env` 使用随机生成的密钥（权限 600）。这是**全新独立测试库**（不导入生产数据），初始化出 80 条内置产品与全新 `admin` 初始密码（位于 `/opt/nsfocus-monitor/data/initial_password.txt`）。访问地址：`http://<服务器IP>:8888/`，容器 `healthy`、`/api/health` 200。原始生产库副本已移出 Docker 部署目录，归档至 `/root/nsfocus-monitor-prod-copy-backup-20261226/`。
 
 > **两套部署并行测试 · 数据目录严禁混用**（当前目的不是用 Docker 替换 systemd，而是同时验证两种部署方式）：
 >
@@ -372,7 +365,7 @@ docker compose pull && docker compose up -d
 | 拉取 Docker Hub 镜像超时 | 该服务器无法直连 `registry-1.docker.io`；GHCR 可用，或按需配置 `registry-mirrors` |
 | `docker pull` 长时间无进度 | 网络较慢，可重复执行（已下载层会复用）；必要时指定 sha tag 减小重试成本 |
 | 容器 unhealthy | 检查 `docker logs`；HEALTHCHECK 通过容器内 Python 请求 `http://localhost:9999/api/health`（该端点免鉴权），若改了 `MONITOR_PORT` 需同步改 healthcheck |
-| **Docker 版「产品管理」为空** | 镜像内置 `/app/data/initial_sources.json` 用于首次启动初始化产品，但把空的 `./data` 绑定挂载到 `/app/data` 会遮蔽该文件，导致 `_init_content_sources()` 找不到文件而跳过引导。解决：首次启动前按 3.1 节从镜像复制 `initial_sources.json`、`default_active_sources.txt` 到 `./data/`；仅在做生产迁移时才导入生产库 |
+| **Docker 版「产品管理」为空（旧镜像问题，已修复）** | 原因：空 `./data` 绑定挂载到 `/app/data` 会遮蔽镜像内置 `/app/data/initial_sources.json`，导致 `_init_content_sources()` 跳过产品引导。修复：镜像另存一份 `/app/seed/initial_sources.json`，代码按「`MONITOR_SEED_FILE` → 数据目录 → `/app/seed`」回退查找，空目录启动也能自动引导 80 条产品。若仍使用 commit `cba173f` 之前的旧镜像，可先 `docker compose pull` 升级，或从镜像 `docker cp` 种子文件到 `./data/`；仅在做生产迁移时才导入生产库 |
 | **导入生产库后 8888 访问 `/api/*` 返回 403「API 仅限本地访问」** | 生产库 `system_settings.api_localhost_only=1`，容器经 docker-proxy 访问时 `request.remote_addr` 非 127.0.0.1。若需直接通过 `http://IP:8888` 访问，在**容器数据库副本**中执行 `sqlite3 ./data/nsfocus_monitor.db "update system_settings set value='0' where key='api_localhost_only';"` 并重启容器；生产库可保持原值 |
 | `python:3.10-slim` 基础镜像 | Python 3.10 已于 2026-10 结束安全支持，建议后续将 Dockerfile 升级到 3.11/3.12 并更新 `requirements.txt` |
 | GitHub Actions Node 20 弃用提示 | `checkout@v4`、`docker/*-action@v3/v5` 被强制运行在 Node 24，目前构建成功，建议后续升级 action 主版本 |
