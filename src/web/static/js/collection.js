@@ -321,7 +321,7 @@ async function triggerCollect(){
   if(_collectRunning){toast('⚠️ 采集正在进行中，请等待完成后再操作','warn');return;}
   try{
     const sR=await api('/settings/scheduler');
-    if(sR.data?.is_running){_collectRunning=true;toast('⚠️ 采集正在进行中，请等待完成后再操作','warn');return;}
+    if(sR.data?.is_running){_collectRunning=true;startCollectBannerPoll();toast('⚠️ 采集正在进行中，请等待完成后再操作','warn');return;}
   }catch(e){}
   confirmAct('确认立即触发一次增量采集？', startCollect, '🔄', '确认采集', false);
 }
@@ -329,20 +329,19 @@ async function triggerFullCollect(){
   if(_collectRunning){toast('⚠️ 采集正在进行中，请等待完成后再操作','warn');return;}
   try{
     const sR=await api('/settings/scheduler');
-    if(sR.data?.is_running){_collectRunning=true;toast('⚠️ 采集正在进行中，请等待完成后再操作','warn');return;}
+    if(sR.data?.is_running){_collectRunning=true;startCollectBannerPoll();toast('⚠️ 采集正在进行中，请等待完成后再操作','warn');return;}
   }catch(e){}
   confirmAct('确认立即触发一次全量采集？会重新抓取全部产品的全部升级包，耗时约 25 分钟，采集期间请勿重复触发。', ()=>startCollect('full'), '🔍', '开始全量采集', false);
 }
 async function startCollect(mode='quick'){
   // 2026-08-21: 改用底部悬浮 banner, 不用 dashRunningBar (已删除 DOM)
-  // 立即显示 "launching" 状态, 后续由 pollProgress 持续更新
+  // 立即显示 "launching" 状态, 后续由全局轮询持续更新
   _showCollectBanner({phase: 'init', products_done: 0, products_total: 0, started_at: new Date().toISOString().slice(0, 19)});
   const r=await api('/system/collect',{method:'POST',body:JSON.stringify({mode})});
-  if(r.code===409){toast('采集正在进行中','warn');location.reload();return;}
-  if(r.code!==0){toast(r.message,'error');location.reload();return;}
+  if(r.code===409){_collectRunning=true;startCollectBannerPoll();toast('采集正在进行中','warn');return;}
+  if(r.code!==0){_collectRunning=false;_hideCollectBanner();toast(r.message,'error');return;}
   _collectRunning=true;
-  // 2026-08-25: 改用全局独立轮询,不管用户切到哪个页面 banner 都持续更新
-  // (之前用 pollProgress 依赖 modal body,切走就停了)
+  // 全局独立轮询,不管用户切到哪个页面 banner 都持续更新；终态会自动解锁
   startCollectBannerPoll();
 }
 function showCollectProgress(){
@@ -419,6 +418,18 @@ function pollProgress(){
 // 用于仪表盘"立即采集"按钮 (banner 是全站可见的浮动卡片,轮询也应该是全局的)。
 let _collectBannerPollTimer = null;
 let _collectBannerPollRunning = false;
+let _collectBannerHideTimer = null;
+function _finishCollectBannerPoll(){
+  if (_collectBannerPollTimer) { clearInterval(_collectBannerPollTimer); _collectBannerPollTimer = null; }
+  _collectRunning = false;
+}
+function _scheduleCollectBannerHide(){
+  if (_collectBannerHideTimer) clearTimeout(_collectBannerHideTimer);
+  _collectBannerHideTimer = setTimeout(() => {
+    _collectBannerHideTimer = null;
+    _hideCollectBanner();
+  }, 8000);  // 8 秒让用户看清完成状态，只排一次
+}
 async function pollCollectBannerGlobal(){
   if (_collectBannerPollRunning) return; // 防重叠
   _collectBannerPollRunning = true;
@@ -428,25 +439,31 @@ async function pollCollectBannerGlobal(){
     const p = pr.data.progress || {};
     if (!p.phase) {
       _hideCollectBanner();
-      if (_collectBannerPollTimer) { clearInterval(_collectBannerPollTimer); _collectBannerPollTimer = null; }
+      _finishCollectBannerPoll();
       return;
     }
-    _showCollectBanner(p);
-    if (p.phase === 'done' || p.phase === 'error' || p.phase === 'cancelled') {
-      setTimeout(() => {
-        _hideCollectBanner();
-        if (_collectBannerPollTimer) { clearInterval(_collectBannerPollTimer); _collectBannerPollTimer = null; }
-      }, 8000);  // 2026-08-25: 延长到 8 秒让用户看清完成状态
+    // 终态：只渲染一次终态卡，立即停止轮询并解锁按钮，8 秒后隐藏
+    if (!p.active && (p.phase === 'done' || p.phase === 'error' || p.phase === 'cancelled')) {
+      _showCollectBanner(p);
+      _finishCollectBannerPoll();
+      _scheduleCollectBannerHide();
+      return;
     }
+    if (p.active && _collectBannerHideTimer) {
+      clearTimeout(_collectBannerHideTimer); _collectBannerHideTimer = null;
+    }
+    _showCollectBanner(p);
   } catch(e) {}
   finally { _collectBannerPollRunning = false; }
 }
 function startCollectBannerPoll(){
   if (_collectBannerPollTimer) return;
-  pollCollectBannerGlobal();
   _collectBannerPollTimer = setInterval(pollCollectBannerGlobal, 2000);
+  pollCollectBannerGlobal();
 }
 function stopCollectBannerPoll(){
   if (_collectBannerPollTimer) { clearInterval(_collectBannerPollTimer); _collectBannerPollTimer = null; }
+  if (_collectBannerHideTimer) { clearTimeout(_collectBannerHideTimer); _collectBannerHideTimer = null; }
+  _collectRunning = false;
   _hideCollectBanner();
 }

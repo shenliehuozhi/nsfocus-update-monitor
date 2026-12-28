@@ -614,8 +614,9 @@ def run_now(mode: str = 'delta', progress_callback=None) -> dict:
             logger.warning('Collection aborted: no active sessions')
             with _progress_lock:
                 _progress['active'] = False
-                _progress['phase'] = 'done'
-                _progress['current_product'] = ''  # 2026-08-22: 清掉避免banner残留
+                _progress['phase'] = 'error'
+                _progress['errors'].append('No active sessions')
+                _progress['current_product'] = ''
                 _progress['current_version'] = ''
             return summary
 
@@ -695,8 +696,9 @@ def run_now(mode: str = 'delta', progress_callback=None) -> dict:
             summary['errors'].append('No session passed pre-flight — collection aborted')
             with _progress_lock:
                 _progress['active'] = False
-                _progress['phase'] = 'done'
-                _progress['current_product'] = ''  # 2026-08-22: 清掉避免banner残留
+                _progress['phase'] = 'error'
+                _progress['errors'].append('No session passed pre-flight — collection aborted')
+                _progress['current_product'] = ''
                 _progress['current_version'] = ''
             return summary
 
@@ -930,8 +932,8 @@ def run_now(mode: str = 'delta', progress_callback=None) -> dict:
         summary['finished_at'] = datetime.utcnow().isoformat()
         with _progress_lock:
             _progress['active'] = False
-            _progress['phase'] = 'done'
-            _progress['current_product'] = ''  # 2026-08-22: 清掉避免banner残留
+            _progress['phase'] = 'error'
+            _progress['current_product'] = ''
             _progress['current_version'] = ''
             _progress['errors'].append(str(e)[:200])
             _progress['duration_s'] = summary['duration_s']

@@ -1287,6 +1287,7 @@ table thead th{height:36px!important;min-height:0!important;max-height:36px!impo
 /* 采集/发现悬浮 banner（原 CSSOM 内联布局收敛） */
 .collect-banner{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:linear-gradient(135deg,var(--primary),var(--primary));color:#fff;border-radius:10px;padding:10px 20px;box-shadow:0 8px 32px rgba(67,97,238,0.4);z-index:3000;min-width:360px;cursor:pointer;font-size:13px;display:flex;align-items:center;gap:10px;max-width:90vw}
 .collect-banner.done{background:linear-gradient(135deg,var(--success),var(--success))}
+.collect-banner.error{background:linear-gradient(135deg,#d97706,#dc2626)}
 .disc-banner{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:linear-gradient(135deg,var(--primary),var(--primary));color:#fff;border-radius:10px;padding:10px 20px;box-shadow:0 8px 32px rgba(67,97,238,0.4);z-index:3000;min-width:320px;cursor:pointer;font-size:13px;display:flex;align-items:center;gap:10px}
 .disc-banner.done{background:linear-gradient(135deg,var(--success-text),var(--success-text))}
 .disc-mini-btn{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:linear-gradient(135deg,var(--primary),var(--primary));color:#fff;border-radius:24px;padding:8px 16px;box-shadow:0 4px 16px rgba(67,97,238,0.4);z-index:3000;cursor:pointer;font-size:13px;display:flex;align-items:center;gap:6px}

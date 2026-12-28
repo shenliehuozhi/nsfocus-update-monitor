@@ -885,8 +885,8 @@ async function discoverProductsBanner(){
   if(!document.getElementById('disc-area')){
     showPage('products');
   }
-  // 立即拉一次 status,触发 banner 显示
-  _checkDiscBanner();
+  // 立即拉一次 status,触发 banner 显示（新任务强制恢复已隐藏的 banner）
+  _checkDiscBanner(true);
   toast('自动发现已启动,底部 banner 显示进度','success');
 }
 

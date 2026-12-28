@@ -467,13 +467,14 @@ function _initDiscObserver(){
   _discObs=new MutationObserver(()=>{ _checkDiscBanner(); });
   _discObs.observe(app,{childList:true});
 }
-function _checkDiscBanner(){
+function _checkDiscBanner(fromNav){
   // 只在产品管理页面处理
   const isProductsPage=document.getElementById('disc-area')||document.querySelector('[data-page="products"]');
   if(!isProductsPage) return;
-  // 每次进入产品页都清除隐藏状态，保证切页回来能重新显示
-  window._discBannerHidden=false;
-  window._discTimer && clearInterval(window._discTimer);
+  // 仅切页/新任务时重置隐藏态；MutationObserver 触发时尊重用户已关闭的选择
+  if(fromNav) window._discBannerHidden=false;
+  if(window._discBannerHidden) return;
+  if(window._discTimer){clearInterval(window._discTimer);window._discTimer=null;}
   api('/system/products/discover/status').then(s=>{
     if(s.code===0 && s.data?.active){
       _showDiscBanner(s.data);
@@ -492,7 +493,8 @@ function _checkDiscBanner(){
   });
 }
 function _hideDiscBanner(){
-  clearInterval(window._discTimer);
+  window._discBannerHidden=true;
+  if(window._discTimer){clearInterval(window._discTimer);window._discTimer=null;}
   const b=document.getElementById('disc-banner');
   if(b) b.remove();
   // 显示一个小悬浮按钮，点击恢复 banner
@@ -513,46 +515,55 @@ function _hideDiscBanner(){
 // 仿 _showDiscBanner 风格: 底部悬浮卡片 + 进度条 + 阶段文案, 替代旧的
 // 顶部红条 (dashRunningBar / .collecting-warning)。 配色用 primary 蓝,
 // 区别于 auto-discover 的紫色, 避免视觉混淆。
-function _collectPhaseText(state) {
-  // 阶段文案: current_product (banner 顶部 titleText 已经是 phase label "采集中",这里不重复)。
-  // (done/total) 由 banner 模板统一拼接。
-  const product = state.current_product || '';
-  if (product) {
-    return product;
-  }
-  // 没有 current_product (例如 init / phase 但产品名未传):fallback 到 phase label
-  const phaseMap = {
+function collectPhaseLabel(phase) {
+  return {
     'init': '初始化',
+    'starting': '启动中',
     'collecting': '采集中',
     'detecting': '变更检测',
     'notifying': '推送通知',
     'done': '已完成',
-    'error': '出错',
+    'error': '采集失败',
     'cancelled': '已取消',
-  };
-  return phaseMap[state.phase] || state.phase || '处理中';
+  }[phase] || phase || '处理中';
+}
+function _collectPhaseText(state) {
+  // 阶段文案由 phase 决定，current_product 仅在 collecting 阶段附加；
+  // 否则 detecting/notifying 阶段会残留上一个产品名（甚至 "Starting..."）。
+  const label = collectPhaseLabel(state.phase);
+  if (state.phase === 'collecting' && state.current_product && state.current_product !== 'Starting...') {
+    return label + ' · ' + state.current_product;
+  }
+  return label;
+}
+function _collectBannerHasError(state) {
+  return (state.errors && state.errors.length > 0) || state.status === 'error';
 }
 
 function _collectBannerHtml(state) {
   // 纯函数: state → HTML 字符串 (不含 DOM 操作)。
   // pct 直接按 products_done / products_total 算 (0-100%), 不做 ETA 估算。
-  const isDone = state.phase === 'done';
+  const isError = state.phase === 'error';
+  const hasError = _collectBannerHasError(state);
+  const isDone = state.phase === 'done' || isError;
   const pct = isDone ? 100 :
     (state.products_total > 0 ?
       Math.min(100, Math.round((state.products_done / state.products_total) * 100)) : 0);
   const phaseText = _collectPhaseText(state);
-  // 完成态用绿色渐变, 进行中用 primary 蓝渐变
-  const titleText = isDone ? '✅ 采集完成' : '⏳ 采集中';
-  // 2026-08-22: 旧顶部红条的核心提醒挪到 phase 行右边,不再占独立一行,避免
-  // 撑高 banner 高度。完成时不显示。
+  // 失败/含异常用橙红，正常完成用绿色，进行中用 primary 蓝
+  const titleText = isError ? '❌ 采集失败' :
+    (isDone ? (hasError ? '⚠️ 采集完成（含异常）' : '✅ 采集完成') : '⏳ 采集中');
+  // 旧顶部红条的核心提醒挪到 phase 行右边，终态不显示
   const warnSuffix = isDone ? '' :
     ' <span class="text-red-light fw600">⚠️ 请勿增删改配置</span>';
+  const errSummary = (isError || hasError) && state.errors && state.errors.length
+    ? `<div class="opacity-90 fs11 lh15 mt4">${escHtml(state.errors[0])}${state.errors.length > 1 ? ` 等 ${state.errors.length} 项` : ''}</div>` : '';
   return `
     <div class="flex1">
       <div class="fw600 mb6 lh14">${titleText}${warnSuffix}</div>
       <div class="opacity-90 fs12 lh15" id="collect-banner-phase">
         <span>${escHtml(phaseText)} (${state.products_done || 0}/${state.products_total || 0})</span>
-      </div>
+      </div>${errSummary}
       <div class="banner-bar-3">
         <div id="collect-banner-bar" class="banner-bar-fill-white" data-pct="${pct}"></div>
       </div>
@@ -562,7 +573,7 @@ function _collectBannerHtml(state) {
 }
 
 function _showCollectBanner(state) {
-  // 渲染: 底部悬浮卡片, 进度条 + 阶段文案 + ETA + 日志按钮。
+  // 渲染: 底部悬浮卡片, 进度条 + 阶段文案 + 日志按钮。
   // state 字段 (来自 /system/collect/progress.data.progress):
   //   phase, products_done, products_total, current_product, started_at, ...
   if (!state || !state.phase) return;
@@ -578,13 +589,18 @@ function _showCollectBanner(state) {
       showPage('observability');
     });
   }
-  // 根据 phase 切换背景色 (完成 → 绿色)
-  banner.classList.toggle('done', state.phase === 'done');
+  const fail = state.phase === 'error' || _collectBannerHasError(state);
+  const ok = state.phase === 'done' && !fail;
+  banner.classList.toggle('done', ok);
+  banner.classList.toggle('error', fail);
   banner.innerHTML = _collectBannerHtml(state);
   _applyPctBars(banner);
 }
 
 function _hideCollectBanner() {
+  if (typeof _collectBannerHideTimer !== 'undefined' && _collectBannerHideTimer) {
+    clearTimeout(_collectBannerHideTimer); _collectBannerHideTimer = null;
+  }
   const b = document.getElementById('collect-banner');
   if (b) b.remove();
 }
@@ -596,6 +612,8 @@ function _openCollectLog() {
 }
 
 function _showDiscBanner(state){
+  // 防止并发触发叠加多个轮询
+  if(window._discTimer){clearInterval(window._discTimer);window._discTimer=null;}
   const existing=document.getElementById('disc-banner');
   if(existing) existing.remove();
   // phase 文案统一走 formatDiscPhase(支持并发 running_products 显示)
@@ -618,7 +636,8 @@ function _showDiscBanner(state){
     <div class="banner-chip" data-on-click="_reopenDiscModal" data-stop>查看</div>
     <div class="banner-chip-lit pointer" data-on-click="_cancelDisc" data-stop data-tip="停止自动发现(已完成产品丢弃)">⏹ 停止</div>
     <div class="banner-close" data-on-click="_hideDiscBanner" data-stop data-tip="关闭">×</div>`;
-  banner.onclick=_reopenDiscModal;
+  // 空白区域点击打开进度弹窗；chip 自身已由事件委托处理，避免双触发
+  banner.onclick=(e)=>{ if(e.target.closest('[data-on-click],[data-stop]')) return; _reopenDiscModal(); };
   document.body.appendChild(banner);
   _applyPctBars(banner);
 
@@ -630,6 +649,14 @@ function _showDiscBanner(state){
     if(done) return;
     const s=await api('/system/products/discover/status');
     if(s.code===0){
+      // 服务重启/状态丢失：后端返回 {active:false} 无 phase，必须收尾而不是空转 0%
+      if(!s.data || !s.data.phase){
+        done=true;clearInterval(window._discTimer);window._discTimer=null;
+        const bb=document.getElementById('disc-banner');if(bb)bb.remove();
+        const mm=document.getElementById('disc-mini-btn');if(mm)mm.remove();
+        toast('自动发现任务已结束（服务可能已重启）','warn');
+        return;
+      }
       const phase=document.getElementById('disc-banner-phase');
       const bar=document.getElementById('disc-banner-bar');
       // Phase text + ETA suffix (estimated time remaining)
@@ -671,19 +698,19 @@ function _showDiscBanner(state){
         logBody.scrollTop=logBody.scrollHeight;
       }
       if(s.data.phase==='done'){
-        done=true;clearInterval(window._discTimer);
+        done=true;clearInterval(window._discTimer);window._discTimer=null;
         const banner=document.getElementById('disc-banner');
         if(banner){banner.querySelector('#disc-banner-phase').textContent='✅ 发现完成 — 点击查看结果';banner.querySelector('#disc-banner-bar').style.width='100%';banner.classList.add('done');}
         window._discLastDone=s.data.result;
         const mini=document.getElementById('disc-mini-btn');if(mini)mini.remove();
         setTimeout(()=>{const b=document.getElementById('disc-banner');if(b)b.remove();_reopenDiscModal();},500);
       } else if(s.data.phase==='cancelled'){
-        done=true;clearInterval(window._discTimer);
+        done=true;clearInterval(window._discTimer);window._discTimer=null;
         toast('自动发现已取消','warn');
         const b=document.getElementById('disc-banner');if(b)b.remove();
         const mini=document.getElementById('disc-mini-btn');if(mini)mini.remove();
       } else if(s.data.phase==='error'){
-        done=true;clearInterval(window._discTimer);
+        done=true;clearInterval(window._discTimer);window._discTimer=null;
         toast('自动发现失败: '+(s.data.result?.error_message||s.data.result?.error||''),'error');
         const b=document.getElementById('disc-banner');if(b)b.remove();
         const mini=document.getElementById('disc-mini-btn');if(mini)mini.remove();
@@ -771,6 +798,7 @@ async function products(){
   if(navStale(_seq))return;
   document.getElementById('app').innerHTML=h;
   _initDiscObserver();
+  _checkDiscBanner(true);
 }
 
 function _showDiscLogFloat(){

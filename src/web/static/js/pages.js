@@ -37,7 +37,8 @@ function formatDiscPhase(state){
     'discovering_pkg_types':'',
     'done':'✅ 发现完成',
     'error':'❌ 发现出错',
-  }[state.phase]||state.phase||'';
+    'cancelled':'⏹ 已取消',
+  }[state.phase]||state.phase||'任务状态未知';
   if(state.phase==='discovering_pkg_types' && state.total){
     const prog=state.progress||0;
     let txt=`📦 发现包类型 (${prog}/${state.total})`;

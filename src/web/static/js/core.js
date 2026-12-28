@@ -265,8 +265,12 @@ function _clearAllTimers(){
   if(window._eventsCenterModalTimer){clearInterval(window._eventsCenterModalTimer);window._eventsCenterModalTimer=null;}
   if(_collectPollTimer){clearInterval(_collectPollTimer);_collectPollTimer=null;}
   if(_collectBannerPollTimer){clearInterval(_collectBannerPollTimer);_collectBannerPollTimer=null;}
+  if(_collectBannerHideTimer){clearTimeout(_collectBannerHideTimer);_collectBannerHideTimer=null;}
+  _collectRunning=false;
   if(_singleCollTimer){clearInterval(_singleCollTimer);_singleCollTimer=null;}
   if(window._discTimer){clearInterval(window._discTimer);window._discTimer=null;}
+  if(window._discModalTimer){clearInterval(window._discModalTimer);window._discModalTimer=null;}
+  window._discBannerHidden=false;
   if(_banTimer){clearInterval(_banTimer);_banTimer=null;}
   if(typeof stopProductsPolls==='function')stopProductsPolls();
   _stopBgRotation();
