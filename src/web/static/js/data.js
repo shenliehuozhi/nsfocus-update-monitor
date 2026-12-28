@@ -597,6 +597,19 @@ let _srcUrlChainMap = {};
 // path in /latest/snapshots; we index by URL for O(1) lookup in dataRightGoto.
 let _srcUrlPathIdMap = {};
 
+// 由全局采集轮询 pollCollectBannerGlobal 调用，避免额外起定时器
+function _updateDataProgress(p){
+  const el=document.getElementById('dataCollectProgress');
+  if(!el) return;
+  const active=!!(p && p.active && p.phase);
+  el.classList.toggle('hidden',!active);
+  const btn=document.querySelector('.data-meta [data-on-click="triggerFullCollect"]');
+  if(btn){btn.disabled=active;btn.textContent=active?'⏳ 采集中':'🔍 全量采集';}
+  if(!active) return;
+  const pct=p.products_total?Math.round(p.products_done/p.products_total*100):0;
+  el.innerHTML=`<span class="text-primary fw600">⏳ ${pct}% · ${escHtml(_collectPhaseText(p))} (${p.products_done||0}/${p.products_total||0})</span>`;
+}
+
 async function dataPage() {
   const _seq=_navSeq;
   _dataPage = 1;
@@ -680,7 +693,7 @@ async function dataPage() {
   // Progress % for display
   const pct = (p.products_total && p.products_total > 0) ? Math.round(p.products_done / p.products_total * 100) : 0;
   const progressHtml = isRunning
-    ? `<span class="text-primary fw600 shrink0">⏳ 采集中 ${pct}% ${p.current_product || ''} (${p.products_done||0}/${p.products_total||0})</span>`
+    ? `<span class="text-primary fw600 shrink0">⏳ ${pct}% · ${escHtml(_collectPhaseText(p))} (${p.products_done||0}/${p.products_total||0})</span>`
     : '';
 
   const totalActive = Object.values(_dataAll).filter(s => s.is_active).length;
@@ -721,6 +734,7 @@ async function dataPage() {
         <span class="data-count-badge">${totalActive} 个产品</span>
       </div>
       </div>
+      <div id="dataCollectProgress" class="data-collect-progress${isRunning?'':' hidden'}">${progressHtml}</div>
     </div>
     <div class="data-layout">
       <div id="dataLeft"></div>

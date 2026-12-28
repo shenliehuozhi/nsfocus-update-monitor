@@ -652,7 +652,7 @@ function _obsCollectionCard(col, rules, proc, maintenanceOn){
       <div class="obs-kv">
         <span>调度器</span><b class="${col.enabled === false ? 'text-danger' : (col.enabled ? 'text-success-text' : '')}">${col.enabled === null || col.enabled === undefined ? '—' : (col.enabled ? '已启用' : '已关闭')}</b>
         <span>维护模式</span><b class="${maintenanceOn ? 'text-warn' : ''}">${maintenanceOn ? '已开启（推送静默）' : '已关闭'}</b>
-        <span>当前状态</span><b>${col.is_running ? '采集中' : (col.current && col.current.phase ? escHtml(col.current.phase) : '空闲')}</b>
+        <span>当前状态</span><b>${col.is_running ? '采集中' : (col.current && col.current.phase ? escHtml(collectPhaseLabel(col.current.phase)) : '空闲')}</b>
         <span>服务已运行时间</span><b>${_obsUptime((proc || {}).uptime_seconds)}</b>
         ${col.is_running && col.current ? `<span>本轮已运行时间</span><b>${_obsDur(col.current.duration_s)}</b>` : ''}
         <span>进程启动</span><b>${_obsTime((proc || {}).started_at)}</b>
@@ -663,7 +663,7 @@ function _obsCollectionCard(col, rules, proc, maintenanceOn){
         <span>数据源</span><b>${col.sources_total || 0} 个${stale ? ` · <span class="text-danger">${stale} 个超过 ${col.stale_after_hours || 24}h 未更新</span>` : ' · 全部新鲜'}</b>
         <span>订阅规则</span><b>${rules.enabled || 0} / ${rules.total || 0} 启用 · ${rules.digest_enabled || 0} 汇总模式</b>
       </div>
-      ${col.is_running && col.current ? `<div class="obs-foot">当前：${escHtml(col.current.mode || '')} ${escHtml(col.current.phase || '')}${col.current.items_collected != null ? ' · 已采集 ' + col.current.items_collected + ' 项' : ''}</div>` : ''}
+      ${col.is_running && col.current ? `<div class="obs-foot">当前：${escHtml({quick:'快速采集',full:'全量采集',delta:'增量采集'}[col.current.mode]||col.current.mode||'')} · ${escHtml(collectPhaseLabel(col.current.phase))}${col.current.items_collected != null ? ' · 已采集 ' + col.current.items_collected + ' 项' : ''}</div>` : ''}
     </div>
   </div>`;
 }

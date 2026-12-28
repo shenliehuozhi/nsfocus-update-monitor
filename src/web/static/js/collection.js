@@ -5,9 +5,20 @@
 // user clicks × (does not auto-hide on completion).
 let _singleCollTimer = null;
 let _singleLogTailSince = null;  // ISO timestamp cursor for incremental log poll
+let _singleIdleSince = null;     // ms timestamp when status first went inactive
+let _singleBannerDismissed = false;
+// 与后端 run_for_source._set_phase 的 phase_step 对齐，且与全局采集横幅一致
+function _singlePhasePct(phase){
+  const map={'starting':0,'collecting':25,'detecting':50,'notifying':75,
+             'done':100,'error':100,'skipped':100,'idle':0};
+  return map[phase] != null ? map[phase] : 0;
+}
 function showSingleCollectBanner(sid, name){
+  _singleBannerDismissed = false;
+  _hideCollectBanner();  // 单产品横幅与全局采集横幅互斥，避免两个 fixed 卡片重叠
   // Reset tail cursor when showing new banner
   _singleLogTailSince = null;
+  _singleIdleSince = null;
   // Probe current status first; only show banner when active.
   api('/system/products/0/collect-status').then(r => {
     if(r && r.data && r.data.active){
@@ -29,13 +40,8 @@ function _renderSingleBanner(state){
     _updateSingleBannerInPlace(state);
     return;
   }
-  const phaseOrder = ['starting','collecting','detecting','notifying','done'];
-  // Phase-only progress (single-product has no real % — just show phase progression).
-  const phasePct = state.phase==='done'?100 :
-              state.phase==='error'?0 :
-              state.phase==='idle'?10 :
-              Math.round((phaseOrder.indexOf(state.phase)+1)/phaseOrder.length*100);
-  const pct = phasePct;
+  // 与全局横幅/后端阶段步数统一：0/25/50/75/100，终态不回退
+  const pct = _singlePhasePct(state.phase);
   const banner=document.createElement('div');
   banner.id='single-collect-banner';
   banner.className='single-collect-banner';
@@ -91,6 +97,7 @@ function _renderSingleBanner(state){
     ev.stopPropagation();
     _hideSingleBanner();
   };
+  banner.classList.toggle('error', state.phase==='error');
   document.body.appendChild(banner);
   banner._initialized = true;  // marker: prevent _renderSingleBanner from re-rendering this banner
 }
@@ -113,11 +120,7 @@ function _renderSingleLog(state){
 function _updateSingleBannerInPlace(state){
   const banner = document.getElementById('single-collect-banner');
   if(!banner) return;
-  const phaseOrder = ['starting','collecting','detecting','notifying','done'];
-  const phasePct = state.phase==='done'?100 :
-              state.phase==='error'?0 :
-              state.phase==='idle'?10 :
-              Math.round((phaseOrder.indexOf(state.phase)+1)/phaseOrder.length*100);
+  banner.classList.toggle('error', state.phase==='error');
   const phaseIcon = {starting:'🚀',collecting:'📦',detecting:'🔍',notifying:'📤',done:'✅',error:'❌',skipped:'⏭️',idle:'⏳'}[state.phase]||'⏳';
   const phaseLabel = {starting:'启动中',collecting:'采集中',detecting:'检测中',notifying:'推送中',done:'采集完成',error:'失败',skipped:'已跳过',idle:'等待中'}[state.phase]||state.phase;
   // Find rows by data attribute (more robust than positional selectors)
@@ -127,9 +130,14 @@ function _updateSingleBannerInPlace(state){
   if(subTitleEl) subTitleEl.textContent = `${phaseLabel} · 耗时 ${state.duration_s||0}s`;
   const titleEl = banner.querySelector('[data-banner-role="title"]');
   if(titleEl) titleEl.textContent = `🔄 单产品采集 · ${state.source_name||('sid='+state.source_id)}`;
-  // Update progress bar width
+  // 进度条只增不减：error/skipped 不再把条打回 0%
   const bar = document.getElementById('single-banner-bar');
-  if(bar) bar.style.width = phasePct + '%';
+  if(bar){
+    const prev = Number(bar.dataset.pct || 0);
+    const pct = Math.max(prev, _singlePhasePct(state.phase));
+    bar.dataset.pct = pct;
+    bar.style.width = pct + '%';
+  }
   // Update latest log line: prefer scheduler summary (log_lines) over raw app.log noise
   const logEl = document.getElementById('single-banner-log');
   const logOpen = logEl && !logEl.classList.contains('hidden');
@@ -186,14 +194,20 @@ function _startSingleLogTail(sid){
       // This prevents showing a "sid=null" idle banner before collection actually starts.
       const existing = document.getElementById('single-collect-banner');
       if(s.active || existing){
-        // _renderSingleBanner is now idempotent — first render builds DOM, subsequent
+        // _renderSingleBanner is idempotent — first render builds DOM, subsequent
         // calls update in-place. Both paths preserve #single-banner-log open state.
         _renderSingleBanner(s);
       }
-      // If not active and no banner exists, do nothing — banner stays hidden until active arrives.
-      // Stop polling after 30s of inactivity to avoid leaking timer
-      if(!s.active && s.phase === 'done'){
-        // Keep banner visible — user must click × to close
+      // 终态：做完最后一次渲染后立即停轮询，保留横幅让用户看结果、点 × 关闭
+      if(!s.active && (s.phase === 'done' || s.phase === 'error' || s.phase === 'skipped')){
+        clearInterval(_singleCollTimer); _singleCollTimer = null;
+        return;
+      }
+      // 任务根本没启动：30 秒后停止轮询，避免永久每 2 秒拉 2000 行日志
+      if(s.active){ _singleIdleSince = null; }
+      else if(!_singleIdleSince){ _singleIdleSince = Date.now(); }
+      else if(Date.now() - _singleIdleSince > 30000){
+        clearInterval(_singleCollTimer); _singleCollTimer = null;
       }
     } catch(e) { /* swallow transient errors */ }
   };
@@ -202,6 +216,7 @@ function _startSingleLogTail(sid){
   _singleCollTimer = setInterval(tick, 2000);
 }
 function _hideSingleBanner(){
+  _singleBannerDismissed = true;
   if(_singleCollTimer){clearInterval(_singleCollTimer);_singleCollTimer=null;}
   const b=document.getElementById('single-collect-banner'); if(b) b.remove();
 }
@@ -437,6 +452,16 @@ async function pollCollectBannerGlobal(){
     const pr = await api('/system/collect/progress');
     if (!pr.data) return;
     const p = pr.data.progress || {};
+    if (typeof _updateDataProgress === 'function') _updateDataProgress(p);
+    // 单产品采集会同步写入全局 _progress：避免与单产品横幅同时弹出两个 fixed 卡片
+    if (p.is_single) {
+      _hideCollectBanner();
+      if (p.active && !document.getElementById('single-collect-banner') && !_singleBannerDismissed) {
+        showSingleCollectBanner(p.source_id || 0, p.current_product || '');
+      }
+      if (!p.active) _finishCollectBannerPoll();
+      return;
+    }
     if (!p.phase) {
       _hideCollectBanner();
       _finishCollectBannerPoll();
@@ -447,6 +472,7 @@ async function pollCollectBannerGlobal(){
       _showCollectBanner(p);
       _finishCollectBannerPoll();
       _scheduleCollectBannerHide();
+      if (typeof _currentPage !== 'undefined' && _currentPage === 'data') dataPage();
       return;
     }
     if (p.active && _collectBannerHideTimer) {

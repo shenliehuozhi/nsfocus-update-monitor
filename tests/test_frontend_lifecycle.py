@@ -10,7 +10,7 @@
 """
 import re
 
-from tests.frontend_source import WEB, js_source, script_paths
+from tests.frontend_source import ROOT, WEB, js_source, script_paths
 
 CORE = (WEB / 'static/js/core.js').read_text(encoding='utf-8')
 
@@ -127,3 +127,41 @@ def test_css_has_no_self_referential_custom_properties():
     root = css[:css.index('}')]
     bad = re.findall(r'(--[\w-]+)\s*:\s*var\(\1\)', root)
     assert not bad, f'CSS 变量自引用（解析为无效值）: {bad}'
+
+def test_progress_banners_terminal_and_disc_guard():
+    """采集/发现/单产品进度条：终态必须收尾、失败不能报绿、横幅不能复活或叠加。"""
+    coll = (WEB / 'static/js/collection.js').read_text(encoding='utf-8')
+    hist = (WEB / 'static/js/history.js').read_text(encoding='utf-8')
+    data = (WEB / 'static/js/data.js').read_text(encoding='utf-8')
+    prods = (WEB / 'static/js/products.js').read_text(encoding='utf-8')
+    pages = (WEB / 'static/js/pages.js').read_text(encoding='utf-8')
+    sched = (ROOT / 'src/core/scheduler.py').read_text(encoding='utf-8')
+    # 终态立即停轮询并解锁，隐藏定时器只排一次
+    assert '_collectRunning = false;' in coll[coll.index('function _finishCollectBannerPoll'):coll.index('function _scheduleCollectBannerHide')]
+    assert '_finishCollectBannerPoll();' in coll
+    assert coll.count('_scheduleCollectBannerHide()') == 2
+    assert 'if (p.is_single)' in coll and '_singleBannerDismissed' in coll
+    # 失败终态不能显示绿色完成
+    assert "❌ 采集失败" in hist and "⚠️ 采集完成（含异常）" in hist
+    assert 'function _collectBannerHasError' in hist
+    assert 'function collectPhaseLabel' in hist
+    # 发现横幅：尊重用户隐藏、防定时器叠加、状态丢失时收尾
+    assert 'function _checkDiscBanner(fromNav)' in hist
+    assert 'if(window._discBannerHidden) return;' in hist
+    assert 'window._discBannerHidden=true;' in hist
+    assert 'if(!s.data || !s.data.phase)' in hist
+    assert 'window._discModalTimer=setInterval' in hist
+    assert "if(id==='disc'&&window._discModalTimer)" in hist
+    assert "'cancelled':'⏹ 已取消'" in pages
+    # 单产品横幅：百分比与全局一致、不回退、终态停轮询
+    assert "'collecting':25,'detecting':50,'notifying':75" in coll
+    assert 'Math.max(prev, _singlePhasePct(state.phase))' in coll
+    assert "clearInterval(_singleCollTimer); _singleCollTimer = null;" in coll
+    # 采集数据页顶部进度由全局轮询统一驱动
+    assert 'id="dataCollectProgress"' in data and 'function _updateDataProgress' in data
+    assert '_updateDataProgress(p)' in coll
+    # 应用发现结果英文阶段串与单产品互斥标记
+    assert '^updating_pkg ' in prods
+    assert "'is_single': False" in sched and "_progress['is_single'] = True" in sched
+    assert "_progress['phase'] = 'error'" in sched
+    assert "_emit('collecting')" in sched and "product='Starting...'" not in sched

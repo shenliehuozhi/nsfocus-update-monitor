@@ -565,7 +565,7 @@ def run_now(mode: str = 'delta', progress_callback=None) -> dict:
             'zero_items': [],  # 0 items 产品诊断列表: [{name, changed_urls, stable_urls}]
             'items_collected': 0, 'total_new': 0, 'total_rollback': 0,
             'errors': [], 'started_at': datetime.utcnow().isoformat(),
-            'finished_at': None, 'duration_s': 0,
+            'finished_at': None, 'duration_s': 0, 'is_single': False,
         })
 
     def _emit(phase: str, product: str = '', version: str = '', items: int = 0):
@@ -714,7 +714,7 @@ def run_now(mode: str = 'delta', progress_callback=None) -> dict:
         existing_sources = {s['name']: s for s in list_content_sources('nsfocus')}
 
         # 3. Collect
-        _emit('collecting', product='Starting...')
+        _emit('collecting')
         all_items = []
         zero_hashes_by_name: dict = {}  # 默认空,full 模式不填充
 
@@ -1263,6 +1263,8 @@ def run_for_source(source_id: int, mode: str = 'quick', progress_callback=None) 
             _progress['current_product'] = src['name']
             if phase == 'starting':
                 _progress['active'] = True
+                _progress['is_single'] = True
+                _progress['source_id'] = source_id
                 _progress['mode'] = mode
                 _progress['products_done'] = 0
                 _progress['products_total'] = 4

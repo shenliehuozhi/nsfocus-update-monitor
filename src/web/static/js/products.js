@@ -1030,6 +1030,7 @@ async function discoverProducts(){
         clearInterval(pollTimer);
         if(s.data.phase==='done') showDiscoverResult(s.data.result);
         else if(s.data.phase==='cancelled'){toast('自动发现已取消','warn');closeModal('disc');}
+        else if(s.data.phase==='error'){toast('自动发现失败: '+(s.data.result?.error_message||s.data.result?.error||''),'error');closeModal('disc');}
       }
     }
   }
@@ -1248,7 +1249,8 @@ async function confirmDiscoverResult(){
         'done':'✅ 应用完成',
         'error':'❌ 应用出错',
       };
-      const msg=phaseNames[state.phase]||state.phase||'';
+      const m=/^updating_pkg \((\d+)\/(\d+)\)$/.exec(String(state.phase||''));
+      const msg=(m?`📦 更新包类型 (${m[1]}/${m[2]})`:null)||phaseNames[state.phase]||state.phase||'';
       if(phaseEl) phaseEl.textContent=msg;
       // 阶段色块:running 紫色,error 红色 + icon,让用户一眼区分
       if(phaseEl){

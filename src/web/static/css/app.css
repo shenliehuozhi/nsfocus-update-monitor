@@ -1291,7 +1291,9 @@ table thead th{height:36px!important;min-height:0!important;max-height:36px!impo
 .disc-banner{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:linear-gradient(135deg,var(--primary),var(--primary));color:#fff;border-radius:10px;padding:10px 20px;box-shadow:0 8px 32px rgba(67,97,238,0.4);z-index:3000;min-width:320px;cursor:pointer;font-size:13px;display:flex;align-items:center;gap:10px}
 .disc-banner.done{background:linear-gradient(135deg,var(--success-text),var(--success-text))}
 .disc-mini-btn{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:linear-gradient(135deg,var(--primary),var(--primary));color:#fff;border-radius:24px;padding:8px 16px;box-shadow:0 4px 16px rgba(67,97,238,0.4);z-index:3000;cursor:pointer;font-size:13px;display:flex;align-items:center;gap:6px}
-.single-collect-banner{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:linear-gradient(135deg,var(--primary),var(--primary-hover));color:#fff;border-radius:10px;padding:12px 20px;box-shadow:0 8px 32px rgba(67,97,238,0.4);z-index:3000;min-width:600px;max-width:90vw;font-size:13px;display:flex;flex-direction:column;gap:8px}
+.single-collect-banner{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:linear-gradient(135deg,var(--primary),var(--primary-hover));color:#fff;border-radius:10px;padding:12px 20px;box-shadow:0 8px 32px rgba(67,97,238,0.4);z-index:3000;width:min(600px,calc(100vw - 24px));min-width:0;max-width:none;font-size:13px;display:flex;flex-direction:column;gap:8px}
+.single-collect-banner.error{background:linear-gradient(135deg,#d97706,#dc2626)}
+.data-collect-progress{padding:6px 14px;background:var(--primary-fade);border-bottom:1px solid var(--border);font-size:12px;line-height:1.5}
 .banner-bar-fill{height:100%;background:rgba(255,255,255,0.85);border-radius:3px;transition:width .4s}
 .banner-bar-fill-white{height:100%;background:#fff;border-radius:4px;transition:width .4s}
 .progress-8-fill{background:var(--primary);height:100%;transition:width .3s;border-radius:6px}

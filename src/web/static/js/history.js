@@ -818,24 +818,74 @@ function _viewDiscResult(stale){
   showDiscoverResult(window._discLastDone||{}, !!stale);
 }
 
+function _discModalPct(st){
+  return st.phase==='done'?100:
+    st.phase==='scanning_products'?5:
+    st.phase==='discovering_pkg_types'&&st.total?
+      5+Math.round((st.progress/st.total)*90):0;
+}
 function _reopenDiscModal(){
-  clearInterval(window._discTimer);
+  window._discBannerHidden=false;
+  if(window._discModalTimer){clearInterval(window._discModalTimer);window._discModalTimer=null;}
+  clearInterval(window._discTimer);window._discTimer=null;
   const b=document.getElementById('disc-banner');
   if(b) b.remove();
   api('/system/products/discover/status').then(s=>{
     if(s.code===0 && (s.data.active||s.data.phase==='done')){
       _showModal('disc');
       const logId=window.__discLogId||'disc-float-log';
+      const st=s.data;
+      const done=st.phase==='done';
       modalBody('disc',`<div class="p24 ta-center pos-rel">
         <div class="dialog-x-abs" data-on-click="closeModal" data-args='${_dataArgs('disc')}'>×</div>
-        <div class="fs16 fw600 text-purple mb16">${formatDiscPhase(s.data)}</div>
-        <div class="gray-muted-13 mb12">${s.data.active?'任务运行中，可关闭此窗口':'发现完成'}</div>
-        <div class="mt10"><button class="btn btn-purple-outline" data-on-click="_showById" data-args='${_dataArgs(logId)}'>📋 查看日志</button></div>
-        ${s.data.phase==='done'?`<div class="mt12"><button class="btn btn-primary" data-on-click="_viewDiscResult" data-args='${_dataArgs(!!s.data.is_stale)}'>查看结果</button></div>`:''}
+        <div class="fs16 fw600 text-primary mb10" id="disc-modal-phase">${formatDiscPhase(st)}</div>
+        <div class="gray-muted-13 mb12">${done?'发现完成':'任务运行中，可关闭此窗口'}</div>
+        <div class="progress-80"><div class="progress-fill-purple" id="disc-modal-bar" data-pct="${_discModalPct(st)}"></div></div>
+        <div class="mt12 flex gap8 justify-center wrap">
+          <button class="btn btn-purple-outline" data-on-click="_showById" data-args='${_dataArgs(logId)}'>📋 查看日志</button>
+          ${st.active?'<button class="btn btn-danger-outline" data-on-click="_cancelDisc">⏹ 停止</button>':''}
+          ${done?`<button class="btn btn-primary" data-on-click="_viewDiscResult" data-args='${_dataArgs(!!st.is_stale)}'>查看结果</button>`:''}
+        </div>
       </div>`);
-      if(s.data.phase==='done'&&s.data.result){
-        setTimeout(()=>showDiscoverResult(s.data.result, !!s.data.is_stale),100);
+      _applyPctBars(document.getElementById('disc-box'));
+      if(done&&st.result){
+        setTimeout(()=>showDiscoverResult(st.result, !!st.is_stale),100);
+        return;
       }
+      // 弹窗打开期间仍实时刷新进度条/阶段文案，终态自动收尾，不再静止
+      window._discModalTimer=setInterval(async()=>{
+        const t=await api('/system/products/discover/status');
+        if(t.code!==0) return;
+        const cur=t.data;
+        if(!cur || !cur.phase){
+          clearInterval(window._discModalTimer);window._discModalTimer=null;
+          closeModal('disc');
+          toast('自动发现任务已结束（服务可能已重启）','warn');
+          return;
+        }
+        const ph=document.getElementById('disc-modal-phase');
+        const bar=document.getElementById('disc-modal-bar');
+        if(ph) ph.textContent=formatDiscPhase(cur);
+        if(bar) bar.style.width=_discModalPct(cur)+'%';
+        const logBody=document.getElementById(logId+'-body');
+        if(logBody && cur.log_lines?.length){
+          logBody.innerHTML=cur.log_lines.map(renderLogLine).join('');
+          logBody.scrollTop=logBody.scrollHeight;
+        }
+        if(cur.phase==='done'||cur.phase==='cancelled'||cur.phase==='error'||!cur.active){
+          clearInterval(window._discModalTimer);window._discModalTimer=null;
+          if(cur.phase==='done'){
+            showDiscoverResult(cur.result, !!cur.is_stale);
+            try{localStorage.setItem('nsm_disc_status_update', String(Date.now()));}catch(e){}
+          }else if(cur.phase==='cancelled'){
+            toast('自动发现已取消','warn');closeModal('disc');
+          }else if(cur.phase==='error'){
+            toast('自动发现失败: '+(cur.result?.error_message||cur.result?.error||''),'error');closeModal('disc');
+          }else{
+            toast('自动发现任务已结束','warn');closeModal('disc');
+          }
+        }
+      },2000);
     }
   });
 }
@@ -852,6 +902,7 @@ function _showModal(id){
     `</div>`);
 }
 function closeModal(id){
+  if(id==='disc'&&window._discModalTimer){clearInterval(window._discModalTimer);window._discModalTimer=null;}
   const o=document.getElementById(id+'-overlay');
   const b=document.getElementById(id+'-box');
   if(o)o.remove();
