@@ -664,9 +664,6 @@ function _dataLeftPanelHtml() {
   <div id="dataLeftMask" class="data-left-mask hidden" data-on-click="dataToggleLeft"></div>`;
 }
 
-function _dataRightTopHtml() {
-  return `<div class="data-right-top"><button class="data-tree-toggle" data-on-click="dataToggleLeft" aria-expanded="${_dataTreeCollapsed ? 'false' : 'true'}" data-tip="展开 / 收起左侧产品树" aria-label="展开或收起产品树">${icon('folder')}<span>产品树</span></button></div>`;
-}
 
 // 由全局采集轮询 pollCollectBannerGlobal 调用，避免额外起定时器
 function _updateDataProgress(p){
@@ -675,7 +672,7 @@ function _updateDataProgress(p){
   const active=!!(p && p.active && p.phase);
   el.classList.toggle('hidden',!active);
   const btn=document.querySelector('.data-meta [data-on-click="triggerFullCollect"]');
-  if(btn){btn.disabled=active;btn.textContent=active?'⏳ 采集中':'🔍 全量采集';}
+  if(btn){btn.disabled=active;btn.innerHTML=active?`${icon('refresh')} 采集中`:`${icon('refresh')} 全量采集`;}
   if(!active) return;
   const pct=p.products_total?Math.round(p.products_done/p.products_total*100):0;
   el.innerHTML=`<span class="text-primary fw600">⏳ ${pct}% · ${escHtml(_collectPhaseText(p))} (${p.products_done||0}/${p.products_total||0})</span>`;
@@ -698,7 +695,7 @@ async function dataPage() {
     <div class="data-layout${_dataTreeCollapsed ? ' data-left-collapsed' : ''}">
       ${_dataLeftPanelHtml()}
       <div class="data-right-wrap">
-        ${_dataRightTopHtml()}
+        <div class="data-ctx" id="dataCtx"></div>
         <div class="data-right-body" id="dataRight"><div class="data-right-empty">⏳ 正在加载采集数据…</div></div>
         <div class="feed-pager" id="dataPager"></div>
       </div>
@@ -794,13 +791,13 @@ async function dataPage() {
         <span class="data-filter-label">紧急度</span>
         <select id="dataUrgencyFilter" class="sel-sm dd" data-on-change="dataUrgencyChange" data-args='${_dataArgs('$value')}'>
           <option value="">全部</option>
-          <option value="critical">🔴 高危 critical</option>
-          <option value="high">⚠️ 中危 high</option>
-          <option value="normal">ℹ️ 常规 normal</option>
+          <option value="critical">高危 critical</option>
+          <option value="high">中危 high</option>
+          <option value="normal">常规 normal</option>
         </select>
       </div>
       <div class="data-meta">
-        <button class="btn btn-xs btn-outline" data-on-click="triggerFullCollect" ${isRunning?'disabled':''} data-tip="重新抓取全部产品的全部升级包，耗时较长（约 25 分钟）；采集期间请勿重复触发">${isRunning?'⏳ 采集中':'🔍 全量采集'}</button>
+        <button class="btn btn-xs btn-outline" data-on-click="triggerFullCollect" ${isRunning?'disabled':''} data-tip="重新抓取全部产品的全部升级包，耗时较长（约 25 分钟）；采集期间请勿重复触发">${icon('refresh')} ${isRunning?'采集中':'全量采集'}</button>
         <span class="data-count-badge">${totalActive} 个产品</span>
       </div>
       </div>
@@ -815,7 +812,7 @@ async function dataPage() {
     <div class="data-layout${_dataTreeCollapsed ? ' data-left-collapsed' : ''}">
       ${_dataLeftPanelHtml()}
       <div class="data-right-wrap">
-        ${_dataRightTopHtml()}
+        <div class="data-ctx" id="dataCtx"></div>
         <div class="data-right-body" id="dataRight"></div>
         <div class="feed-pager" id="dataPager"></div>
       </div>
@@ -1137,6 +1134,18 @@ function statusBadge(status) {
   if (status === 'withdrawn')  return '<span class="badge badge-err badge-xs">↩已撤回</span>';
   if (status === 'superseded') return '<span class="badge badge-grey badge-xs">⊘已替代</span>';
   return '<span class="badge badge-ok badge-xs">🆕最新包</span>';
+}
+// 右侧列表：紧急度用「圆点 + 文字」替代彩色徽标与 emoji；状态仅异常时用徽标，常态弱化为文字
+function _urgencyHtml(u) {
+  if (u === 'critical') return '<span class="feed-urg feed-urg-critical"><span class="feed-urg-dot"></span>高危</span>';
+  if (u === 'high') return '<span class="feed-urg feed-urg-high"><span class="feed-urg-dot"></span>中危</span>';
+  if (u === 'normal') return '<span class="feed-urg feed-urg-normal"><span class="feed-urg-dot"></span>常规</span>';
+  return '<span class="muted-11">—</span>';
+}
+function _rowStatusHtml(status) {
+  if (status === 'withdrawn') return '<span class="feed-st feed-st-rb">已撤回</span>';
+  if (status === 'superseded') return '<span class="feed-st feed-st-old">已替代</span>';
+  return '<span class="feed-st feed-st-cur">最新</span>';
 }
 // 是否是已撤回/已替代的旧包(用于视觉弱化)
 function isOldSnapshot(s) {
@@ -1765,6 +1774,42 @@ function dataBuildFeed() {
   return { rows: filtered, MAP };
 }
 
+// 右侧顶部上下文条：当前筛选路径、升级包数量、采集当前产品、清除选择/重置筛选、左树开关
+function _renderDataCtx(total) {
+  const el = document.getElementById('dataCtx');
+  if (!el) return;
+  const src = _dataSelectedSid ? _dataAll[_dataSelectedSid] : null;
+  const prodName = src ? (src.display_name || src.name || String(_dataSelectedSid)) : '';
+  const chain = Array.isArray(_dataSelectedChain) ? _dataSelectedChain : [];
+  const treeBtn = `<button class="data-tree-toggle" data-on-click="dataToggleLeft" aria-expanded="${_dataTreeCollapsed ? 'false' : 'true'}" data-tip="展开 / 收起左侧产品树" aria-label="展开或收起产品树">${icon('folder')}<span>产品树</span></button>`;
+  let pathHtml;
+  if (_dataSelectedSid) {
+    const segs = [`<span class="data-ctx-seg data-ctx-prod" data-tip="${escHtml(prodName)}">${escHtml(prodName)}</span>`];
+    chain.forEach(seg => {
+      segs.push('<span class="data-ctx-sep" aria-hidden="true">›</span>');
+      segs.push(`<span class="data-ctx-seg" data-tip="${escHtml(seg)}">${escHtml(seg)}</span>`);
+    });
+    pathHtml = `<span class="data-ctx-path">${segs.join('')}</span>`;
+  } else {
+    pathHtml = `<span class="data-ctx-path"><span class="data-ctx-all">${icon('database')} 全部产品</span></span>`;
+  }
+  const hasFilter = !!(_dataQuery || _dataFilters.urgency || _dataFilters.has_new || _dataFilters.has_rb || _dataFilters.empty);
+  let metaHtml = `<span class="data-ctx-count">${total} 个升级包</span>`;
+  if (_dataSelectedSid) metaHtml += '<span class="data-ctx-tag">已选节点</span>';
+  else if (!hasFilter && !_dataTreeQuery) metaHtml += '<span class="data-ctx-hint">在左侧选择产品 / 版本 / 包类型以缩小范围</span>';
+  let actions = '';
+  if (_dataSelectedSid && src) {
+    const collectName = src.name || src.display_name || String(_dataSelectedSid);
+    actions += `<button class="btn btn-xs btn-outline data-ctx-collect" data-on-click="dataCollectProduct" data-args='${_dataArgs(_dataSelectedSid, collectName)}' data-tip="立即采集当前产品（快速采集）">${icon('refresh')}采集此产品</button>`;
+    actions += `<button class="btn btn-xs btn-outline data-ctx-clear" data-on-click="dataClearFilter" data-tip="清除左侧选中节点，返回全部产品">清除选择</button>`;
+  } else if (hasFilter || _dataTreeQuery) {
+    actions += `<button class="btn btn-xs btn-outline data-ctx-clear" data-on-click="dataResetFilters" data-tip="清空搜索与所有筛选条件">重置筛选</button>`;
+  }
+  el.innerHTML = `${treeBtn}
+    <div class="data-ctx-main">${pathHtml}<span class="data-ctx-meta">${metaHtml}</span></div>
+    <div class="data-ctx-actions">${actions}</div>`;
+}
+
 function dataRenderRight(sch, p, info) {
   const { rows, MAP } = dataBuildFeed();
   const totalPages = Math.max(1, Math.ceil(rows.length / FEED_PAGE_SIZE));
@@ -1772,6 +1817,7 @@ function dataRenderRight(sch, p, info) {
   const page = _dataFeedPage;
   const start = (page - 1) * FEED_PAGE_SIZE;
   const pageSlice = rows.slice(start, start + FEED_PAGE_SIZE);
+  _renderDataCtx(rows.length);
 
   if (rows.length === 0) {
     const _hasCond = !!(_dataQuery || _dataFilters.urgency || ['has_new','has_rb','empty'].some(k => _dataFilters[k]));
@@ -1783,52 +1829,41 @@ function dataRenderRight(sch, p, info) {
     return;
   }
 
-  const colStyle = 'class="feed-cell-txt"';
   let html = `<div class="feed-list">
 <div class="feed-hd">
   <div class="feed-cell feed-arrow-hd feed-arrow-w"></div>
-  <div class="feed-cell w120 shrink0 muted-11 fw600">类型</div>
-  <div class="feed-cell w76 shrink0 muted-11 fw600" data-tip="紧急程度根据描述关键词判定：🔴 critical=高危/严重/critical/远程代码执行/紧急，⚠️ high=中危/high/漏洞/绕过，ℹ️ normal=其他">紧急度</div>
-  <div class="feed-cell w64 shrink0 muted-11 fw600" data-tip="基于发布时间的活跃状态：30天内=活跃，1年内=低频，更久=沉寂">状态</div>
-  <div class="feed-cell w120 shrink0 muted-11 fw600 ellipsis">产品名称</div>
-  <div class="feed-cell flex-1 min-w96 muted-11 fw600 pl16 ellipsis">版本</div>
-  <div class="feed-cell flex-1 min-w140 muted-11 fw600 ellipsis">文件</div>
-  <div class="feed-cell w100 shrink0 muted-11 fw600 ellipsis">发布时间</div>
-  <div class="feed-cell w112 shrink0 muted-11 fw600">操作</div>
+  <div class="feed-cell feed-c-type">类型</div>
+  <div class="feed-cell feed-c-urg" data-tip="紧急程度根据描述关键词判定：高危=高危/严重/远程代码执行/紧急，中危=漏洞/绕过，常规=其他">紧急度</div>
+  <div class="feed-cell feed-c-st">状态</div>
+  <div class="feed-cell feed-c-prod">产品</div>
+  <div class="feed-cell flex-1 min-w96 ellipsis">版本</div>
+  <div class="feed-cell flex-1 min-w140 ellipsis">文件</div>
+  <div class="feed-cell feed-c-time">发布时间</div>
+  <div class="feed-cell feed-c-act">操作</div>
 </div>`;
 
   pageSlice.forEach(r => {
     // 2026-08-08: 类型/版本字段用 _dataSelectedChain (用户点的 chain) 派生。
     // 完全不读 snap.version_branch / snap.package_type。
-    // - 用户点 leaf (chain 是 leaf chain):_dataSelectedChain 反映该 chain
-    // - 用户点中间节点:_dataSelectedChain 是该节点 chain,row 列表混合
-    //   多个 leaf 的 snap(URL 去重共享),都按中间节点 chain 显示(数据真相)
-    // 注:URL 去重下,同 URL 的 snap (8703 海光 / 5419 WAF) 都按 _dataSelectedChain
-    // 显示。8703 的 ver/pkg 字段虽然"海光",但只用于 chain 归属识别(不读),
-    // 显示字段一律按 _dataSelectedChain 派生的 chain 数组 — 用户的核心需求。
     const chainPkg = (r._chain && r._chain.length > 0) ? r._chain[r._chain.length - 1] : '';
     const chainVer = (r._chain && r._chain.length >= 2) ? r._chain[r._chain.length - 2] : '';
     const typeLabel = MAP[chainPkg] || chainPkg || r.package_type || '';
     const isRb = r.status === 'withdrawn';
     const rowClass = isRb ? 'rollback' : '';
-    let urgencyBadge = '';
-    if (r.urgency === 'critical') urgencyBadge = '<span class="badge badge-err badge-xs">🔴 critical</span>';
-    else if (r.urgency === 'high') urgencyBadge = '<span class="badge badge-warn badge-xs">⚠️ high</span>';
-    else if (r.urgency === 'normal') urgencyBadge = '<span class="badge badge-ok badge-xs">ℹ️ normal</span>';
     const rid = 'fr_' + r.id;
     html += `<div class="feed-row ${rowClass}" id="${rid}" data-sid="${escHtml(r._sid)}" data-id="${r.id}" data-snap-id="${r.id}" tabindex="0" aria-expanded="false">
-  <div class="feed-cell feed-arrow feed-arrow-w" aria-hidden="true">▶</div>
-  <div class="feed-cell w120 shrink0 ellipsis" ${colStyle}><span class="badge snap-type-badge" data-tip="${escHtml(typeLabel)}">${typeLabel}</span></div>
-  <div class="feed-cell w76 shrink0" ${colStyle}>${urgencyBadge}</div>
-  <div class="feed-cell w64 shrink0" ${colStyle}>${statusBadge(r.status)}</div>
-  <div class="feed-cell w120 shrink0 ellipsis" data-tip="${escHtml(r._srcName)}">${r._srcName}</div>
-  <div class="feed-cell flex-1 min-w96 pl16 ellipsis" data-tip="${escHtml(r.package_version || chainVer || '')}">${escHtml(r.package_version || chainVer || '')}</div>
-  <div class="feed-cell flex-1 min-w140 ellipsis" data-tip="${escHtml(r.file_name || '')}">${escHtml(r.file_name || '')}</div>
-  <div class="feed-cell w100 shrink0 fs12 ellipsis" data-tip="${escHtml(fmtTZ(r.published_at, true))}">${fmtTZ(r.published_at, true)}</div>
-  <div class="feed-cell w112 shrink0 nowrap">
-    <div class="data-right-actions" >
-      <button class="btn btn-xs btn-soft-primary" data-on-click="dataRightGoto" data-args='${_dataArgs(r._sid, JSON.stringify(r._chain || []))}'>跳转</button>
-      <button class="btn btn-xs btn-soft-success" data-on-click="showPushModal" data-args='${_dataArgs(r.id, r._srcName, (r._chain && r._chain.length >= 2) ? r._chain[r._chain.length - 2] : r.version_branch || '', (r._chain && r._chain.length > 0) ? r._chain[r._chain.length - 1] : r.package_type || '', JSON.stringify(r._chain || []))}'>推送</button>
+  <div class="feed-cell feed-arrow feed-arrow-w" aria-hidden="true">&#9658;</div>
+  <div class="feed-cell feed-c-type ellipsis"><span class="feed-type-tag" data-tip="${escHtml(typeLabel)}">${escHtml(typeLabel)}</span></div>
+  <div class="feed-cell feed-c-urg">${_urgencyHtml(r.urgency)}</div>
+  <div class="feed-cell feed-c-st">${_rowStatusHtml(r.status)}</div>
+  <div class="feed-cell feed-c-prod ellipsis feed-prod" data-tip="${escHtml(r._srcName || '')}">${escHtml(r._srcName || '')}</div>
+  <div class="feed-cell flex-1 min-w96 ellipsis feed-ver" data-tip="${escHtml(r.package_version || chainVer || '')}">${escHtml(r.package_version || chainVer || '')}</div>
+  <div class="feed-cell flex-1 min-w140 ellipsis feed-file" data-tip="${escHtml(r.file_name || '')}">${escHtml(r.file_name || '')}</div>
+  <div class="feed-cell feed-c-time ellipsis feed-time" data-tip="${escHtml(fmtTZ(r.published_at, true))}">${fmtTZ(r.published_at, true)}</div>
+  <div class="feed-cell feed-c-act nowrap">
+    <div class="data-right-actions">
+      <button class="btn btn-xs feed-act feed-act-goto" data-on-click="dataRightGoto" data-args='${_dataArgs(r._sid, JSON.stringify(r._chain || []))}'>跳转</button>
+      <button class="btn btn-xs feed-act feed-act-push" data-on-click="showPushModal" data-args='${_dataArgs(r.id, r._srcName, (r._chain && r._chain.length >= 2) ? r._chain[r._chain.length - 2] : r.version_branch || '', (r._chain && r._chain.length > 0) ? r._chain[r._chain.length - 1] : r.package_type || '', JSON.stringify(r._chain || []))}'>推送</button>
     </div>
   </div>
 </div>`;
@@ -1996,8 +2031,6 @@ function dataRightToggleRow(rowId) {
     if (prevRow && prevRow.classList.contains('feed-row')) {
       prevRow.classList.remove('feed-expanded');
       prevRow.setAttribute('aria-expanded', 'false');
-      const arrow = prevRow.querySelector('.feed-arrow');
-      if (arrow) arrow.textContent = '▶';
     }
     openDetail.remove();
     const snapId = prevRow ? prevRow.dataset.sid : null;
@@ -2009,8 +2042,6 @@ function dataRightToggleRow(rowId) {
   if (wasOpen) {
     rowEl.classList.remove('feed-expanded');
     rowEl.setAttribute('aria-expanded', 'false');
-    const arrow = rowEl.querySelector('.feed-arrow');
-    if (arrow) arrow.textContent = '▶';
     console.log('[perf] toggle close:', (performance.now() - t0).toFixed(1) + 'ms');
     return;
   }
@@ -2123,14 +2154,12 @@ if (!matchedPath && snap.source_url) {
   const t4 = performance.now();
   rowEl.classList.add('feed-expanded');
   rowEl.setAttribute('aria-expanded', 'true');
-  const arrow = rowEl.querySelector('.feed-arrow');
   // 2026-08-08: 类型字段用 chain 派生,不读 snap.package_type(URL 去重后
   // snap 行被互相覆盖,snap.package_type 脏)。matchedPath 来自上方按
   // snap.path_id 在 paths[] 里 find,拿到 chain 后 chain[-1] 即为 pkg_type。
   const matchedPathPkg = (matchedPath && matchedPath.chain && matchedPath.chain.length > 0)
     ? matchedPath.chain[matchedPath.chain.length - 1]
     : '';
-  if (arrow) arrow.textContent = '▼';
 
   const detailHtml = `<div class="feed-detail" id="snap-detail-${snapId}">
   <div class="detail-inner">
