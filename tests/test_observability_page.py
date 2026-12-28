@@ -39,7 +39,7 @@ def test_page_renders_observability_sections():
                    '站点可用性', 'nsfocus_site_check', '维护模式', 'maintenance',
                    'site-spark', '延时曲线', 'history_summary', '_obsSiteChart',
                    'site-spark-axis', 'site-spark-grid', '_obsSiteChanges',
-                   '_obsDuration', '状态变化 · 最近', 'obs-grid-stretch',
+                   '_obsDuration', '状态变化 · 最近', 'obs-masonry',
                    'openEventsCenterModal', '_obsWindowLabel',
                    '_obsDatabaseCard', '数据库写', '_obsMs', '写入耗时',
                    "'lock_wait', 'Python 队列'", "'sqlite', 'SQLite 执行'", "'total', '合计'",
@@ -72,13 +72,15 @@ def test_page_renders_observability_sections():
 
 def test_observability_grid_contains_wide_tables():
     css = (WEB / 'static/css/app.css').read_text(encoding='utf-8')
-    columns = re.findall(r'\.obs-grid2\s*\{[^}]*grid-template-columns:([^;}]+)', css)
-    assert columns == ['repeat(2,minmax(0,1fr))', 'minmax(0,1fr)']
-    assert re.search(r'\.obs-grid2>\.card\s*\{[^}]*min-width:0', css)
+    # 仪表盘改为两列瀑布流：窄屏一列，卡片不被拦腰截断
+    assert re.search(r'\.obs-masonry\{[^}]*columns:2', css)
+    assert re.search(r'\.obs-masonry>\.card\{[^}]*break-inside:avoid', css)
+    assert re.search(r'\.obs-masonry>\.card\{[^}]*min-width:0', css)
     assert re.search(r'\.obs-scroll\s*\{[^}]*overflow-x:auto', css)
-    assert re.search(r'\.obs-span2\s*\{[^}]*grid-column:1/-1', css)
-    # 调度任务与站点可用性同排时等高对齐，站点图有 Y 轴刻度
-    assert re.search(r'\.obs-grid2\.obs-grid-stretch\s*\{[^}]*align-items:stretch', css)
+    # 旧逐行网格已完全移除
+    assert '.obs-grid2' not in css
+    assert '.obs-span2' not in css
+    # 站点图有 Y 轴刻度
     assert '.site-spark-axis{' in css and '.site-spark-grid{' in css
     assert 'aspect-ratio:600/120' in css
     assert '.obs-site-changes{' in css and '.obs-site-change-dur{' in css
@@ -346,8 +348,9 @@ def test_cve_and_product_updates_share_grid_row_and_trend_sits_below_stats():
     source = (WEB / 'static/js/observability.js').read_text(encoding='utf-8')
     css = (WEB / 'static/css/app.css').read_text(encoding='utf-8')
     assert re.search(
-        r'<div class="obs-grid2">\s*\$\{_obsCveCard\(cve\)\}\s*\$\{_obsProductsCard\(updates\)\}',
+        r'\$\{_obsCveCard\(cve\)\}\s*\$\{_obsProductsCard\(updates\)\}',
         source)
+    assert re.search(r'\.obs-masonry\{[^}]*columns:2', css)
     assert re.search(r'\.cve-card-body\{[^}]*grid-template-columns:minmax\(0,1fr\)', css)
     assert 'minmax(0,1.35fr)' not in css
 

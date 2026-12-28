@@ -595,8 +595,8 @@ function editPkgType(id){
       ${treeHtml}
     </div>
     <div class="modal-form-actions">
-      <button class="btn btn-primary" data-on-click="savePkgType" data-args='${_dataArgs(id)}'>💾 保存</button>
-      <button class="btn" data-on-click="closeModal" data-args='${_dataArgs('pkgtype')}'>取消</button>
+      <button class="btn btn-outline" data-on-click="closeModal" data-args='${_dataArgs('pkgtype')}'>取消</button>
+      <button class="btn btn-primary" data-on-click="savePkgType" data-args='${_dataArgs(id)}'>保存</button>
     </div>
   </div>`);
 
@@ -1366,7 +1366,7 @@ function showProductForm(p){
 
   _showModal('pform');
   modalBody('pform',`<div class="p24">
-    <div class="fs15 fw600 mb20">${isEdit?'✏️ 编辑产品':'➕ 手动添加产品'}</div>
+    <div class="fs15 fw600 mb20">${isEdit?icon('edit')+' 编辑产品':icon('box')+' 手动添加产品'}</div>
     <div class="info-bar">
       <div class="flex items-start gap8">
         <span class="fs16 lh1">💡</span>
@@ -1388,9 +1388,9 @@ function showProductForm(p){
       <input class="input-lg" id="pf-url" value="${escHtml(url)}" placeholder="/update/wafIndex">
       <div class="disabled-11 mt4">绿盟升级站点相对路径，如 /update/wafIndex</div>
     </div>
-    <div class="flex gap8 mt20">
-      <button class="btn btn-primary" data-on-click="saveProductForm" data-args='${_dataArgs(id)}'>💾 保存</button>
-      <button class="btn" data-on-click="closeModal" data-args='${_dataArgs('pform')}'>取消</button>
+    <div class="modal-form-actions">
+      <button class="btn btn-outline" data-on-click="closeModal" data-args='${_dataArgs('pform')}'>取消</button>
+      <button class="btn btn-primary" data-on-click="saveProductForm" data-args='${_dataArgs(id)}'>保存</button>
     </div>
   </div>`);
 }

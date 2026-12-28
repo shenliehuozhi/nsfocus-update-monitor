@@ -13,8 +13,8 @@ async function showAboutModal(){
             <div class="about-loading">加载中…</div>
           </div>
           <div class="card-bd modal-actions">
+            <button class="btn btn-outline" data-on-click="closeAboutModal">关闭</button>
             <button class="btn btn-primary" data-on-click="copyAboutToClipboard">复制全部信息</button>
-            <button class="btn" data-on-click="closeAboutModal">关闭</button>
           </div>
         </div>
       </div>`;

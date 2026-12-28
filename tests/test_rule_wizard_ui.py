@@ -41,7 +41,7 @@ def test_disabled_rules_are_visually_distinct():
     # 宽表放进横向滚动容器，列宽合计不再撑破卡片
     assert '<div class="tbl-scroll"><table class="table-fixed w-full rule-tbl">' in source
     assert '.rule-status-cell,.rule-actions-cell,.rule-status-cell .badge{white-space:nowrap}' in CSS
-    assert '<td class="muted-12-w50">${r.id}</td><td class="rule-status-cell">' in source
+    assert '<td class="muted-12-w50" data-label="ID">${r.id}</td><td class="rule-status-cell" data-label="状态">' in source
     assert '.rule-row-off td:not(.rule-status-cell):not(.rule-actions-cell)' in CSS
     assert '.rule-row-off td:first-child' in CSS
     assert '.rule-status-cell .badge-grey' in CSS

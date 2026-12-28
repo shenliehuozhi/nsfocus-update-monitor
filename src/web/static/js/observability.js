@@ -130,27 +130,17 @@ function _obsRender(d, cve){
         `采集 ${sess.collect_active || 0} · 发现 ${sess.discover_active || 0}`,
         sessionTint)}
     </div>
-    <div class="obs-grid2 obs-grid-stretch">
+    <div class="obs-masonry">
       ${_obsSchedulerCard(d.scheduler_jobs || [])}
       ${_obsSiteCard(site)}
-    </div>
-    <div class="obs-grid2">
       ${_obsCveCard(cve)}
       ${_obsProductsCard(updates)}
-    </div>
-    <div class="obs-grid2">
       ${_obsSessionCard(sess)}
       ${_obsStorageCard(st)}
-    </div>
-    <div class="obs-grid2">
       ${_obsCollectionCard(col, rules, proc, mmOn)}
       ${_obsEventsCard(ev)}
-    </div>
-    <div class="obs-grid2">
       ${_obsDeliveryCard(del)}
       ${_obsCustomersCard()}
-    </div>
-    <div class="obs-grid2">
       ${_obsQueueCard(dq, dg)}
       ${_obsDatabaseCard(d.database || {})}
     </div>`;

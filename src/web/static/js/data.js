@@ -609,7 +609,7 @@ async function dataPage() {
   const _appEl = document.getElementById('app');
   if (_appEl) _appEl.innerHTML = `<div class="data-page">
     <div class="data-toolbar">
-      <div class="data-toolbar-title">📊 采集数据 <span class="muted-11 fw400">按产品查看已采集的升级包与发布详情，支持单产品采集或全量采集</span></div>
+      <div class="data-toolbar-title">${icon('database')}采集数据 <span class="muted-11 fw400">按产品查看已采集的升级包与发布详情，支持单产品采集或全量采集</span></div>
     </div>
     <div class="data-layout">
       <div id="dataLeft">
@@ -692,7 +692,7 @@ async function dataPage() {
 
   let h = `<div class="data-page">
     <div class="data-toolbar">
-      <div class="data-toolbar-title">📊 采集数据 <span class="muted-11 fw400">按产品查看已采集的升级包与发布详情，支持单产品采集或全量采集</span></div>
+      <div class="data-toolbar-title">${icon('database')}采集数据 <span class="muted-11 fw400">按产品查看已采集的升级包与发布详情，支持单产品采集或全量采集</span></div>
       <div class="data-toolbar-controls">
 <div class="data-search-wrap">
         <span class="data-search-icon">🔍</span>

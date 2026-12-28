@@ -223,19 +223,19 @@ def test_observability_layout_stays_within_viewport(browser_session, width):
     assert db_card.locator('thead th').all_inner_texts() == ['阶段', 'p50', 'p95', 'p99']
     try:
         page.set_viewport_size({'width': width, 'height': 900})
-        dimensions = page.evaluate("""() => ({
-            viewport: document.documentElement.clientWidth,
-            scroll: document.documentElement.scrollWidth,
-            grids: [...document.querySelectorAll('.obs-grid2')].map(grid => ({
-                right: grid.getBoundingClientRect().right,
-                cards: [...grid.children].map(card => card.getBoundingClientRect().right),
-            })),
-        })""")
+        dimensions = page.evaluate("""() => {
+            const m = document.querySelector('.obs-masonry');
+            return {
+                viewport: document.documentElement.clientWidth,
+                scroll: document.documentElement.scrollWidth,
+                masonryRight: m ? m.getBoundingClientRect().right : 0,
+                cards: m ? [...m.children].map(card => card.getBoundingClientRect().right) : [],
+            };
+        }""")
         assert dimensions['viewport'] <= width
         assert dimensions['scroll'] <= dimensions['viewport'] + 1, dimensions
-        assert dimensions['grids']
-        for grid in dimensions['grids']:
-            assert all(right <= grid['right'] + 1 for right in grid['cards']), grid
+        assert dimensions['cards']
+        assert all(right <= dimensions['masonryRight'] + 1 for right in dimensions['cards']), dimensions
         _assert_clean(errors, failed)
     finally:
         page.set_viewport_size({'width': 1440, 'height': 900})
