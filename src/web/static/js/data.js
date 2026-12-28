@@ -1850,11 +1850,12 @@ function dataRenderRight(sch, p, info) {
     const typeLabel = MAP[chainPkg] || chainPkg || r.package_type || '';
     const isRb = r.status === 'withdrawn';
     const rowClass = isRb ? 'rollback' : '';
+    const urgencyCell = _urgencyHtml(r.urgency);
     const rid = 'fr_' + r.id;
     html += `<div class="feed-row ${rowClass}" id="${rid}" data-sid="${escHtml(r._sid)}" data-id="${r.id}" data-snap-id="${r.id}" tabindex="0" aria-expanded="false">
   <div class="feed-cell feed-arrow feed-arrow-w" aria-hidden="true">&#9658;</div>
   <div class="feed-cell feed-c-type ellipsis"><span class="feed-type-tag" data-tip="${escHtml(typeLabel)}">${escHtml(typeLabel)}</span></div>
-  <div class="feed-cell feed-c-urg">${_urgencyHtml(r.urgency)}</div>
+  <div class="feed-cell feed-c-urg">${urgencyCell}</div>
   <div class="feed-cell feed-c-st">${_rowStatusHtml(r.status)}</div>
   <div class="feed-cell feed-c-prod ellipsis feed-prod" data-tip="${escHtml(r._srcName || '')}">${escHtml(r._srcName || '')}</div>
   <div class="feed-cell flex-1 min-w96 ellipsis feed-ver" data-tip="${escHtml(r.package_version || chainVer || '')}">${escHtml(r.package_version || chainVer || '')}</div>
@@ -2162,12 +2163,13 @@ if (!matchedPath && snap.source_url) {
     : '';
 
   const dlUrl = 'https://update.nsfocus.com/update/downloads/id/' + (snap.download_id || '');
+  const detailUrgencyHtml = _urgencyHtml(snap.urgency);
   const detailHtml = `<div class="feed-detail" id="snap-detail-${snapId}">
   <div class="detail-inner">
     <span class="data-detail-k">文件名</span><span class="fs125">${escHtml(snap.file_name || '')}</span>
     <span class="data-detail-k">版本</span><span class="fs125">${escHtml(snap.package_version || (matchedPath && matchedPath.chain && matchedPath.chain.length >= 2 ? matchedPath.chain[matchedPath.chain.length - 2] : '') || '')}</span>
     <span class="data-detail-k">类型</span><span class="fs125">${MAP[matchedPathPkg] || matchedPathPkg || ''}</span>
-    <span class="data-detail-k">紧急度</span><span class="fs125">${_urgencyHtml(snap.urgency)}</span>
+    <span class="data-detail-k">紧急度</span><span class="fs125">${detailUrgencyHtml}</span>
     <span class="data-detail-k">文件大小</span><span class="fs125" id="snap-fs-${snapId}">—</span>
     <span class="data-detail-k">发布时间</span><span class="fs125">${fmtTZ(snap.published_at, true)}</span>
     <span class="data-detail-k">首次发现</span><span class="fs125">${fmtTZ(snap.first_seen_at, true)}</span>
