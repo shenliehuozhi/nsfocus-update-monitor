@@ -1525,3 +1525,28 @@ table thead th{height:36px!important;min-height:0!important;max-height:36px!impo
   .rule-tbl .rule-row-off td:first-child{box-shadow:none}
   .rule-tbl tr.rule-row-off{border-left:3px solid #b8bdc4;background:#f7f8fa}
 }
+
+/* ── UX 第一批：产品分页、采集页筛选分组/图例/空态、移动端产品卡片行 ── */
+.prod-pager{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 4px 2px;color:var(--muted);font-size:12px}
+.prod-pager > .ml-auto{margin-left:auto}
+.feed-legend{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--border);background:var(--snap-bg,#f8fafc);font-size:11px}
+.empty-state{padding:44px 20px;text-align:center;color:var(--muted)}
+.empty-state-icon{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;background:var(--primary-light);color:var(--primary);margin-bottom:10px}
+.empty-state-icon .ico{width:22px;height:22px}
+.empty-state-title{font-size:14px;font-weight:600;color:var(--text);margin-bottom:5px}
+.empty-state-desc{font-size:12px;line-height:1.6;max-width:460px;margin:0 auto 14px}
+@media (max-width:768px){
+  .tbl-scroll>table.tbl-prod{min-width:0}
+  .tbl-prod thead{display:none}
+  .tbl-prod,.tbl-prod tbody,.tbl-prod tr{display:block;width:auto}
+  .tbl-prod tr{border:1px solid var(--border);border-radius:8px;margin:0 0 8px;padding:7px 10px;background:#fff}
+  .tbl-prod tbody tr:last-child{margin-bottom:0}
+  .tbl-prod td{display:block;position:relative;border:none;min-height:22px;padding:2px 0 2px 84px;width:auto!important;min-width:0!important;max-width:none!important;white-space:normal;text-align:left}
+  .tbl-prod td::before{content:attr(data-label);position:absolute;left:0;top:3px;width:76px;color:var(--muted);font-size:11px;font-weight:600;line-height:1.7;white-space:nowrap}
+  .tbl-prod td.empty::before{display:none}
+  .tbl-prod td.empty{display:block;text-align:center;padding:14px 0}
+  .tbl-prod td.prod-ops{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 0 0}
+  .tbl-prod tr.row-disabled{border-left:3px solid #b8bdc4;background:#f7f8fa}
+  .tbl-prod .pkg-type-link{max-width:100%}
+  .prod-pager > .ml-auto{margin-left:0;width:100%;justify-content:flex-end}
+}

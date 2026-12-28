@@ -767,26 +767,73 @@ function showRefreshLog(id){
   if(w){ w.classList.toggle('hidden'); }
 }
 
+// 产品列表分页（2026-12-28 UX 第一批）：80+ 产品一次性全渲染导致桌面 4000px、
+// 移动 5000px 长页与 300+ 按钮；按 20/50 分页后首屏可控、移动端折成卡片行。
+window._prodPage = 1;
+window._prodPageSize = window.innerWidth <= 768 ? 10 : 20;
+
+function _renderProductPager(total){
+  const el=document.getElementById('prodPager');
+  if(!el) return;
+  const size=window._prodPageSize||20;
+  const pages=Math.max(1,Math.ceil(total/size));
+  if(window._prodPage>pages) window._prodPage=pages;
+  const page=window._prodPage;
+  const from=total?(page-1)*size+1:0;
+  const to=Math.min(total,page*size);
+  const btn=(dis,label,n)=>`<button class="btn btn-xs btn-outline px2-10${dis?' pager-btn-disabled':''}" ${dis?'disabled':''} data-on-click="prodSetPage" data-args='${_dataArgs(n)}'>${label}</button>`;
+  el.innerHTML=`<span>显示 <b class="text-body">${from}–${to}</b> / 共 <b class="text-body">${total}</b> 个产品 · 第 ${page}/${pages} 页</span>
+    <span class="ml-auto flex items-center gap6">
+      <span class="muted-11">每页</span>
+      <select class="sel-sm dd" id="prodPageSize" data-on-change="prodPageSizeChange" aria-label="每页显示产品数">
+        <option value="10" ${size===10?'selected':''}>10</option>
+        <option value="20" ${size===20?'selected':''}>20</option>
+        <option value="50" ${size===50?'selected':''}>50</option>
+      </select>
+      ${btn(page<=1,'← 上一页',page-1)}${btn(page>=pages,'下一页 →',page+1)}
+    </span>`;
+}
+
+function prodSetPage(n){
+  window._prodPage=Math.max(1,n|0);
+  filterProducts(false);
+}
+
+function prodPageSizeChange(){
+  const v=document.getElementById('prodPageSize')?.value;
+  window._prodPageSizeUserSet=true;
+  window._prodPageSize=parseInt(v,10)||20;
+  window._prodPage=1;
+  filterProducts();
+}
+
 function _renderProductRows(prods){
-  if(!prods.length) return `<tr><td class="ta-center text-disabled py32" colspan="8">暂无产品，请点击「自动发现」或「手动添加」</td></tr>`;
+  if(prods.length && window.innerWidth<=768 && !window._prodPageSizeUserSet && window._prodPageSize!==10) window._prodPageSize=10;
+  const size=window._prodPageSize||20;
+  const pages=Math.max(1,Math.ceil(prods.length/size));
+  if(window._prodPage>pages) window._prodPage=pages;
+  const slice=prods.slice((window._prodPage-1)*size, window._prodPage*size);
+  _renderProductPager(prods.length);
+  if(!prods.length) return `<tr><td class="empty" colspan="9">暂无产品，请点击「自动发现」或「手动添加」</td></tr>`;
   let h='';
-  for(const p of prods){
+  for(const p of slice){
     const last=p.last_collected_at?fmtTZ(p.last_collected_at,true):'—';
     const hlth=p.health_status||'unknown';
     const hlthCls=_hlthClass(_hlthLabel(hlth));
+    const hlthText=p.is_active?({ok:'采集正常',error:'采集异常',unknown:'未采集'}[hlth]||'未采集'):'已禁用';
     const rowCls=p.is_active?'':'row-disabled';
     h+=`<tr id="pr-${p.id}" class="${rowCls}">
-      <td>${p.id}</td>
-      <td><input type="checkbox" class="prod-cb pointer" value="${p.id}"></td>
-      <td>
+      <td data-label="#">${p.id}</td>
+      <td data-label="选择"><input type="checkbox" class="prod-cb pointer" value="${p.id}" aria-label="选择产品 ${escHtml(p.name)}"></td>
+      <td data-label="启用状态">
         <span class="active-badge ${p.is_active?'text-success-text':'text-danger'}" data-on-click="confirmToggleActive" data-args='${_dataArgs(p.id, !p.is_active, 'pr-'+p.id)}'>${p.is_active?'● 启用':'● 禁用'}</span>
       </td>
-      <td><strong>${escHtml(p.name)}</strong></td>
-      <td><span class="mono gray-muted-12">${escHtml(p.entry_url||'—')}</span></td>
-      <td><a class="text-purple fs12 no-underline pkg-type-link" href="#" data-prevent data-on-click="editPkgType" data-args='${_dataArgs(p.id)}' data-tip="${escHtml('点击编辑包类型：'+(fmtPkgTypes(p.package_type)||'未设置'))}">${p.package_type_changed?'⚠️ ':''}${escHtml(fmtPkgTypeBrief(p.package_type))}</a></td>
-      <td><span class="hlth-badge nowrap ${p.is_active?hlthCls:'text-disabled'}">${p.is_active?'● '+_hlthLabel(hlth):'已禁用'}</span></td>
-      <td><span class="gray-muted-12 nowrap">${last}</span></td>
-      <td class="nowrap">
+      <td data-label="产品名称"><strong>${escHtml(p.name)}</strong></td>
+      <td data-label="入口 URL"><span class="mono gray-muted-12">${escHtml(p.entry_url||'—')}</span></td>
+      <td data-label="包类型"><a class="text-purple fs12 no-underline pkg-type-link" href="#" data-prevent data-on-click="editPkgType" data-args='${_dataArgs(p.id)}' data-tip="${escHtml('点击编辑包类型：'+(fmtPkgTypes(p.package_type)||'未设置'))}">${p.package_type_changed?'⚠️ ':''}${escHtml(fmtPkgTypeBrief(p.package_type))}</a></td>
+      <td data-label="包类型采集"><span class="hlth-badge nowrap ${p.is_active?hlthCls:'text-disabled'}">● ${hlthText}</span></td>
+      <td data-label="最近采集"><span class="gray-muted-12 nowrap">${last}</span></td>
+      <td class="nowrap prod-ops" data-label="操作">
         <button class="btn btn-sm${p.is_active?'':' btn-disabled-look'}" ${p.is_active?'':'disabled'} data-on-click="editProduct" data-args='${_dataArgs(p.id)}' data-tip="编辑">✏️</button>
         <button class="btn btn-sm${p.is_active?'':' btn-disabled-look'}" ${p.is_active?'':'disabled'} data-refresh-pkg="${p.id}" data-on-click="refreshPkgType" data-args='${_dataArgs(p.id)}' data-tip="刷新包类型">🔄</button>
       </td>
@@ -795,16 +842,18 @@ function _renderProductRows(prods){
   return h;
 }
 
-function filterProducts(){
+function filterProducts(resetPage=true){
   const search=(document.getElementById('prod-search')?.value||'').toLowerCase();
   const filter=document.getElementById('prod-filter')?.value||'all';
   const all=window._allProducts||[];
+  if(resetPage!==false) window._prodPage=1;
   const filtered=all.filter(p=>{
     const matchSearch=!search || p.name.toLowerCase().includes(search) || (p.display_name||'').toLowerCase().includes(search) || (p.entry_url||'').toLowerCase().includes(search);
     const matchFilter=(filter==='all')||(filter==='enabled'&&p.is_active)||(filter==='disabled'&&!p.is_active);
     return matchSearch&&matchFilter;
   });
   document.getElementById('prod-tbody').innerHTML=_renderProductRows(filtered);
+  if(typeof _updateBatchUI==='function') _updateBatchUI();
 }
 
 async function _handleDiscBtn(){

@@ -702,6 +702,7 @@ async function dataPage() {
     dataChipHtml('has_rb', '含撤回'),
     dataChipHtml('empty', '空数据'),
   ].join('');
+  const searchFieldLabel = { description: '描述', product_name: '产品名', version_branch: '版本号', file_name: '文件名', package_type: '包类型' };
 
   let h = `<div class="data-page">
     <div class="data-toolbar">
@@ -709,24 +710,23 @@ async function dataPage() {
       <div class="data-toolbar-controls">
 <div class="data-search-wrap">
         <span class="data-search-icon">🔍</span>
-        <input class="data-search" id="dataSearch" placeholder="按所选字段搜索…" value="${escHtml(_dataQuery)}" data-on-input="dataSearchDebounced" data-args='${_dataArgs('$value')}'>
-        <select id="dataSearchField" class="sel-sm dd ml6" data-on-change="dataSearchFieldChange">
-          <option value="description" selected>描述</option>
-          <option value="product_name">产品名</option>
-          <option value="version_branch">版本号</option>
-          <option value="file_name">文件名</option>
-          <option value="package_type">包类型</option>
+        <input class="data-search" id="dataSearch" placeholder="${escHtml(_dataSearchPlaceholder())}" value="${escHtml(_dataQuery)}" aria-label="搜索升级包" data-on-input="dataSearchDebounced" data-args='${_dataArgs('$value')}'>
+        <select id="dataSearchField" class="sel-sm dd ml6" data-on-change="dataSearchFieldChange" aria-label="选择搜索字段">
+          ${Object.entries(searchFieldLabel).map(([v,l])=>`<option value="${v}" ${v===_dataSearchField?'selected':''}>${l}</option>`).join('')}
         </select>
         ${_dataQuery ? `<span class="data-search-clear" data-on-click="dataSearch" data-args='[""]'>×</span>` : ''}
       </div>
-      <div class="data-filters">
-        <span class="data-filter-label">筛选:</span>
+      <div class="data-filters" role="group" aria-label="产品筛选">
+        <span class="data-filter-label">产品筛选</span>
         ${filterHtml}
-        <select id="dataUrgencyFilter" class="sel-sm dd ml8" data-on-change="dataUrgencyChange" data-args='${_dataArgs('$value')}'>
-          <option value="">紧急度</option>
-          <option value="critical">🔴 critical</option>
-          <option value="high">⚠️ high</option>
-          <option value="normal">ℹ️ normal</option>
+      </div>
+      <div class="data-filters" role="group" aria-label="紧急度筛选">
+        <span class="data-filter-label">紧急度</span>
+        <select id="dataUrgencyFilter" class="sel-sm dd" data-on-change="dataUrgencyChange" data-args='${_dataArgs('$value')}'>
+          <option value="">全部</option>
+          <option value="critical">🔴 高危 critical</option>
+          <option value="high">⚠️ 中危 high</option>
+          <option value="normal">ℹ️ 常规 normal</option>
         </select>
       </div>
       <div class="data-meta">
@@ -735,6 +735,12 @@ async function dataPage() {
       </div>
       </div>
       <div id="dataCollectProgress" class="data-collect-progress${isRunning?'':' hidden'}">${progressHtml}</div>
+      <div class="feed-legend">
+        <span class="muted-11">活跃状态图例：</span>
+        <span class="badge badge-ok badge-xs">活跃</span><span class="muted-11">30 天内</span>
+        <span class="badge badge-warn badge-xs">低频</span><span class="muted-11">1 年内</span>
+        <span class="badge badge-grey badge-xs">沉寂</span><span class="muted-11">超过 1 年</span>
+      </div>
     </div>
     <div class="data-layout">
       <div id="dataLeft"></div>
@@ -839,24 +845,60 @@ function _gotoHistoryDays(days,cust){
 }
 function _pushChannelChanged(val){_pushChannelId=parseInt(val);updatePushConfirmState();}
 
+const DATA_CHIP_TIPS = {
+  has_new: '只看近 30 天有发包且尚未推送过的产品',
+  has_rb: '只看包含撤回/回滚包的产品',
+  empty: '只看还没有采集到升级包的产品'
+};
 function dataChipHtml(key, label) {
   const active = _dataFilters[key] ? 'data-chip-active' : '';
-  return `<button class="data-chip ${active}" data-filter-key="${key}" data-on-click="dataToggleFilter" data-args='${_dataArgs(key)}'>${label}</button>`;
+  return `<button class="data-chip ${active}" data-filter-key="${key}" data-on-click="dataToggleFilter" data-args='${_dataArgs(key)}' data-tip="${escHtml(DATA_CHIP_TIPS[key]||label)}" aria-pressed="${_dataFilters[key]?'true':'false'}">${label}</button>`;
+}
+
+function _dataSearchPlaceholder(){
+  const label={ description:'描述', product_name:'产品名', version_branch:'版本号', file_name:'文件名', package_type:'包类型' }[_dataSearchField] || '描述';
+  return `在「${label}」中搜索…`;
 }
 
 function dataSearchFieldChange() {
   const sel = document.getElementById('dataSearchField');
   if (!sel) return;
   _dataSearchField = sel.value;
+  const inp = document.getElementById('dataSearch');
+  if (inp) inp.placeholder = _dataSearchPlaceholder();
   // 字段切换 → 立即重新匹配 (用现有 query)
   if (_dataQuery) {
     dataSearch(_dataQuery);
   }
 }
 
+function dataResetFilters(){
+  ['has_new','has_rb','empty'].forEach(k=>{_dataFilters[k]=false;});
+  _dataFilters.urgency='';
+  _dataQuery='';
+  _dataSearchHitIds=null;
+  _dataSearchSnapChains=null;
+  const inp=document.getElementById('dataSearch');if(inp)inp.value='';
+  const u=document.getElementById('dataUrgencyFilter');if(u)u.value='';
+  const clear=document.querySelector('.data-search-clear');if(clear)clear.remove();
+  dataClearFilter();
+}
+
 function dataSearch(v) {
   _dataQuery = v.trim();
   _dataPage = 1;
+  const _searchWrap=document.querySelector('.data-search-wrap');
+  if(_searchWrap){
+    const _clear=_searchWrap.querySelector('.data-search-clear');
+    if(_dataQuery&&!_clear){
+      const _s=document.createElement('span');
+      _s.className='data-search-clear';
+      _s.setAttribute('data-on-click','dataSearch');
+      _s.setAttribute('data-args','[""]');
+      _s.textContent='×';
+      _searchWrap.appendChild(_s);
+    }else if(!_dataQuery&&_clear)_clear.remove();
+  }
   if (!_dataQuery || _dataQuery.length < 2) {
     _dataSearchHitIds = null;  // 清空: 进入本地匹配模式
     dataRenderLeft();
@@ -1134,9 +1176,9 @@ function buildFlatVerTreeHtml(snapshots) {
     let freshBadge = '';
     if (freshSnap) {
       const days = (now - new Date(freshSnap).getTime()) / 86400000;
-      if (days <= 30) freshBadge = ' <span class="success-10">活跃</span>';
-      else if (days <= 365) freshBadge = ' <span class="text-warn fs10">低频</span>';
-      else freshBadge = ' <span class="disabled-10">沉寂</span>';
+      if (days <= 30) freshBadge = ' <span class="success-10" data-tip="活跃：该版本近 30 天内有发布">活跃</span>';
+      else if (days <= 365) freshBadge = ' <span class="text-warn fs10" data-tip="低频：该版本 30 天～1 年内有发布">低频</span>';
+      else freshBadge = ' <span class="disabled-10" data-tip="沉寂：该版本超过 1 年未发布">沉寂</span>';
     }
     const verLabel = escHtml(ver) + badge + freshBadge;
     html += `<div class="ver-bar mb4" data-on-click="verBarToggle" data-args='${_dataArgs('$el', blockId)}'>
@@ -1613,7 +1655,21 @@ function dataRenderRight(sch, p, info) {
   const pageSlice = rows.slice(start, start + FEED_PAGE_SIZE);
 
   if (rows.length === 0) {
-    document.getElementById('dataRight').innerHTML = `<div class="data-right-empty">暂无数据</div>`;
+    const _hasCond = !!(_dataQuery || _dataFilters.urgency || ['has_new','has_rb','empty'].some(k => _dataFilters[k]));
+    const _emptyHtml = _hasCond
+      ? `<div class="empty-state">
+           <div class="empty-state-icon">${icon('search')}</div>
+           <div class="empty-state-title">没有符合当前条件的升级包</div>
+           <div class="empty-state-desc">可清空筛选条件或换一个关键词重新查找</div>
+           <button class="btn btn-xs btn-primary" data-on-click="dataResetFilters">重置筛选</button>
+         </div>`
+      : `<div class="empty-state">
+           <div class="empty-state-icon">${icon('database')}</div>
+           <div class="empty-state-title">当前节点暂无升级包</div>
+           <div class="empty-state-desc">在左侧选择「产品 → 包类型节点」，点击「采集」获取升级包，再点击列表行查看详情</div>
+           <button class="btn btn-xs btn-outline" data-on-click="dataClearFilter">返回全部产品</button>
+         </div>`;
+    document.getElementById('dataRight').innerHTML = _emptyHtml;
     document.getElementById('dataPager').innerHTML = '';
     return;
   }

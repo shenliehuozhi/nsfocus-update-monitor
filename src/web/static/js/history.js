@@ -25,9 +25,11 @@ async function history(){
   // feat/customer-push-card 2026-09-02: 支持 cust query 下钻 (来自仪表盘客户推送卡片)
   const cust=_q.get('cust')||'';
   const rule=_q.get('rule')||'';
-  // 2026-11-09 P1: 后端每页固定 200 个包,原先没有 page → 第 2 页之后的数据永远看不到
+  // 2026-11-09 P1: 后端支持 limit/page,原先没有 page → 第 2 页之后的数据永远看不到
+  // 2026-12-28 UX 第一批: 每页 200→50,一屏可读,避免长表滚动疲劳
+  const HIST_PAGE_SIZE=50;
   const page=Math.max(1,parseInt(_q.get('page')||'1',10)||1);
-  let _apiUrl='/history?limit=200&page='+page+'&days='+days;
+  let _apiUrl='/history?limit='+HIST_PAGE_SIZE+'&page='+page+'&days='+days;
   if(cust) _apiUrl+='&customer_id='+encodeURIComponent(cust);
   if(rule) _apiUrl+='&rule_id='+encodeURIComponent(rule);
   // 过滤下拉的候选项: 客户全量 + 订阅规则全量 (与列表并行拉取,不额外等一轮)
@@ -93,14 +95,15 @@ async function history(){
   const ruleSel=`<select id="histRule" class="sel-sm dd max-w190" data-on-change="histSetFilter" data-args='${_dataArgs('rule', '$value')}' data-tip="按订阅规则过滤">${_opt('','全部订阅规则',rule)}${(ruleR.data||[]).map(x=>_opt(x.id,x.name||('规则#'+x.id),rule)).join('')}</select>`;
   const custSel=`<select id="histCust" class="sel-sm dd max-w190" data-on-change="histSetFilter" data-args='${_dataArgs('cust', '$value')}' data-tip="按客户过滤">${_opt('','全部客户',cust)}${(custR.data||[]).map(c=>_opt(c.id,c.name,cust)).join('')}</select>`;
   const daysSel=`<select id="histDays" class="sel-sm dd max-w190" data-on-change="histSetFilter" data-args='${_dataArgs('days', '$value')}'>${[[1,'近1天'],[3,'近3天'],[7,'近7天'],[30,'近30天'],[90,'近90天'],[365,'近1年'],[0,'全部']].map(([v,l])=>_opt(v,l,days)).join('')}</select>`;
-  // 分页条 (2026-11-09 P1): total 现在是包数, 每页 200 包。原先既不显示总数也无法翻到
-  // 第 2 页, 用户以为 200 包就是全部 —— 这跟上次"客户显示不全"是同一类静默截断。
+  // 分页条 (2026-11-09 P1): total 现在是包数; 2026-12-28 UX 第一批: 每页 50 条,一屏可读
   const total=r.data?.total||0;
-  const pages=Math.max(1,Math.ceil(total/200));
+  const pages=Math.max(1,Math.ceil(total/HIST_PAGE_SIZE));
   const _pgBtn=(dis)=>`class="btn btn-xs btn-outline px2-10${dis?' pager-btn-disabled':''}"`;
-  const pager=`<div class="cfg-foot"><span>共 <b class="text-body">${total}</b> 个包 · 第 ${page}/${pages} 页 (每页 200)</span><button ${_pgBtn(page<=1)} data-on-click="histSetPage" data-args='${_dataArgs(page-1)}'>← 上一页</button><button ${_pgBtn(page>=pages)} data-on-click="histSetPage" data-args='${_dataArgs(page+1)}'>下一页 →</button></div>`;
+  const pager=`<div class="cfg-foot"><span>共 <b class="text-body">${total}</b> 个包 · 第 ${page}/${pages} 页 (每页 ${HIST_PAGE_SIZE})</span><button ${_pgBtn(page<=1)} data-on-click="histSetPage" data-args='${_dataArgs(page-1)}'>← 上一页</button><button ${_pgBtn(page>=pages)} data-on-click="histSetPage" data-args='${_dataArgs(page+1)}'>下一页 →</button></div>`;
+  const _hasFilter=!!(rule||cust||days!=='30'||page>1);
+  const resetBtn=`<button class="btn btn-xs btn-outline${_hasFilter?'':' pager-btn-disabled'}" data-on-click="histResetFilter" ${_hasFilter?'':'disabled'} data-tip="清除订阅规则、客户、时间范围筛选并回到第 1 页">重置筛选</button>`;
   if(navStale(_seq))return;
-  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">${icon('history')}推送历史 <span class="ml-auto muted-12 fw400 flex items-center gap8">${ruleSel}${custSel}${daysSel}<a href="#" data-on-click="history">刷新</a><button class="btn btn-xs btn-outline danger-outline-text" data-on-click="confirmClearHistory">清空</button></span></div><div class="card-bd pt0"><div class="tbl-scroll hist-wrap"><table class="hist-tbl"><thead><tr><th class="w140">时间</th><th class="w96">客户</th><th class="w110">产品</th><th class="w120">类型</th><th>文件名</th><th class="w76">紧急度</th><th class="w150">渠道</th><th class="w150">收件人</th><th class="w96">状态</th><th class="w96">操作</th></tr></thead><tbody>${html||'<tr><td colspan="10" class="empty">暂无推送记录</td></tr>'}</tbody></table></div>${pager}</div></div>`;
+  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">${icon('history')}推送历史 <span class="ml-auto muted-12 fw400 flex items-center gap8">${ruleSel}${custSel}${daysSel}${resetBtn}<a href="#" data-on-click="history">刷新</a><button class="btn btn-xs btn-outline danger-outline-text ml12" data-on-click="confirmClearHistory">清空</button></span></div><div class="card-bd pt0"><div class="tbl-scroll hist-wrap"><table class="hist-tbl"><thead><tr><th class="w140">时间</th><th class="w96">客户</th><th class="w110">产品</th><th class="w120">类型</th><th>文件名</th><th class="w76">紧急度</th><th class="w150">渠道</th><th class="w150">收件人</th><th class="w96">状态</th><th class="w96">操作</th></tr></thead><tbody>${html||'<tr><td colspan="10" class="empty">暂无推送记录</td></tr>'}</tbody></table></div>${pager}</div></div>`;
 }
 
 // 翻页: 只改 page, 保留当前过滤条件
@@ -109,6 +112,12 @@ function histSetPage(n){
   if(!q.get('days'))q.set('days','30');
   q.set('page',String(Math.max(1,n|0)));
   location.hash='history?'+q.toString();
+  history();
+}
+
+// 重置全部筛选条件并回到第 1 页（默认近 30 天）
+function histResetFilter(){
+  location.hash='history?days=30';
   history();
 }
 
@@ -739,6 +748,7 @@ async function products(){
   const r=await api('/system/products');
   const allProds=r.data?.products||[];
   window._allProducts=allProds;
+  window._prodPage=1;
 
   const total=allProds.length;
   const enabled=allProds.filter(p=>p.is_active).length;
@@ -764,8 +774,9 @@ async function products(){
         <span class="text-success-text">● 启用 <strong>${enabled}</strong></span>
         <span class="text-disabled">○ 禁用 <strong>${disabled}</strong></span>
         ${errors>0?'<span class="text-danger">● 异常 <strong>'+errors+'</strong></span>':''}
-        <span class="tp" data-tip="采集状态反映上次刷新包类型的结果：正常=成功，异常=失败，未知=从未刷新过">ⓘ 采集状态</span>
+        <span class="tp" data-tip="包类型采集反映上次采集包类型的结果：采集正常=成功，采集异常=失败，未采集=尚未采集">ⓘ 包类型采集</span>
         <span class="disabled-12 ml8" id="prod-sel-count"></span>
+        <button class="btn btn-xs btn-outline" id="btn-sel-all-page" data-on-click="toggleAllProdsBtn">全选本页</button>
         <button class="btn btn-sm btn-flat-success" id="btn-batch-enable" data-on-click="batchEnable" disabled>批量启用</button>
         <button class="btn btn-sm btn-flat-danger" id="btn-batch-disable" data-on-click="batchDisable" disabled>批量禁用</button>
         <div class="ml-auto flex items-center gap8">
@@ -781,22 +792,24 @@ async function products(){
       <table class="table w-full tbl-prod">
         <thead><tr>
           <th class="w36">#</th>
-          <th class="w40"><input class="pointer" type="checkbox" id="prod-sel-all" data-on-change="toggleAllProds" data-args='${_dataArgs('$checked')}' data-tip="全选/取消全选"></th>
-          <th class="w64">状态</th>
+          <th class="w40"><input class="pointer" type="checkbox" id="prod-sel-all" data-on-change="toggleAllProds" data-args='${_dataArgs('$checked')}' aria-label="全选本页产品"></th>
+          <th class="w76">启用状态</th>
           <th>产品名称</th>
           <th>入口URL</th>
           <th>包类型</th>
-          <th class="w76" data-tip="正常=上次采集成功，异常=上次采集失败，未知=从未采集">采集状态</th>
+          <th class="w94" data-tip="正常=上次采集成功，异常=上次采集失败，未采集=尚未采集">包类型采集</th>
           <th class="w100">最近采集</th>
           <th>操作</th>
         </tr></thead>
         <tbody id="prod-tbody">`;
   h+=_renderProductRows(allProds);
-  h+=`</tbody></table></div></div></div>`;
+  h+=`</tbody></table></div><div id="prodPager" class="prod-pager"></div></div></div>`;
   h+=`<div id="disc-area"></div>`;
   h+=`<div id="pform-area"></div>`;
   if(navStale(_seq))return;
   document.getElementById('app').innerHTML=h;
+  if(typeof _renderProductPager==='function') _renderProductPager(allProds.length);
+  if(typeof _updateBatchUI==='function') _updateBatchUI();
   _initDiscObserver();
   _checkDiscBanner(true);
 }

@@ -214,10 +214,17 @@ function _updateBatchUI(){
   if(bd){bd.disabled=n===0;bd.classList.toggle('is-dimmed',n===0);}
   const allCb=document.getElementById('prod-sel-all');
   if(allCb&&cbs.length>0)allCb.checked=n===cbs.length&&n>0;
+  const allBtn=document.getElementById('btn-sel-all-page');
+  if(allBtn)allBtn.textContent=(cbs.length>0&&n===cbs.length)?'取消全选':'全选本页';
 }
 function toggleAllProds(checked){
   document.querySelectorAll('.prod-cb').forEach(cb=>cb.checked=checked);
   _updateBatchUI();
+}
+function toggleAllProdsBtn(){
+  const cbs=document.querySelectorAll('.prod-cb');
+  const allChecked=cbs.length>0&&document.querySelectorAll('.prod-cb:checked').length===cbs.length;
+  toggleAllProds(!allChecked);
 }
 async function batchEnable(){await batchAction('enable');}
 async function batchDisable(){await batchAction('disable');}
