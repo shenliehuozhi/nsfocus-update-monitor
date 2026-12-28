@@ -20,7 +20,7 @@ async function observability(){
           </select>
           <button class="btn btn-outline btn-sm" id="obsRefreshBtn" data-on-click="obsRefresh" data-args='${_dataArgs(true)}'>↻ 刷新</button>
           <span class="tb-sep"></span>
-          <button class="btn btn-outline btn-sm danger-outline-text" data-on-click="obsRestartService" data-tip="重启 Web 服务，约 5 秒内不可用（仅 systemd 实例生效）">🔄 重启服务</button>
+          <button class="icon-btn danger-outline-text" data-on-click="obsRestartService" aria-label="重启服务" data-tip="重启 Web 服务，约 5 秒内不可用（仅 systemd 实例生效）">${icon('refresh')}</button>
         </span>
       </div>
       <div class="card-bd" id="obs-root"><div class="empty">加载中…</div></div>
@@ -93,8 +93,8 @@ function _obsRender(d, cve){
     : (rate >= 0.95 ? 'success' : (rate >= 0.8 ? 'warn' : 'danger'));
   const queueRisk = (dq.overdue || 0) + (dq.retrying || 0);
   const unackedTint = ((unacked.CRITICAL || 0) + (unacked.ERROR || 0)) > 0 ? 'danger'
-    : ((unacked.WARNING || 0) > 0 ? 'warn' : 'success');
-  const sessionTint = !sess.collect_total ? 'danger'
+    : ((unacked.WARNING || 0) > 0 ? 'warn' : 'neutral');
+  const sessionTint = !sess.collect_total ? 'neutral'
     : (sess.collect_active > 0 ? (sess.collect_polluted ? 'warn' : 'success') : 'warn');
   const schedOff = col.enabled === false;
   const schedUnknown = col.enabled === null || col.enabled === undefined;
@@ -125,7 +125,7 @@ function _obsRender(d, cve){
         (updates.total || 0) ? 'primary' : 'neutral')}
       ${_obsKpi('待投递队列', dq.pending || 0,
         `逾期 ${dq.overdue || 0} · 重试中 ${dq.retrying || 0}`,
-        queueRisk ? 'warn' : 'success')}
+        queueRisk ? 'warn' : 'neutral')}
       ${_obsKpi('活跃 Session', sess.collect_active || 0,
         `采集 ${sess.collect_active || 0} · 发现 ${sess.discover_active || 0}`,
         sessionTint)}

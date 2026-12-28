@@ -108,19 +108,19 @@ async function sessions(){
   }).join('');
   if(navStale(_seq))return;
   document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">${icon('key')}Session <span class="muted-12 fw400">活跃 ${pool.active}/${pool.total}${pool.active_but_expired?` <span class="text-danger">⚠️${pool.active_but_expired}个已过期</span>`:''}</span><button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openAddSesModal">+ 添加 Session</button></div><div class="card-bd">
-  <!-- 健康度概览 -->
+  <!-- 健康度概览：零值用中性色块，避免制造虚假告警 -->
   <div class="flex gap12 mb16">
-    <div class="stat-card-success">
-      <div class="stat-num text-success-text">${pool.active||0}</div>
-      <div class="text-success-dark fs11">活跃</div>
+    <div class="${pool.active?'stat-card-success':'stat-card-neutral'}">
+      <div class="stat-num ${pool.active?'text-success-text':'text-muted'}">${pool.active||0}</div>
+      <div class="${pool.active?'text-success-dark':'text-muted'} fs11">活跃</div>
     </div>
-    <div class="stat-card-danger">
-      <div class="stat-num text-danger">${pool.expired||0}</div>
-      <div class="danger-text-11">失效</div>
+    <div class="${pool.expired?'stat-card-danger':'stat-card-neutral'}">
+      <div class="stat-num ${pool.expired?'text-danger':'text-muted'}">${pool.expired||0}</div>
+      <div class="${pool.expired?'danger-text-11':'text-muted'}">失效</div>
     </div>
-    <div class="stat-card-warn">
-      <div class="stat-num stat-num-warn">${pool.total-pool.active-pool.expired||0}</div>
-      <div class="text-warn-dark fs11">未知</div>
+    <div class="${Math.max(0,(pool.total||0)-(pool.active||0)-(pool.expired||0))?'stat-card-warn':'stat-card-neutral'}">
+      <div class="stat-num ${Math.max(0,(pool.total||0)-(pool.active||0)-(pool.expired||0))?'stat-num-warn':'text-muted'}">${Math.max(0,(pool.total||0)-(pool.active||0)-(pool.expired||0))}</div>
+      <div class="${Math.max(0,(pool.total||0)-(pool.active||0)-(pool.expired||0))?'text-warn-dark':'text-muted'} fs11">未知</div>
     </div>
   </div>
 

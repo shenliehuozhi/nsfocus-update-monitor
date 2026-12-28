@@ -139,18 +139,25 @@ async function confirmClearHistory(){
 // ── Settings ──
 function _toggleMaintenance(el){
   const v=el.checked?'1':'0';
+  const flag=el.closest('.cfg-flag');
+  if(flag)flag.classList.toggle('is-on-warn',!!el.checked);
   api('/settings/config',{method:'PUT',body:JSON.stringify({maintenance_mode:v})})
     .then(r=>toast(r.code===0?(v==='1'?'🔇 维护模式已开启':'🔔 维护模式已关闭'):'失败',r.code===0?'success':'error'));
 }
 async function _toggleApiLocal(el){
   const v=el.checked?'1':'0';
+  const flag=el.closest('.cfg-flag');
   if(v==='1'){
     await confirmAct('⚠️ 开启后将拒绝所有非本机(127.0.0.1)的 API 请求。\n\n你当前通过外部 IP 访问时，开启后页面将无法正常工作。', async()=>{
       api('/settings/config',{method:'PUT',body:JSON.stringify({api_localhost_only:'1'})})
-        .then(r=>toast(r.code===0?'🔒 API 已锁定为 localhost':'失败',r.code===0?'success':'error'));
+        .then(r=>{
+          if(r.code===0&&flag)flag.classList.add('is-on-danger');
+          toast(r.code===0?'🔒 API 已锁定为 localhost':'失败',r.code===0?'success':'error');
+        });
     },'⚠️','确认开启',true);
     el.checked=false;
   }else{
+    if(flag)flag.classList.remove('is-on-danger');
     api('/settings/config',{method:'PUT',body:JSON.stringify({api_localhost_only:'0'})})
       .then(r=>toast(r.code===0?'🔓 API 已开放':'失败',r.code===0?'success':'error'));
   }
@@ -206,11 +213,11 @@ async function settings(){
     <div class="cfg-section">
       <div class="cfg-section-hd">🔶 开关选项 <span class="ml-auto fw400 fs115 text-muted">即时生效</span></div>
       <div class="cfg-flags">
-        <div class="cfg-flag banner-warn">
+        <div class="cfg-flag${cfg.maintenance_mode==='1'?' is-on-warn':''}">
           <label class="cfg-toggle"><label class="toggle-switch"><input type="checkbox" id="cfg-maintenance" ${cfg.maintenance_mode==='1'?'checked':''} data-on-change="_toggleMaintenance" data-args='${_dataArgs('$el')}'><span class="toggle-slider"></span></label><span>🔧 维护模式</span></label>
           <span class="cfg-flag-desc">开启后所有推送静默（采集照常），调试时避免误发通知</span>
         </div>
-        <div class="cfg-flag banner-danger">
+        <div class="cfg-flag${cfg.api_localhost_only==='1'?' is-on-danger':''}">
           <label class="cfg-toggle"><label class="toggle-switch"><input type="checkbox" id="cfg-apilocal" ${cfg.api_localhost_only==='1'?'checked':''} data-on-change="_toggleApiLocal" data-args='${_dataArgs('$el')}'><span class="toggle-slider"></span></label><span>🔒 API 仅限本机</span></label>
           <span class="cfg-flag-desc">/api/* 仅允许 127.0.0.1 调用，TCP 层校验不可伪造</span>
         </div>
@@ -218,7 +225,7 @@ async function settings(){
     </div>
 
     <div class="cfg-section">
-      <div class="cfg-section-hd">📡 采集设置 <span class="ml-auto fw400 fs115 text-muted">保存后生效</span></div>
+      <div class="cfg-section-hd">📡 采集设置 <span class="ml-auto fw400 fs115 text-muted">保存后生效（调度器开关即时生效）</span></div>
       <div class="cfg-row">
         <div class="cfg-toggle">
           <label class="toggle-switch"><input id="cfg-scheduler-enabled" type="checkbox" ${cfg.scheduler_enabled!=='0'?'checked':''} data-on-change="handleSchedulerToggle" data-args='${_dataArgs('$el')}'><span class="toggle-slider"></span></label>

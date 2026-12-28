@@ -139,9 +139,11 @@ async function _refreshVersionBadge(){
       const info=r.data;
       const commit=info.commit||'?';
       const dirty=info.dirty?'-dirty':'';
-      const text=info.source==='git' ? `${commit}${dirty}` : (info.source==='exe' ? `exe@${commit}` : commit);
+      // 顶栏只显示 7 位短版本号，完整 commit 收进「关于」与悬停提示
+      const shortCommit=commit.slice(0,7);
+      const text=info.source==='git' ? `${shortCommit}${dirty}` : (info.source==='exe' ? `exe@${shortCommit}` : shortCommit);
       const el=document.getElementById('versionBadge');
-      if(el){ el.textContent=text; el.dataset.tip=`${text}\n点击查看完整版本信息`; }
+      if(el){ el.textContent=text; el.dataset.tip=`${commit}${dirty}\n点击查看完整版本信息`; }
     }
   }catch{}
 }
