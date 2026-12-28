@@ -109,3 +109,25 @@ def test_detail_description_expands_without_scroll():
     diff_rule = CSS.split('.diff-box{', 1)[1].split('}', 1)[0]
     assert 'max-height' not in diff_rule
     assert 'overflow-y' not in diff_rule
+
+
+def test_detail_copy_icons_and_lazy_load_feedback():
+    """下载/发布地址、MD5、页面哈希用图标点击复制；懒加载失败可重试，需重启总有明确文案。"""
+    source = js_source()
+    index = (WEB / 'templates' / 'index.html').read_text(encoding='utf-8')
+    assert 'id="i-copy"' in index
+    assert 'function _snapCopyBtn(val, label, tip)' in source
+    assert "_snapCopyBtn(dlUrl, '下载链接', '复制下载链接')" in source
+    assert "_snapCopyBtn(pubUrl, '发布地址', '复制发布地址')" in source
+    assert "_snapCopyBtn(d.md5_hash, 'MD5', '复制 MD5')" in source
+    assert "_snapCopyBtn(d.page_hash, '页面哈希', '复制页面哈希')" in source
+    assert ">${icon('copy')}</button>" in source
+    assert '>复制</button>' not in source
+    assert 'function _loadSnapDetail(snapId)' in source
+    assert 'function _snapDetailFail(snapId)' in source
+    assert 'function dataReloadDetail(snapId)' in source
+    assert '详情加载失败，' in source
+    assert '无需重启' in source
+    assert 'descEl.innerHTML = escHtml(d.description_raw)' in source
+    assert '.detail-copy{display:inline-flex' in CSS
+    assert '.detail-retry{' in CSS

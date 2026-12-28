@@ -2162,6 +2162,7 @@ if (!matchedPath && snap.source_url) {
     : '';
 
   const dlUrl = 'https://update.nsfocus.com/update/downloads/id/' + (snap.download_id || '');
+  const pubUrl = 'https://update.nsfocus.com' + (snap.source_url || '');
   const detailUrgencyHtml = _urgencyHtml(snap.urgency);
   const detailHtml = `<div class="feed-detail" id="snap-detail-${snapId}">
   <div class="detail-inner">
@@ -2173,13 +2174,13 @@ if (!matchedPath && snap.source_url) {
     <span class="data-detail-k">发布时间</span><span class="fs125">${fmtTZ(snap.published_at, true)}</span>
     <span class="data-detail-k">首次发现</span><span class="fs125">${fmtTZ(snap.first_seen_at, true)}</span>
     <span class="data-detail-k">最近采集</span><span class="fs125">${fmtTZ(snap.last_seen_at, true)}</span>
-    ${snap.download_id ? `<span class="data-detail-k">下载地址</span><span class="fs125 detail-val"><a class="text-success" href="${escHtml(dlUrl)}" target="_blank">${escHtml(dlUrl)}</a><button type="button" class="detail-copy" data-on-click="dataCopyVal" data-args='${_dataArgs(dlUrl, '下载链接')}'>复制</button></span>` : ''}
-    <span class="data-detail-k">发布地址</span><span class="fs125 detail-val"><a class="text-primary" href="${escHtml('https://update.nsfocus.com' + (snap.source_url || ''))}" target="_blank">${escHtml('https://update.nsfocus.com' + (snap.source_url || ''))}</a></span>
+    ${snap.download_id ? `<span class="data-detail-k">下载地址</span><span class="fs125 detail-val"><a class="text-success" href="${escHtml(dlUrl)}" target="_blank" rel="noopener">${escHtml(dlUrl)}</a>${_snapCopyBtn(dlUrl, '下载链接', '复制下载链接')}</span>` : ''}
+    <span class="data-detail-k">发布地址</span><span class="fs125 detail-val"><a class="text-primary" href="${escHtml(pubUrl)}" target="_blank" rel="noopener">${escHtml(pubUrl)}</a>${_snapCopyBtn(pubUrl, '发布地址', '复制发布地址')}</span>
     ${chainDisplayHtml ? `<span class="data-detail-k">层级路径</span><span class="fs12 detail-val">${chainDisplayHtml}</span>` : ''}
     <span class="data-detail-k">MD5</span><span class="fs125 detail-val" id="snap-md5-${snapId}">—</span>
-    <span class="data-detail-k">页面哈希</span><span class="snap-body" id="snap-ph-${snapId}">—</span>
+    <span class="data-detail-k">页面哈希</span><span class="fs125 detail-val" id="snap-ph-${snapId}">—</span>
     <span class="data-detail-k">需重启</span><span class="fs125" id="snap-rr-${snapId}">—</span>
-    <span class="data-detail-k idx-1-3">描述</span><span class="diff-box" id="snap-desc-${snapId}">—</span>
+    <span class="data-detail-k idx-1-3" id="snap-desc-k-${snapId}">描述</span><span class="diff-box" id="snap-desc-${snapId}">加载中…</span>
 </div>
 </div>`;
   const t5 = performance.now();
@@ -2189,36 +2190,75 @@ if (!matchedPath && snap.source_url) {
   // Lazy load detail fields: description_raw, md5_hash, page_hash, file_size, restart_required
   // Do NOT cache by snapId — multiple detail rows can share the same snapId (e.g. history list).
   // Check element existence before updating so closed/removed details are safely skipped.
+  _loadSnapDetail(snapId);
+
+  console.log('[perf] toggle open — close:' + (t1-t0).toFixed(1) + 'ms data:' + (t3-t2).toFixed(1) + 'ms chain:' + (t4-t3).toFixed(1) + 'ms html:' + (t5-t4).toFixed(1) + 'ms insert:' + (t6-t5).toFixed(1) + 'ms total:' + (t6-t0).toFixed(1) + 'ms');
+}
+
+// 详情字段复制按钮：仅图标，避免文字按钮占位（hover 显示提示，aria-label 供读屏）
+function _snapCopyBtn(val, label, tip) {
+  return `<button type="button" class="detail-copy" data-on-click="dataCopyVal" data-args='${_dataArgs(val, label)}' data-tip="${escHtml(tip)}" aria-label="${escHtml(tip)}">${icon('copy')}</button>`;
+}
+
+// 快照详情懒加载：加载失败不再静默保留「—」，在描述区给出重试入口
+function _snapDetailFail(snapId) {
+  const descEl = document.getElementById(`snap-desc-${snapId}`);
+  if (!descEl) return;
+  descEl.innerHTML = `<span class="text-danger">详情加载失败，</span><button type="button" class="detail-retry" data-on-click="dataReloadDetail" data-args='${_dataArgs(snapId)}'>点击重试</button>`;
+}
+
+function dataReloadDetail(snapId) {
+  const descEl = document.getElementById(`snap-desc-${snapId}`);
+  if (descEl) descEl.textContent = '加载中…';
+  _loadSnapDetail(snapId);
+}
+
+function _loadSnapDetail(snapId) {
   api(`/snapshot/${snapId}`).then(r => {
-    if (r.code !== 0 || !r.data) return;
+    if (r.code !== 0 || !r.data) {
+      _snapDetailFail(snapId);
+      return;
+    }
     const d = r.data;
     const descEl = document.getElementById(`snap-desc-${snapId}`);
     if (descEl) {
       if (d.description_raw) {
-        descEl.outerHTML = `<div class="diff-box">${escHtml(d.description_raw)}</div>`;
+        descEl.innerHTML = escHtml(d.description_raw);
       } else {
         descEl.classList.add('hidden');
+        const descK = document.getElementById(`snap-desc-k-${snapId}`);
+        if (descK) descK.classList.add('hidden');
       }
     }
     const md5El = document.getElementById(`snap-md5-${snapId}`);
-    if (md5El && d.md5_hash) {
-      md5El.innerHTML = `<span class="detail-mono">${escHtml(d.md5_hash)}</span> <button type="button" class="detail-copy" data-on-click="dataCopyVal" data-args='${_dataArgs(d.md5_hash, 'MD5')}'>复制</button>`;
+    if (md5El) {
+      md5El.innerHTML = d.md5_hash
+        ? `<span class="detail-mono">${escHtml(d.md5_hash)}</span>${_snapCopyBtn(d.md5_hash, 'MD5', '复制 MD5')}`
+        : '—';
     }
     const phEl = document.getElementById(`snap-ph-${snapId}`);
-    if (phEl && d.page_hash) phEl.textContent = d.page_hash;
+    if (phEl) {
+      phEl.innerHTML = d.page_hash
+        ? `<span class="detail-mono">${escHtml(d.page_hash)}</span>${_snapCopyBtn(d.page_hash, '页面哈希', '复制页面哈希')}`
+        : '—';
+    }
     const fsEl = document.getElementById(`snap-fs-${snapId}`);
-    if (fsEl && d.file_size != null) {
-      fsEl.textContent = d.file_size > 1048576
-        ? (d.file_size / 1048576).toFixed(1) + ' MB'
-        : (d.file_size / 1024).toFixed(0) + ' KB';
+    if (fsEl) {
+      if (d.file_size != null && d.file_size > 0) {
+        fsEl.textContent = d.file_size > 1048576
+          ? (d.file_size / 1048576).toFixed(1) + ' MB'
+          : (d.file_size / 1024).toFixed(0) + ' KB';
+      } else {
+        fsEl.textContent = '—';
+      }
     }
     const rrEl = document.getElementById(`snap-rr-${snapId}`);
-    if (rrEl && d.restart_required) {
-      rrEl.outerHTML = `<span class="data-detail-k">需重启</span><span class="fs125">⚠️ 需要重启设备</span>`;
+    if (rrEl) {
+      rrEl.innerHTML = d.restart_required
+        ? '<span class="text-warn fw600">需要重启</span>'
+        : '无需重启';
     }
-  }).catch(() => {});
-
-  console.log('[perf] toggle open — close:' + (t1-t0).toFixed(1) + 'ms data:' + (t3-t2).toFixed(1) + 'ms chain:' + (t4-t3).toFixed(1) + 'ms html:' + (t5-t4).toFixed(1) + 'ms insert:' + (t6-t5).toFixed(1) + 'ms total:' + (t6-t0).toFixed(1) + 'ms');
+  }).catch(() => { _snapDetailFail(snapId); });
 }
 
 function dataRightGoto(sid, chainJson) {
