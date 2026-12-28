@@ -2161,20 +2161,21 @@ if (!matchedPath && snap.source_url) {
     ? matchedPath.chain[matchedPath.chain.length - 1]
     : '';
 
+  const dlUrl = 'https://update.nsfocus.com/update/downloads/id/' + (snap.download_id || '');
   const detailHtml = `<div class="feed-detail" id="snap-detail-${snapId}">
   <div class="detail-inner">
     <span class="data-detail-k">文件名</span><span class="fs125">${escHtml(snap.file_name || '')}</span>
     <span class="data-detail-k">版本</span><span class="fs125">${escHtml(snap.package_version || (matchedPath && matchedPath.chain && matchedPath.chain.length >= 2 ? matchedPath.chain[matchedPath.chain.length - 2] : '') || '')}</span>
     <span class="data-detail-k">类型</span><span class="fs125">${MAP[matchedPathPkg] || matchedPathPkg || ''}</span>
-    <span class="data-detail-k">紧急度</span><span class="fs125"><span class="badge ${snap.urgency === 'critical' ? 'badge-err' : snap.urgency === 'high' ? 'badge-warn' : 'badge-ok'}">${escHtml(snap.urgency || '')}</span></span>
+    <span class="data-detail-k">紧急度</span><span class="fs125">${_urgencyHtml(snap.urgency)}</span>
     <span class="data-detail-k">文件大小</span><span class="fs125" id="snap-fs-${snapId}">—</span>
     <span class="data-detail-k">发布时间</span><span class="fs125">${fmtTZ(snap.published_at, true)}</span>
     <span class="data-detail-k">首次发现</span><span class="fs125">${fmtTZ(snap.first_seen_at, true)}</span>
     <span class="data-detail-k">最近采集</span><span class="fs125">${fmtTZ(snap.last_seen_at, true)}</span>
-    <span class="data-detail-k">下载地址</span><span class="fs125"><a class="text-success" href="${escHtml('https://update.nsfocus.com/update/downloads/id/' + (snap.download_id || ''))}" target="_blank">${escHtml('https://update.nsfocus.com/update/downloads/id/' + (snap.download_id || ''))}</a></span>
-    <span class="data-detail-k">发布地址</span><span class="fs125"><a class="text-primary" href="${escHtml('https://update.nsfocus.com' + (snap.source_url || ''))}" target="_blank">${escHtml('https://update.nsfocus.com' + (snap.source_url || ''))}</a></span>
-    ${chainDisplayHtml ? `<span class="data-detail-k">层级路径</span><span class="fs12 text-primary">${chainDisplayHtml}</span>` : ''}
-    <span class="data-detail-k">MD5</span><span class="fs125" id="snap-md5-${snapId}">—</span>
+    ${snap.download_id ? `<span class="data-detail-k">下载地址</span><span class="fs125 detail-val"><a class="text-success" href="${escHtml(dlUrl)}" target="_blank">${escHtml(dlUrl)}</a><button type="button" class="detail-copy" data-on-click="dataCopyVal" data-args='${_dataArgs(dlUrl, '下载链接')}'>复制</button></span>` : ''}
+    <span class="data-detail-k">发布地址</span><span class="fs125 detail-val"><a class="text-primary" href="${escHtml('https://update.nsfocus.com' + (snap.source_url || ''))}" target="_blank">${escHtml('https://update.nsfocus.com' + (snap.source_url || ''))}</a></span>
+    ${chainDisplayHtml ? `<span class="data-detail-k">层级路径</span><span class="fs12 detail-val">${chainDisplayHtml}</span>` : ''}
+    <span class="data-detail-k">MD5</span><span class="fs125 detail-val" id="snap-md5-${snapId}">—</span>
     <span class="data-detail-k">页面哈希</span><span class="snap-body" id="snap-ph-${snapId}">—</span>
     <span class="data-detail-k">需重启</span><span class="fs125" id="snap-rr-${snapId}">—</span>
     <span class="data-detail-k idx-1-3">描述</span><span class="diff-box" id="snap-desc-${snapId}">—</span>
@@ -2199,7 +2200,9 @@ if (!matchedPath && snap.source_url) {
       }
     }
     const md5El = document.getElementById(`snap-md5-${snapId}`);
-    if (md5El && d.md5_hash) md5El.textContent = d.md5_hash;
+    if (md5El && d.md5_hash) {
+      md5El.innerHTML = `<span class="detail-mono">${escHtml(d.md5_hash)}</span> <button type="button" class="detail-copy" data-on-click="dataCopyVal" data-args='${_dataArgs(d.md5_hash, 'MD5')}'>复制</button>`;
+    }
     const phEl = document.getElementById(`snap-ph-${snapId}`);
     if (phEl && d.page_hash) phEl.textContent = d.page_hash;
     const fsEl = document.getElementById(`snap-fs-${snapId}`);
@@ -2318,6 +2321,35 @@ function dataRightGoto(sid, chainJson) {
     }
   }, 50);
   dataRenderRight();
+}
+
+// 复制字段值：优先异步剪贴板（HTTPS / localhost），HTTP 场景降级为 execCommand
+function _fallbackCopy(text, ok, fail) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    const done = document.execCommand('copy');
+    ta.remove();
+    if (done) ok(); else fail();
+  } catch (e) {
+    fail();
+  }
+}
+
+function dataCopyVal(val, label) {
+  const text = String(val == null ? '' : val);
+  if (!text) { toast('没有可复制的内容', 'warn'); return; }
+  const ok = () => toast(label ? `已复制${label}` : '已复制', 'success', 1800);
+  const fail = () => toast('复制失败，请手动选择文本复制', 'warn');
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(ok).catch(() => _fallbackCopy(text, ok, fail));
+  } else {
+    _fallbackCopy(text, ok, fail);
+  }
 }
 
 function dataRightExpand(btn, sid, ver, pkgType) {
