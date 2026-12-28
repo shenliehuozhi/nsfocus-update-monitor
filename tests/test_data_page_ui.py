@@ -10,7 +10,7 @@ CSS = (WEB / 'static' / 'css' / 'app.css').read_text(encoding='utf-8')
 
 def test_product_card_title_is_single_line_ellipsis():
     source = js_source()
-    assert 'class="flex-1 min-w0 ellipsis" data-tip="${escHtml(prodName)}"' in source
+    assert 'class="flex-1 min-w0 ellipsis data-prod-name" data-tip="${escHtml(prodName)}"' in source
     assert 'const prodName = src.display_name || src.name || String(sid);' in source
 
 
@@ -23,7 +23,7 @@ def test_ellipsis_utilities_are_defined():
 def test_data_page_has_manual_full_collect_button():
     source = js_source()
     assert 'data-on-click="triggerFullCollect"' in source
-    assert '🔍 全量采集' in source
+    assert "${icon('refresh')} ${isRunning?'采集中':'全量采集'}" in source
     assert "async function triggerFullCollect()" in source
     assert "async function startCollect(mode='quick')" in source
     assert "body:JSON.stringify({mode})" in source
@@ -39,3 +39,54 @@ def test_tree_path_labels_truncate_single_line():
     assert '.tree-row-click{cursor:pointer;flex-wrap:nowrap}' in CSS
     assert '.tree-name{' in CSS and 'text-overflow:ellipsis' in CSS
     assert '.tree-meta{' in CSS and 'flex-shrink:0' in CSS
+
+
+def test_left_tree_panel_collapse_drawer_and_search():
+    """左栏收窄可折叠、移动端抽屉、树内筛选与树计数降噪。"""
+    source = js_source()
+    assert 'function dataToggleLeft()' in source
+    assert 'function dataTreeSearchDebounced(v)' in source
+    assert 'function _dataApplyTreeSearch()' in source
+    assert '_dataSourceMatchesTreeQuery' in source
+    assert 'data-on-input="dataTreeSearchDebounced"' in source
+    assert 'data-left-collapsed' in source and 'data-left-open' in source
+    assert '.data-left{width:300px' in CSS
+    assert '.data-layout.data-left-collapsed .data-left{display:none}' in CSS
+    assert 'transform:translateX(-105%)' in CSS
+
+
+def test_tree_counts_and_status_dots_are_muted():
+    source = js_source()
+    assert 'class="tree-count"' in source
+    assert 'class="tree-dot tree-dot-${node.__freshness}"' in source
+    assert '.tree-count{' in CSS and '.tree-dot{' in CSS
+    assert '.tree-node.tree-match{' in CSS
+
+
+def test_right_context_bar_and_redesigned_rows():
+    """上下文条提供当前路径/包数/采集此产品/清除选择；列表去徽标 emoji，紧急度圆点，类型轻描边。"""
+    source = js_source()
+    assert 'function _renderDataCtx(total)' in source
+    assert 'id="dataCtx"' in source
+    assert 'function _urgencyHtml(u)' in source
+    assert 'function _rowStatusHtml(status)' in source
+    assert 'data-on-click="dataCollectProduct"' in source
+    assert 'data-ctx-collect' in source and 'data-ctx-clear' in source
+    assert 'class="feed-type-tag"' in source
+    assert 'feed-urg-dot' in source
+    assert '_rowStatusHtml(r.status)' in source
+    # 列表行不再使用旧「最新包」徽标与彩色 emoji 紧急度
+    assert '🆕最新包</span>' not in source.split('function dataRenderRight')[1].split('function dataHighlightPathMatches')[0]
+    assert '.feed-c-type{width:88px}' in CSS and '.feed-c-prod{width:136px}' in CSS
+    assert '.feed-type-tag{' in CSS and '.feed-urg-dot{' in CSS
+
+
+def test_detail_panel_neutral_copy_and_selection_distinction():
+    source = js_source()
+    assert 'function dataCopyVal(val, label)' in source
+    assert 'function _fallbackCopy(text, ok, fail)' in source
+    assert "data-on-click=\"dataCopyVal\"" in source
+    assert 'detail-copy' in source
+    assert '.feed-detail{background:#f8fafc' in CSS
+    assert '.feed-row.feed-expanded.feed-row-selected' in CSS
+    assert '.feed-row.feed-expanded .feed-arrow{transform:rotate(90deg)}' in CSS
