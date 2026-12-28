@@ -1697,8 +1697,8 @@ function dataRenderRight(sch, p, info) {
     else if (r.urgency === 'high') urgencyBadge = '<span class="badge badge-warn badge-xs">⚠️ high</span>';
     else if (r.urgency === 'normal') urgencyBadge = '<span class="badge badge-ok badge-xs">ℹ️ normal</span>';
     const rid = 'fr_' + r.id;
-    html += `<div class="feed-row ${rowClass}" id="${rid}" data-sid="${escHtml(r._sid)}" data-id="${r.id}" data-snap-id="${r.id}">
-  <div class="feed-cell feed-arrow feed-arrow-w" data-on-click="dataRightToggleRow" data-args='${_dataArgs(rid)}'>▶</div>
+    html += `<div class="feed-row ${rowClass}" id="${rid}" data-sid="${escHtml(r._sid)}" data-id="${r.id}" data-snap-id="${r.id}" tabindex="0" aria-expanded="false">
+  <div class="feed-cell feed-arrow feed-arrow-w" aria-hidden="true">▶</div>
   <div class="feed-cell w120 shrink0 ellipsis" ${colStyle}><span class="badge snap-type-badge" data-tip="${escHtml(typeLabel)}">${typeLabel}</span></div>
   <div class="feed-cell w76 shrink0" ${colStyle}>${urgencyBadge}</div>
   <div class="feed-cell w64 shrink0" ${colStyle}>${statusBadge(r.status)}</div>
@@ -1718,6 +1718,7 @@ function dataRenderRight(sch, p, info) {
   html += '</div>';
   document.getElementById('dataRight').innerHTML = html;
   _dataRightBuilt = true;
+  _bindDataRowToggle();
 
   // 联动左侧 path 选中: 给匹配行加 .feed-row-selected 类,并滚动到第一个
   // 2026-07-28: 修复"左侧选 path 右侧看不到对应行"反模式
@@ -1838,17 +1839,44 @@ function dataFeedGoPage(p) {
   dataRenderRight();
 }
 
+// 整行单击展开/收起详情：操作按钮/链接/文本选中不触发；键盘 Enter/Space 同效。
+// 用 onclick 属性覆盖绑定，dataRenderRight 多次重绘也不会累积监听器。
+function _bindDataRowToggle() {
+  const dr = document.getElementById('dataRight');
+  if (!dr) return;
+  dr.onclick = function(e) {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest('button,a,input,select,textarea,label')) return;
+    const row = t.closest('.feed-row');
+    if (!row || !dr.contains(row)) return;
+    const sel = window.getSelection && window.getSelection();
+    if (sel && String(sel).trim()) return; // 拖选文本时不误触
+    dataRightToggleRow(row.id);
+  };
+  dr.onkeydown = function(e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const row = e.target && e.target.closest ? e.target.closest('.feed-row') : null;
+    if (!row || e.target !== row) return; // 仅整行获得焦点时响应，不干扰行内按钮
+    e.preventDefault();
+    dataRightToggleRow(row.id);
+  };
+}
+
 function dataRightToggleRow(rowId) {
   const t0 = performance.now();
-  const rowEl = document.getElementById(rowId);
+  const rowEl = typeof rowId === 'string' ? document.getElementById(rowId) : rowId;
   if (!rowEl) return;
+  const wasOpen = rowEl.classList.contains('feed-expanded');
 
-  // Close any open detail
+  // Close any open detail（同步清掉上一行的展开态与 aria，避免残留导致二次点击失效）
   const t1 = performance.now();
   const openDetail = document.querySelector('.feed-detail');
   if (openDetail) {
     const prevRow = openDetail.previousElementSibling;
     if (prevRow && prevRow.classList.contains('feed-row')) {
+      prevRow.classList.remove('feed-expanded');
+      prevRow.setAttribute('aria-expanded', 'false');
       const arrow = prevRow.querySelector('.feed-arrow');
       if (arrow) arrow.textContent = '▶';
     }
@@ -1859,8 +1887,9 @@ function dataRightToggleRow(rowId) {
     }
   }
 
-  if (rowEl.classList.contains('feed-expanded')) {
+  if (wasOpen) {
     rowEl.classList.remove('feed-expanded');
+    rowEl.setAttribute('aria-expanded', 'false');
     const arrow = rowEl.querySelector('.feed-arrow');
     if (arrow) arrow.textContent = '▶';
     console.log('[perf] toggle close:', (performance.now() - t0).toFixed(1) + 'ms');
@@ -1974,6 +2003,7 @@ if (!matchedPath && snap.source_url) {
 
   const t4 = performance.now();
   rowEl.classList.add('feed-expanded');
+  rowEl.setAttribute('aria-expanded', 'true');
   const arrow = rowEl.querySelector('.feed-arrow');
   // 2026-08-08: 类型字段用 chain 派生,不读 snap.package_type(URL 去重后
   // snap 行被互相覆盖,snap.package_type 脏)。matchedPath 来自上方按
