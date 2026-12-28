@@ -596,6 +596,77 @@ let _srcUrlChainMap = {};
 // Backend attaches path_id = MD5(BASE_URL + url + JSON(chain))[:12] to each
 // path in /latest/snapshots; we index by URL for O(1) lookup in dataRightGoto.
 let _srcUrlPathIdMap = {};
+// 左树面板（折叠状态持久化）与树内产品/路径筛选关键词
+let _dataTreeQuery = '';
+let _dataTreeCollapsed = false;
+try { _dataTreeCollapsed = localStorage.getItem('nsf_data_tree_collapsed') === '1'; } catch (e) { _dataTreeCollapsed = false; }
+let _dataTreeSearchTimer = null;
+
+function _dataIsMobileLeft() {
+  return !!(window.matchMedia && window.matchMedia('(max-width:768px)').matches);
+}
+
+// 桌面：折叠/展开左栏（持久化）；移动端：打开/关闭抽屉
+function dataToggleLeft() {
+  const layout = document.querySelector('.data-layout');
+  if (!layout) return;
+  if (_dataIsMobileLeft()) {
+    const open = layout.classList.toggle('data-left-open');
+    const mask = document.getElementById('dataLeftMask');
+    if (mask) mask.classList.toggle('hidden', !open);
+  } else {
+    const collapsed = layout.classList.toggle('data-left-collapsed');
+    _dataTreeCollapsed = collapsed;
+    try { localStorage.setItem('nsf_data_tree_collapsed', collapsed ? '1' : '0'); } catch (e) {}
+  }
+  const btn = document.querySelector('.data-tree-toggle');
+  if (btn) btn.setAttribute('aria-expanded', layout.classList.contains('data-left-collapsed') ? 'false' : 'true');
+}
+
+function _dataCloseLeftIfMobile() {
+  if (!_dataIsMobileLeft()) return;
+  const layout = document.querySelector('.data-layout');
+  if (!layout || !layout.classList.contains('data-left-open')) return;
+  layout.classList.remove('data-left-open');
+  const mask = document.getElementById('dataLeftMask');
+  if (mask) mask.classList.add('hidden');
+}
+
+function _dataSourceMatchesTreeQuery(src, q) {
+  const name = (src.display_name || src.name || '').toLowerCase();
+  if (name.includes(q)) return true;
+  const paths = (src.package_type && src.package_type.paths) || [];
+  return paths.some(p => Array.isArray(p.chain) && p.chain.some(seg => String(seg).toLowerCase().includes(q)));
+}
+
+function dataTreeSearch(v) {
+  _dataTreeQuery = String(v || '').trim();
+  dataRenderLeft();
+}
+
+function dataTreeSearchDebounced(v) {
+  if (_dataTreeSearchTimer) clearTimeout(_dataTreeSearchTimer);
+  _dataTreeSearchTimer = setTimeout(() => { _dataTreeSearchTimer = null; dataTreeSearch(v); }, 200);
+}
+
+function _dataLeftPanelHtml() {
+  return `<div id="dataLeft" class="data-left">
+    <div class="data-left-head">
+      <span class="data-left-title">${icon('folder')} 产品树 <span class="data-left-count" id="dataLeftCount"></span></span>
+      <button class="icon-btn data-left-close" data-on-click="dataToggleLeft" data-tip="收起产品树" aria-label="收起产品树">${icon('close')}</button>
+    </div>
+    <div class="data-left-search">
+      <span class="data-left-search-ico">${icon('search')}</span>
+      <input id="dataTreeSearch" class="data-left-search-inp" placeholder="筛选产品或路径…" value="${escHtml(_dataTreeQuery)}" aria-label="筛选产品或路径" data-on-input="dataTreeSearchDebounced" data-args='${_dataArgs('$value')}'>
+    </div>
+    <div class="data-left-body" id="dataLeftBody"></div>
+  </div>
+  <div id="dataLeftMask" class="data-left-mask hidden" data-on-click="dataToggleLeft"></div>`;
+}
+
+function _dataRightTopHtml() {
+  return `<div class="data-right-top"><button class="data-tree-toggle" data-on-click="dataToggleLeft" aria-expanded="${_dataTreeCollapsed ? 'false' : 'true'}" data-tip="展开 / 收起左侧产品树" aria-label="展开或收起产品树">${icon('folder')}<span>产品树</span></button></div>`;
+}
 
 // 由全局采集轮询 pollCollectBannerGlobal 调用，避免额外起定时器
 function _updateDataProgress(p){
@@ -624,18 +695,17 @@ async function dataPage() {
     <div class="data-toolbar">
       <div class="data-toolbar-title">${icon('database')}采集数据 <span class="muted-11 fw400">按产品查看已采集的升级包与发布详情，支持单产品采集或全量采集</span></div>
     </div>
-    <div class="data-layout">
-      <div id="dataLeft">
-        <div class="card mb10"><div class="card-hd"><span class="flex-1 min-w0 ellipsis text-muted">⏳ 正在加载产品列表…</span></div></div>
-        <div class="card mb10"><div class="card-hd"><span class="flex-1 min-w0 ellipsis">&nbsp;</span></div></div>
-        <div class="card mb10"><div class="card-hd"><span class="flex-1 min-w0 ellipsis">&nbsp;</span></div></div>
-      </div>
+    <div class="data-layout${_dataTreeCollapsed ? ' data-left-collapsed' : ''}">
+      ${_dataLeftPanelHtml()}
       <div class="data-right-wrap">
+        ${_dataRightTopHtml()}
         <div class="data-right-body" id="dataRight"><div class="data-right-empty">⏳ 正在加载采集数据…</div></div>
         <div class="feed-pager" id="dataPager"></div>
       </div>
     </div>
   </div>`;
+  const _loadBody = document.getElementById('dataLeftBody');
+  if (_loadBody) _loadBody.innerHTML = '<div class="data-left-loading">⏳ 正在加载产品列表…</div>';
 
   // 首屏四个请求互不依赖，一次并发发出，避免第二批再等一个往返
   const [r, cfgR, sR, prR] = await Promise.all([
@@ -742,9 +812,10 @@ async function dataPage() {
         <span class="badge badge-grey badge-xs">沉寂</span><span class="muted-11">超过 1 年</span>
       </div>
     </div>
-    <div class="data-layout">
-      <div id="dataLeft"></div>
+    <div class="data-layout${_dataTreeCollapsed ? ' data-left-collapsed' : ''}">
+      ${_dataLeftPanelHtml()}
       <div class="data-right-wrap">
+        ${_dataRightTopHtml()}
         <div class="data-right-body" id="dataRight"></div>
         <div class="feed-pager" id="dataPager"></div>
       </div>
@@ -878,6 +949,9 @@ function dataResetFilters(){
   _dataQuery='';
   _dataSearchHitIds=null;
   _dataSearchSnapChains=null;
+  _dataTreeQuery = '';
+  if (_dataTreeSearchTimer) { clearTimeout(_dataTreeSearchTimer); _dataTreeSearchTimer = null; }
+  const _tq = document.getElementById('dataTreeSearch'); if (_tq) _tq.value = '';
   const inp=document.getElementById('dataSearch');if(inp)inp.value='';
   const u=document.getElementById('dataUrgencyFilter');if(u)u.value='';
   const clear=document.querySelector('.data-search-clear');if(clear)clear.remove();
@@ -1271,10 +1345,10 @@ function _dataEnsureTree(cardBody) {
 }
 
 function dataRenderLeft() {
-  const filt = dataFilteredSources();
-  const sorted = dataSortedSources(filt);
-  // Render ALL products (no pagination) so scrollIntoView always finds nodes across pages
-  const pageSlice = sorted;
+  const allFilt = dataFilteredSources();
+  const sorted = dataSortedSources(allFilt.slice());
+  const q = _dataTreeQuery.toLowerCase();
+  const pageSlice = q ? sorted.filter(([sid, src]) => _dataSourceMatchesTreeQuery(src, q)) : sorted;
 
   // Update filter chip active states
   document.querySelectorAll('.data-chip').forEach(c => {
@@ -1282,8 +1356,14 @@ function dataRenderLeft() {
     if (key != null) c.classList.toggle('data-chip-active', !!_dataFilters[key]);
   });
 
+  const countEl = document.getElementById('dataLeftCount');
+  if (countEl) countEl.textContent = q ? `${pageSlice.length}/${sorted.length}` : String(sorted.length);
+
+  const bodyEl = document.getElementById('dataLeftBody') || document.getElementById('dataLeft');
+  if (!bodyEl) return;
+
   if (pageSlice.length === 0) {
-    document.getElementById('dataLeft').innerHTML = '<div class="empty p24 ta-center text-muted">未找到匹配条件的产品</div>';
+    bodyEl.innerHTML = `<div class="data-left-empty">${emptyStateHtml('search', '没有匹配的产品', q ? '换个关键词，或重置筛选条件后重试' : '当前筛选条件下没有产品，可重置筛选查看全部', '<button class="btn btn-xs btn-outline" data-on-click="dataResetFilters">重置筛选</button>')}</div>`;
     return;
   }
 
@@ -1291,23 +1371,61 @@ function dataRenderLeft() {
   let html = '';
   pageSlice.forEach(([sid, src]) => {
     const { freshness } = dataSourceFlags(src);
-    const freshBadge = freshness === 'new' ? ' <span class="badge badge-ok badge-xs">活跃</span>' : (freshness === 'lowfreq' ? ' <span class="badge badge-warn badge-xs">低频</span>' : (freshness === 'idle' ? ' <span class="badge badge-grey badge-xs">沉寂</span>' : ''));
+    const freshTip = freshness === 'new' ? '活跃：近 30 天内发布过升级包'
+      : (freshness === 'lowfreq' ? '低频：30 天～1 年内发布过升级包' : '沉寂：超过 1 年未发布或暂无数据');
     const cardId = 'dpc_' + sid;
     const treeBodyId = cardId + '_body';
     const prodName = src.display_name || src.name || String(sid);
-    html += `<div class="card mb10" id="${cardId}">
-      <div class="card-hd pointer" data-action="cardToggle" data-body-id="${treeBodyId}">
-        <span class="flex-1 min-w0 ellipsis" data-tip="${escHtml(prodName)}">${escHtml(prodName)}</span>
-        ${freshBadge && `<span class="ml-auto">${freshBadge}</span>`}
-        <button class="btn btn-xs btn-outline shrink0" data-on-click="dataCollectProduct" data-stop data-args='${_dataArgs(sid, src.name || sid)}' data-tip="立即采集此产品">采集</button>
+    const isSel = _dataSelectedSid != null && String(_dataSelectedSid) === String(sid);
+    html += `<div class="card data-prod${isSel ? ' card-selected' : ''}" id="${cardId}">
+      <div class="card-hd data-prod-hd pointer" data-action="cardToggle" data-body-id="${treeBodyId}">
+        <span class="tree-arrow data-prod-arrow">&#9658;</span>
+        <span class="flex-1 min-w0 ellipsis data-prod-name" data-tip="${escHtml(prodName)}">${escHtml(prodName)}</span>
+        <span class="data-prod-dot data-prod-dot-${freshness}" data-tip="${freshTip}"></span>
       </div>
-      <div class="card-bd pt0 hidden" id="${treeBodyId}" data-action="treeNode" data-card-hd="${cardId}_hd">
+      <div class="card-bd pt0 data-prod-bd hidden" id="${treeBodyId}">
         <div class="py8-4" id="${cardId}_tree" data-tree-sid="${escHtml(String(sid))}"></div>
       </div>
     </div>`;
   });
 
-  document.getElementById('dataLeft').innerHTML = html;
+  bodyEl.innerHTML = html;
+  if (_dataTreeQuery) _dataApplyTreeSearch();
+}
+
+// 树内筛选：命中较少时自动展开并高亮匹配节点；命中过多只保留产品列表，避免批量建树卡顿
+function _dataApplyTreeSearch() {
+  const q = _dataTreeQuery.toLowerCase();
+  const body = document.getElementById('dataLeftBody');
+  if (!q || !body) return;
+  const cards = body.querySelectorAll('.data-prod');
+  if (!cards.length || cards.length > 15) return;
+  let firstHit = null;
+  cards.forEach(card => {
+    const bd = card.querySelector('.data-prod-bd');
+    if (!bd) return;
+    _dataEnsureTree(bd);
+    bd.classList.remove('hidden');
+    const arrow = card.querySelector('.tree-arrow');
+    if (arrow) arrow.innerHTML = '&#9660;';
+    bd.querySelectorAll('.tree-node').forEach(node => {
+      const nm = node.querySelector('.tree-name');
+      const txt = nm ? nm.textContent : '';
+      if (!txt.toLowerCase().includes(q)) return;
+      node.classList.add('tree-match');
+      if (!firstHit) firstHit = node;
+      let parent = node.parentElement;
+      while (parent && !parent.classList.contains('card-bd')) {
+        if (parent.classList.contains('tree-children') && parent.classList.contains('hidden')) {
+          parent.classList.remove('hidden');
+          const ar = parent.previousElementSibling && parent.previousElementSibling.querySelector('.tree-arrow');
+          if (ar) ar.innerHTML = '&#9660;';
+        }
+        parent = parent.parentElement;
+      }
+    });
+  });
+  if (firstHit) firstHit.scrollIntoView({ block: 'nearest' });
 }
 
 // ── Tree toggle (inline onclick) ──
@@ -1403,6 +1521,7 @@ function dataTreeNodeClick(sid, chain, url, isLeaf, snapIds, node, verHint, pkgH
   // Update visual selection highlight
   document.querySelectorAll('.tree-node-selected').forEach(el => el.classList.remove('tree-node-selected'));
   node.classList.add('tree-node-selected');
+  _dataCloseLeftIfMobile();
 
   // Update card selected state
   document.querySelectorAll('.card-selected').forEach(el => el.classList.remove('card-selected'));

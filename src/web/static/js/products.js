@@ -360,13 +360,14 @@ function attach(node) {
 
     const icon = isPkg ? '&#128196;' : (hasChildren ? '&#128193;' : '&#128196;');
     const label = isPkg ? name : (MAP[name] || name);
-    const childCount = hasChildren ? ` <span class="disabled-11">(${children.length})</span>` : '';
+    const childCount = hasChildren ? ` <span class="tree-count">${children.length}</span>` : '';
     const snapCount = isPkg ? (
       snaps.length > 0
-        ? ` <span class="badge-xs-primary">${snaps.length}包</span>`
-        : ` <span class="badge-xs-danger">空</span>`
+        ? ` <span class="tree-count">${snaps.length}包</span>`
+        : ` <span class="tree-count tree-count-empty">空</span>`
     ) : '';
-    const freshBadge = (node.__freshness === 'new') ? ` <span class="badge-xs-success">活跃</span>` : (node.__freshness === 'lowfreq' ? ` <span class="badge-xs-warn">低频</span>` : (node.__freshness === 'idle' ? ` <span class="badge-xs-disabled">沉寂</span>` : ''));
+    const freshTip = node.__freshness === 'new' ? '活跃：近 30 天内有发布' : (node.__freshness === 'lowfreq' ? '低频：30 天～1 年内有发布' : '沉寂：超过 1 年未发布');
+    const freshBadge = node.__freshness ? ` <span class="tree-dot tree-dot-${node.__freshness}" data-tip="${freshTip}"></span>` : '';
     // Leaf-only release-hint icon (超期/疑似停更/未采到数据). Backend supplies it
     // per path; never shown on intermediate nodes and keeps 活跃/低频/沉寂 as-is.
     let hintBadge = '';
