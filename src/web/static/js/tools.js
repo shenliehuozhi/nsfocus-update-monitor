@@ -10,20 +10,23 @@ async function toolsPage(){
           <div class="tool-card" data-on-click="toolDiffRuleOpen">
             <div class="tool-ico">${icon('search')}</div>
             <div class="tool-title">IDPS 规则库 Diff</div>
-            <div class="tool-desc">输入 vendor portal 规则库链接 (限 IPS / IDS 产品), 实时拉取所有升级包, 选择任意 2 个版本对比新增 / 修改 / 删除的规则, 支持 CSV / xlsx 导出。</div>
+            <div class="tool-desc">输入绿盟升级站点规则库链接 (限 IPS / IDS 产品), 实时拉取所有升级包, 选择任意 2 个版本对比新增 / 修改 / 删除的规则, 支持 CSV / xlsx 导出。</div>
             <span class="tool-tag">IDPS · 规则库</span>
+            <div class="tool-cta">进入工具 ${icon('arrow')}</div>
           </div>
           <div class="tool-card" data-on-click="toolDiffWafOpen">
             <div class="tool-ico">${icon('shield')}</div>
             <div class="tool-title">WAF 规则库 Diff</div>
-            <div class="tool-desc">输入 vendor portal 规则库链接 (限 WAF 产品), 实时拉取所有升级包, 选择任意 2 个版本对比新增 / 修改 / 删除的规则, 支持 CSV / xlsx 导出。</div>
+            <div class="tool-desc">输入绿盟升级站点规则库链接 (限 WAF 产品), 实时拉取所有升级包, 选择任意 2 个版本对比新增 / 修改 / 删除的规则, 支持 CSV / xlsx 导出。</div>
             <span class="tool-tag">WAF · 规则库</span>
+            <div class="tool-cta">进入工具 ${icon('arrow')}</div>
           </div>
           <div class="tool-card" data-on-click="toolCveSearchOpen">
             <div class="tool-ico">${icon('search')}</div>
             <div class="tool-title">CVE 漏洞搜索</div>
             <div class="tool-desc">输入 CVE / CNVD 编号或漏洞关键词, 默认从已有数据库查询对应的防护规则库匹配情况 (产品、规则包版本、匹配证据); 也可手动选择产品或规则库路径缩小范围。</div>
             <span class="tool-tag">CVE · 防护规则库</span>
+            <div class="tool-cta">进入工具 ${icon('arrow')}</div>
           </div>
         </div>
       </div>
@@ -140,8 +143,8 @@ async function _toolDiffOpenImpl(title, placeholder, expectedKind){
           </div>
           <div id="rdResultGroups"></div>
           <div class="flex items-center gap8 mt14">
-            <button class="btn btn-primary" data-on-click="rdExport" data-args='${_dataArgs('xlsx')}'>📥 导出 xlsx</button>
-            <button class="btn btn-success" data-on-click="rdExport" data-args='${_dataArgs('csv')}'>📥 导出 CSV</button>
+            <button class="btn btn-primary" data-on-click="rdExport" data-args='${_dataArgs('xlsx')}'>${icon('download')} 导出 xlsx</button>
+            <button class="btn btn-success" data-on-click="rdExport" data-args='${_dataArgs('csv')}'>${icon('download')} 导出 CSV</button>
             <button class="btn btn-outline" data-on-click="rdExport" data-args='${_dataArgs('csv', true)}'>📋 复制 CSV 到剪贴板</button>
             <span class="rd-status" id="rdExportStatus"></span>
           </div>
@@ -337,7 +340,7 @@ function toolDiffToggleProduct(hdEl){
 async function rdFetch(force){
   force = !!force;
   const url = document.getElementById('rdUrl').value.trim();
-  if (!url) { rdToast('请输入 vendor portal 链接', 'error'); return; }
+  if (!url) { rdToast('请输入绿盟升级站点链接', 'error'); return; }
   // 2026-07-12 入口校验: 用户在 IDPS 入口粘 WAF URL (或反之) → 拒绝,引导切工具
   // 跟 rdUrlValidate 对称:嗅探 URL 路径决定 sniffKind
   const _isIpsPath = url.indexOf('/listNewipsDetail') >= 0;
@@ -488,7 +491,7 @@ async function rdUrlValidate(){
       const ageStr = age < 60 ? `${age}秒前` : age < 3600 ? `${Math.floor(age/60)}分钟前` : `${Math.floor(age/3600)}小时前`;
       baseHint = `<span class="text-success">📦 有 ${ageStr} 的本地缓存,点「提取」秒级返回;如需最新数据点「强制刷新」覆盖</span>`;
     } else {
-      baseHint = `<span class="text-muted">🌐 无缓存,提取时将实时拉取 vendor portal (约 2-5 秒)</span>`;
+      baseHint = `<span class="text-muted">${icon('refresh')} 无缓存，提取时将实时拉取绿盟升级站点（约 2-5 秒）</span>`;
     }
     // 链路径(可能有 0 条 = URL 不在已采集产品里,或多条 = 跨产品共用 URL)
     const matches = await chainPromise;
@@ -877,7 +880,7 @@ async function toolCveSearchOpen(){
         <div id="tcsSummary" class="flex items-center gap8 mt12 mb8"></div>
         <div id="tcsResult"></div>
         <div class="flex items-center gap8 mt14">
-          <button class="btn btn-success btn-sm" data-on-click="tcsExportCsv">📥 导出 CSV</button>
+          <button class="btn btn-success btn-sm" data-on-click="tcsExportCsv">${icon('download')} 导出 CSV</button>
           <span class="ml-auto muted-12" id="tcsPagerInfo"></span>
           <button class="btn btn-outline btn-sm" id="tcsPrevBtn" data-on-click="tcsGoPage" data-args='${_dataArgs(-1)}'>上一页</button>
           <button class="btn btn-outline btn-sm" id="tcsNextBtn" data-on-click="tcsGoPage" data-args='${_dataArgs(1)}'>下一页</button>
@@ -1075,7 +1078,7 @@ function _tcsMatchTableHtml(it){
   return `<div class="tcs-match-tip muted-11 mb6">点击任意一行展开 / 收起该升级包的规则描述详情</div>
     <div class="obs-scroll"><table class="cve-table tcs-match-table">
     <thead><tr><th>产品 / 包分类</th><th>升级包类型</th><th>版本 / 发布</th><th>文件名</th><th>匹配证据</th><th class="ta-right">置信度</th></tr></thead>
-    <tbody>${rows || '<tr><td colspan="6" class="empty">该 CVE 暂无明细记录</td></tr>'}</tbody>
+    <tbody>${rows || `<tr><td colspan="6" class="empty">${emptyStateHtml('search','该 CVE 暂无明细记录','当前筛选条件下未找到对应的规则包明细，可调整关键词或清除筛选')}</td></tr>`}</tbody>
   </table></div>`;
 }
 

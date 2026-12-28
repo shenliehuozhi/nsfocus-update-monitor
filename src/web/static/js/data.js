@@ -1657,18 +1657,8 @@ function dataRenderRight(sch, p, info) {
   if (rows.length === 0) {
     const _hasCond = !!(_dataQuery || _dataFilters.urgency || ['has_new','has_rb','empty'].some(k => _dataFilters[k]));
     const _emptyHtml = _hasCond
-      ? `<div class="empty-state">
-           <div class="empty-state-icon">${icon('search')}</div>
-           <div class="empty-state-title">没有符合当前条件的升级包</div>
-           <div class="empty-state-desc">可清空筛选条件或换一个关键词重新查找</div>
-           <button class="btn btn-xs btn-primary" data-on-click="dataResetFilters">重置筛选</button>
-         </div>`
-      : `<div class="empty-state">
-           <div class="empty-state-icon">${icon('database')}</div>
-           <div class="empty-state-title">当前节点暂无升级包</div>
-           <div class="empty-state-desc">在左侧选择「产品 → 包类型节点」，点击「采集」获取升级包，再点击列表行查看详情</div>
-           <button class="btn btn-xs btn-outline" data-on-click="dataClearFilter">返回全部产品</button>
-         </div>`;
+      ? emptyStateHtml('search','没有符合当前条件的升级包','可清空筛选条件或换一个关键词重新查找','<button class="btn btn-xs btn-primary" data-on-click="dataResetFilters">重置筛选</button>')
+      : emptyStateHtml('database','当前节点暂无升级包','在左侧选择「产品 → 包类型节点」，点击「采集」获取升级包，再点击列表行查看详情','<button class="btn btn-xs btn-outline" data-on-click="dataClearFilter">返回全部产品</button>');
     document.getElementById('dataRight').innerHTML = _emptyHtml;
     document.getElementById('dataPager').innerHTML = '';
     return;

@@ -51,8 +51,30 @@ function _handleUnauthorized(){
   }).catch(e=>{console.error('API error:',e);return {code:-1,message:e.message||'网络错误'};});
 }
 
-function toast(m,s='success'){
-  const e=document.createElement('div');e.className=`toast toast-${s}`;e.textContent=m;document.body.appendChild(e);setTimeout(()=>e.remove(),4000);
+// 统一三段式空态：线性图标 + 一句说明（这是什么/为什么空）+ 下一步主行动
+function emptyStateHtml(iconName, title, desc, actionHtml=''){
+  return `<div class="empty-state">
+    <div class="empty-state-icon">${icon(iconName||'info')}</div>
+    <div class="empty-state-title">${escHtml(title)}</div>
+    <div class="empty-state-desc">${escHtml(desc)}</div>
+    ${actionHtml||''}
+  </div>`;
+}
+
+function toast(m,s='success',ms=4000){
+  // 限制堆叠：最多同时 3 条，新提示到达时先收起最早的，避免遮挡画面
+  const old=document.querySelectorAll('.toast');
+  for(let i=0;i<old.length-2;i++){if(old[i]._toastClose)old[i]._toastClose();else old[i].remove();}
+  const e=document.createElement('div');e.className=`toast toast-${s}`;
+  const txt=document.createElement('span');txt.className='toast-msg';txt.textContent=m;
+  const x=document.createElement('button');x.type='button';x.className='toast-close';x.setAttribute('aria-label','关闭提示');x.textContent='×';
+  let timer=null;
+  const close=()=>{if(timer)clearTimeout(timer);e.remove();};
+  e._toastClose=close;
+  x.addEventListener('click',close);
+  e.appendChild(txt);e.appendChild(x);
+  document.body.appendChild(e);
+  timer=setTimeout(close,ms);
 }
 
 function escHtml(s){
@@ -115,6 +137,22 @@ function _actRun(el,ev){
       }
     }
   });
+});
+
+// ESC 关闭最上层弹窗（下拉展开时由 _dd.pop 分支优先处理并阻止冒泡）
+document.addEventListener('keydown', e => {
+  if(e.key !== 'Escape') return;
+  const disc=document.getElementById('_discConfirmBox-overlay');
+  if(disc){ if(typeof closeDiscConfirm==='function')closeDiscConfirm(); else disc.remove(); return; }
+  const modals=[...document.querySelectorAll('.overlay-1000,.modal-overlay,.overlay-998,.confirm-modal.active,#chModalWrap,#cModalWrap')]
+    .filter(el=>getComputedStyle(el).display!=='none');
+  const top=modals[modals.length-1];
+  if(!top) return;
+  if(top.getAttribute('data-on-click')==='closeModal' && typeof closeModal==='function'){
+    let id='';try{id=JSON.parse(top.getAttribute('data-args')||'[]')[0]||'';}catch(_){}
+    if(id){closeModal(id);return;}
+  }
+  top.remove();
 });
 
 // 常用小动作（复杂内联表达式的等价实现）
@@ -411,7 +449,7 @@ document.addEventListener('click', e => {
 
 document.addEventListener('keydown', e => {
   if(!_dd.pop) return;             // 未展开时键盘完全交给原生 select
-  if(e.key === 'Escape'){ e.preventDefault(); const s = _dd.sel; ddClose(); if(s && s.isConnected) s.focus(); }
+  if(e.key === 'Escape'){ e.preventDefault(); e.stopImmediatePropagation(); const s = _dd.sel; ddClose(); if(s && s.isConnected) s.focus(); }
   else if(e.key === 'ArrowDown'){ e.preventDefault(); _dd.idx = Math.min(_dd.idx + 1, _dd.pop.children.length - 1); _ddMark(); }
   else if(e.key === 'ArrowUp'){ e.preventDefault(); _dd.idx = Math.max(_dd.idx - 1, 0); _ddMark(); }
   else if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); ddPick(_dd.idx); }

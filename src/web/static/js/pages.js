@@ -124,7 +124,7 @@ async function sessions(){
     </div>
   </div>
 
-  <div class="tbl-scroll"><table class="tbl-ses"><tr><th>ID</th><th>类型</th><th data-tip="活跃=可用且心跳正常 | 失效=已过期或被污染 | 未知=从未验证">状态 ↕</th><th data-tip="正常=心跳OK | 过期=302跳转/失效 | 污染=访问过虚拟化上传页面，上下文被Vm格式干扰 | 错误=网络问题">心跳 ↕</th><th>最近心跳</th><th>次数</th><th>最后有效</th><th>过期</th><th>操作</th></tr>${rows||'<tr><td colspan="9" class="empty">暂无</td></tr>'}</table></div></div></div>
+  <div class="tbl-scroll"><table class="tbl-ses"><tr><th>ID</th><th>类型</th><th data-tip="活跃=可用且心跳正常 | 失效=已过期或被污染 | 未知=从未验证">状态 ↕</th><th data-tip="正常=心跳OK | 过期=302跳转/失效 | 污染=访问过虚拟化上传页面，上下文被Vm格式干扰 | 错误=网络问题">心跳 ↕</th><th>最近心跳</th><th>次数</th><th>最后有效</th><th>过期</th><th>操作</th></tr>${rows||`<tr><td colspan="9" class="empty">${emptyStateHtml('key','暂无 Session','Session 是访问绿盟升级站点的登录凭证，添加后才能采集升级包清单','<button class="btn btn-xs btn-primary" data-on-click="openAddSesModal">+ 添加 Session</button>')}</td></tr>`}</table></div></div></div>
   <div id="hbModal"></div>`;}
 window._sesPurpose='collect';window._sesMode='standard';
 
@@ -286,7 +286,7 @@ async function showHbHistory(sid){
     <div class="overlay-998" data-on-click="_clearHtmlById" data-self data-args='${_dataArgs('hbModal')}'>
       <div class="card modal-card-600" >
         <div class="card-hd">💓 心跳历史 — Session #${sid} <button class="btn btn-xs btn-outline ml-auto" data-on-click="_clearHtmlById" data-args='${_dataArgs('hbModal')}'>关闭</button></div>
-        <div class="card-bd pt0"><table><tr><th>时间</th><th>状态</th><th>延迟</th><th>说明</th></tr>${rows||'<tr><td colspan="4" class="empty">暂无心跳记录</td></tr>'}</table></div>
+        <div class="card-bd pt0"><table><tr><th>时间</th><th>状态</th><th>延迟</th><th>说明</th></tr>${rows||`<tr><td colspan="4" class="empty">${emptyStateHtml('activity','暂无心跳记录','点击 Session 列表的「验证」或执行定时心跳后，检测结果会显示在这里')}</td></tr>`}</table></div>
       </div>
     </div>`;
 }
@@ -302,9 +302,10 @@ let rows=chList.map(c=>{let extra='';if(c.type==='email'&&c.config){extra=`<br><
   const testLogBtn=`<button class="btn btn-xs btn-outline" data-on-click="showTestLog" data-args='${_dataArgs(c.id, c.name)}'>📋 日志</button>`;
   return `<tr><td class="muted-12-w50">${c.id}</td><td>${escHtml(c.name)}${extra}</td><td>${chTypeChip(c.type)}</td><td><span class="badge badge-${c.is_active?'ok':'err'}">${c.is_active?'启用':'停用'}</span></td><td><button class="btn btn-xs btn-outline" data-on-click="openChModal" data-args='${_dataArgs(c.id)}'>编辑</button> <button class="btn btn-xs btn-success" data-on-click="testCh" data-args='${_dataArgs(c.id, c.type)}'>测试</button> ${testLogBtn} <button class="btn btn-xs btn-outline" data-on-click="delCh" data-args='${_dataArgs(c.id)}'>删除</button></td></tr>`;}).join('');
   if(navStale(_seq))return;
-  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">${icon('send')}通知渠道 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openChModal">+ 添加渠道</button></div><div class="card-bd"><div class="tbl-scroll"><table class="tbl-ch"><tr><th class="w50">ID</th><th>名称</th><th>类型</th><th>状态</th><th>操作</th></tr>${rows||'<tr><td colspan="5" class="empty">暂无渠道</td></tr>'}</table></div></div></div>`;}
+  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">${icon('send')}通知渠道 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openChModal">+ 添加渠道</button></div><div class="card-bd"><div class="tbl-scroll"><table class="tbl-ch"><tr><th class="w50">ID</th><th>名称</th><th>类型</th><th>状态</th><th>操作</th></tr>${rows||`<tr><td colspan="5" class="empty">${emptyStateHtml('send','暂无通知渠道','配置邮件 / 钉钉 / 企微 / 飞书渠道后，订阅规则才能把升级包推送给客户','<button class="btn btn-xs btn-primary" data-on-click="openChModal">+ 添加渠道</button>')}</td></tr>`}</table></div></div></div>`;}
 function chTypeCh(){
   const t=document.getElementById('cht').value,d=document.getElementById('chcfg');
+  const _leave=editingChId?'留空则不修改':'留空则不设置';
   d.innerHTML=t==='email'?`
     <div class="cfg-row">
       <div class="form-group">
@@ -335,8 +336,8 @@ function chTypeCh(){
       </div>
     </div>
     <div class="cfg-row">
-      <div class="form-group"><label>用户</label><input id="su" placeholder="user@example.com"></div>
-      <div class="form-group"><label>密码</label><input id="sw" type="password" placeholder="留空则不修改"></div>
+      <div class="form-group"><label class="req">用户</label><input id="su" placeholder="完整邮箱，如 user@example.com"></div>
+      <div class="form-group"><label>密码</label><input id="sw" type="password" placeholder="${_leave}（可选）"></div>
     </div>
     <p class="cfg-hint mt-neg6 text-amber-dark">⚠️ 用户名必须填写完整邮箱地址(含 @domain 后缀),SMTP 服务器会用它作为登录账号和发件人。</p>
     <p id="emailTmplHint" class="cfg-hint mt-neg6 text-gray-muted"></p>
@@ -349,8 +350,8 @@ function chTypeCh(){
       <div class="form-group"><label>每天上限 <span class="muted-10">0=不限</span></label><input id="sed" type="number" value="0" min="0"></div>
     </div>
   ` : t==='dingtalk' ? `
-    <div class="form-group"><label>Webhook URL</label><input id="cw" placeholder="https://oapi.dingtalk.com/robot/send?access_token=xxx"></div>
-    <div class="form-group"><label>Secret (加签密钥 - 可选)</label><input id="cs" placeholder="留空则不修改;后台启用加签时必填"></div>
+    <div class="form-group"><label class="req">Webhook URL</label><input id="cw" placeholder="https://oapi.dingtalk.com/robot/send?access_token=xxx"></div>
+    <div class="form-group"><label>Secret (加签密钥 - 可选)</label><input id="cs" placeholder="${_leave}；后台启用加签时必填"></div>
     <p class="cfg-hint warn-strong">🔐 钉钉机器人后台的安全设置 <strong>3 选 1,推荐选「加签」</strong></p>
     <p class="cfg-hint cfg-note">
       钉钉的 Secret 是<strong>可选字段</strong>:
@@ -369,8 +370,8 @@ function chTypeCh(){
       「加签」或「IP 白名单」中的一种。
     </p>
   ` : t==='feishu' ? `
-    <div class="form-group"><label>Webhook URL</label><input id="cw" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/xxx"></div>
-    <div class="form-group"><label>Secret (签名校验密钥 - 可选)</label><input id="cs" placeholder="留空则不修改;后台启用签名校验时必填"></div>
+    <div class="form-group"><label class="req">Webhook URL</label><input id="cw" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/xxx"></div>
+    <div class="form-group"><label>Secret (签名校验密钥 - 可选)</label><input id="cs" placeholder="${_leave}；后台启用签名校验时必填"></div>
     <p class="cfg-hint warn-strong">🔐 飞书机器人后台的安全设置 <strong>3 选 1,推荐选「签名校验」</strong></p>
     <p class="cfg-hint cfg-note">
       飞书的 Secret 是<strong>可选字段</strong>:
@@ -389,8 +390,8 @@ function chTypeCh(){
       「签名校验」或「IP 白名单」中的一种。
     </p>
   ` : `
-    <div class="form-group"><label>Webhook URL</label><input id="cw" placeholder="留空则不修改"></div>
-    <div class="form-group"><label>Secret (可选)</label><input id="cs" placeholder="留空则不修改"></div>
+    <div class="form-group"><label class="req">Webhook URL</label><input id="cw" placeholder="新增时必填（https://…）；编辑时留空则不修改"></div>
+    <div class="form-group"><label>Secret (可选)</label><input id="cs" placeholder="${_leave}"></div>
     <p class="cfg-hint cfg-note">企业微信机器人为可选,后台有密钥就填,没有就留空。当前<strong>不要配置 Secret</strong>(字段为预留位,本项目<strong>未实现</strong>企业微信机器人加签验签;企业微信机器人相比钉钉暂无强制安全设置,无需此密钥)。</p>
   `;
   // Reset template selection when channel type changes
@@ -454,7 +455,7 @@ function openChModal(id){
   const typeOptionsHtml=['wecom','dingtalk','feishu','apprise','email'].map(t=>{
     return `<div class="ch-type-option picker-box" data-t="${t}" data-on-click="selectChType" data-args='${_dataArgs(t)}'>${chTypeChip(t)}</div>`;
   }).join('');
-  const formHtml=`<div class="grid2"><div class="form-group"><label>名称</label><input id="chn"></div><div class="form-group"><label>类型</label><div class="pos-rel" id="chTypeDropdown"><div class="pointer min-h22" id="chTypeCurrent" data-on-click="toggleChTypeDropdown"></div><div id="chTypeMenu" class="ch-type-menu hidden">${typeOptionsHtml}</div><input type="hidden" id="cht" value="wecom"></div></div></div><div id="chcfg"></div>`;
+  const formHtml=`<div class="grid2"><div class="form-group"><label class="req">名称</label><input id="chn" placeholder="如：客户 A 群机器人"></div><div class="form-group"><label>类型</label><div class="pos-rel" id="chTypeDropdown"><div class="pointer min-h22" id="chTypeCurrent" data-on-click="toggleChTypeDropdown"></div><div id="chTypeMenu" class="ch-type-menu hidden">${typeOptionsHtml}</div><input type="hidden" id="cht" value="wecom"></div></div></div><div id="chcfg"></div>`;
   const modal=document.createElement('div');
   modal.id='chModalWrap';
   modal.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.4);z-index:998;display:flex;align-items:center;justify-content:center';
@@ -550,6 +551,10 @@ async function saveCh(){
     if(wu&&_origChConfig.webhook_url&&wu===_maskWebhook(_origChConfig.webhook_url))wu=_origChConfig.webhook_url;
     c={webhook_url:wu||(_origChConfig.webhook_url||''),secret:document.getElementById('cs')?.value||(_origChConfig.secret||'')}
   }
+  if(!editingChId){
+    if(!c.webhook_url){toast('Webhook URL 必填，请填写机器人地址','error');return;}
+    if(!/^https?:\/\//i.test(c.webhook_url)){toast('Webhook URL 需以 http:// 或 https:// 开头','error');return;}
+  }
   let r;
   if(editingChId){r=await api('/channels/'+editingChId,{method:'PUT',body:JSON.stringify({name:n,config:c,email_hourly_limit:eh,email_daily_limit:ed})})}
   else{r=await api('/channels',{method:'POST',body:JSON.stringify({name:n,type:t,config:c,email_hourly_limit:eh,email_daily_limit:ed})})}
@@ -608,7 +613,7 @@ async function customers(){
 
   let rows=list.map(c=>`<tr><td class="muted-12-w50" data-label="ID">${c.id}</td><td data-label="名称">${esc(c.name)}</td><td data-label="公司">${esc(c.company||'')}</td><td data-label="邮箱">${esc(c.email||'')}</td><td class="fs11" data-label="产品/版本">${escHtml((c.owned_products||[]).map(_assetLabel).join(', '))}</td><td class="nowrap-11" data-label="推送/成功率">${_custPushCell(c.id)}</td><td data-label="附件">${c.attachment_max_mb?'<span class="muted-11">附件≤'+c.attachment_max_mb+'MB</span>':''}</td><td class="cust-ops" data-label=""><button class="btn btn-xs btn-outline" data-on-click="openSvcReport" data-args='${_dataArgs(c.id, c.name)}'>报告</button> <button class="btn btn-xs btn-outline" data-on-click="openCModal" data-args='${_dataArgs(c.id, c.name, c.company||'', c.email||'', c.phone||'', c.owned_products||[], c.attachment_max_mb||0)}'>编辑</button> <button class="btn btn-danger btn-xs" data-on-click="delC" data-args='${_dataArgs(c.id)}'>删除</button></td></tr>`).join('');
   if(navStale(_seq))return;
-  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">${icon('users')}客户 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openCModal">+ 添加客户</button></div><div class="card-bd"><div class="tbl-scroll"><table class="tbl-cust"><tr><th class="w50">ID</th><th>名称</th><th>公司</th><th>邮箱</th><th>产品 / 版本</th><th>推送 / 成功率（近30天）</th><th>附件</th><th>操作</th></tr>${rows||'<tr><td colspan="8" class="empty">暂无</td></tr>'}</table></div></div></div>`;}
+  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">${icon('users')}客户 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openCModal">+ 添加客户</button></div><div class="card-bd"><div class="tbl-scroll"><table class="tbl-cust"><tr><th class="w50">ID</th><th>名称</th><th>公司</th><th>邮箱</th><th>产品 / 版本</th><th>推送 / 成功率（近30天）</th><th>附件</th><th>操作</th></tr>${rows||`<tr><td colspan="8" class="empty">${emptyStateHtml('users','暂无客户','录入客户名称、邮箱与持有产品后，即可创建订阅规则并推送升级包','<button class="btn btn-xs btn-primary" data-on-click="openCModal">+ 添加客户</button>')}</td></tr>`}</table></div></div></div>`;}
 
 let _custPushStats=null;
 function _custPushCell(cid){
@@ -728,7 +733,7 @@ function openCModal(id,n,co,em,ph,pr,attMb){
   modal.id='cModalWrap';
   modal.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.4);z-index:998;display:flex;align-items:center;justify-content:center';
   modal.onclick=function(e){if(e.target===this)this.remove();};
-  modal.innerHTML=`<div class="card modal-card-760"><div class="card-hd">${id?'编辑客户':'添加客户'} <button data-on-click="_removeClosestId" class="icon-btn">×</button></div><div class="card-bd p16"><input type="hidden" id="cid"><div class="grid2"><div class="form-group"><label class="req">名称</label><input id="cnm" required></div><div class="form-group"><label class="req">公司</label><input id="ccm" required></div></div><div class="grid2"><div class="form-group"><label class="req">邮箱</label><input id="cem" required></div><div class="form-group"><label>电话</label><input id="cph"></div></div><div class="grid2"><div class="form-group"><label>附件大小限制 (MB) <span class="muted-11-400">0=使用全局设置</span></label><input id="camb" type="number" min="0" max="50" value="0"></div><div class="form-group"></div></div><div class="form-group"><label>持有产品 / 当前版本</label><div id="cvars" class="cvar-list"></div><button class="btn btn-xs btn-outline mt8" data-on-click="openCVarPicker">+ 添加产品</button></div><div class="modal-form-actions"><button class="btn btn-outline" data-on-click="_removeById" data-args='${_dataArgs('cModalWrap')}'>取消</button><button class="btn btn-primary" data-on-click="saveC">保存</button></div></div></div>`;
+  modal.innerHTML=`<div class="card modal-card-760"><div class="card-hd">${id?'编辑客户':'添加客户'} <button data-on-click="_removeClosestId" class="icon-btn">×</button></div><div class="card-bd p16"><input type="hidden" id="cid"><div class="grid2"><div class="form-group"><label class="req">名称</label><input id="cnm" required></div><div class="form-group"><label class="req">公司</label><input id="ccm" required></div></div><div class="grid2"><div class="form-group"><label class="req">邮箱</label><input id="cem" type="email" placeholder="如：name@company.com" required></div><div class="form-group"><label>电话</label><input id="cph" placeholder="如：138-0000-0000（可选）"></div></div><div class="grid2"><div class="form-group"><label>附件大小限制 (MB) <span class="muted-11-400">0=使用全局设置</span></label><input id="camb" type="number" min="0" max="50" value="0"></div><div class="form-group"></div></div><div class="form-group"><label>持有产品 / 当前版本</label><div id="cvars" class="cvar-list"></div><button class="btn btn-xs btn-outline mt8" data-on-click="openCVarPicker">+ 添加产品</button></div><div class="modal-form-actions"><button class="btn btn-outline" data-on-click="_removeById" data-args='${_dataArgs('cModalWrap')}'>取消</button><button class="btn btn-primary" data-on-click="saveC">保存</button></div></div></div>`;
   document.body.appendChild(modal);
   document.getElementById('cid').value=id||'';
   document.getElementById('cnm').value=n||'';
@@ -752,8 +757,9 @@ async function saveC(){
   const nm=document.getElementById('cnm').value.trim(),cm=document.getElementById('ccm').value.trim(),em=document.getElementById('cem').value.trim(),ph=document.getElementById('cph').value.trim();
   if(!nm)return toast('名称必填','error');
   if(!cm)return toast('公司必填','error');
-  if(!em)return toast('邮箱必填','error');
-  if(!/^[^@]+@[^@]+$/.test(em))return toast('邮箱格式错误','error');
+  if(!em)return toast('邮箱必填，例如 name@company.com','error');
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em))return toast('邮箱格式错误，请填写完整地址（如 name@company.com）','error');
+  if(ph && !/^[0-9\s+()-]{6,20}$/.test(ph))return toast('电话格式错误，仅支持数字、空格、+、-、括号','error');
   const prods=_cvarRows.map(r=>({product:r.product,version:r.version||''}));
   const amb=parseInt(document.getElementById('camb').value)||0;
   const d={name:esc(nm),company:esc(cm),email:esc(em),phone:esc(ph),owned_products:prods,attachment_max_mb:amb};
@@ -996,7 +1002,7 @@ let rows=rules.map(r=>{let f=r.filter_conditions||{};let digestLabel={'weekly':'
         ? '首次采集正在进行中：请等本轮采集完成后再创建订阅规则，否则会把全部存量包当作新增批量推送。'
         : '尚未完成首次采集：现在创建订阅规则，会把首轮采集到的全部存量包当作新增一次性推送。请先执行一次全量采集，等待完成后再创建规则。'}</div><button class="btn btn-xs btn-outline shrink0" data-on-click="showPage" data-args='${_dataArgs('data')}'>前往采集数据</button></div>`
     : '';
-  document.getElementById('app').innerHTML=`${firstCollectBanner}<div class="card"><div class="card-hd">${icon('list')}订阅规则 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openRModal">+ 创建规则</button></div><div class="card-bd"><div class="tbl-scroll"><table class="table-fixed w-full rule-tbl"><thead><tr><th class="w44">ID</th><th class="w76">状态</th><th class="w130">名称</th><th class="w120">客户 / 收件人</th><th class="w226">通知对象</th><th>订阅条件</th><th class="w94" data-tip="近 30 天命中次数与最近推送时间">命中 / 最近</th><th class="w52">推送</th><th class="w96">通知模板</th><th class="w86">有效期</th><th class="w96">操作</th></tr></thead><tbody>${rows||'<tr><td colspan="11" class="empty">暂无规则</td></tr>'}</tbody></table></div></div>`;
+  document.getElementById('app').innerHTML=`${firstCollectBanner}<div class="card"><div class="card-hd">${icon('list')}订阅规则 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openRModal">+ 创建规则</button></div><div class="card-bd"><div class="tbl-scroll"><table class="table-fixed w-full rule-tbl"><thead><tr><th class="w44">ID</th><th class="w76">状态</th><th class="w130">名称</th><th class="w120">客户 / 收件人</th><th class="w226">通知对象</th><th>订阅条件</th><th class="w94" data-tip="近 30 天命中次数与最近推送时间">命中 / 最近</th><th class="w52">推送</th><th class="w96">通知模板</th><th class="w86">有效期</th><th class="w96">操作</th></tr></thead><tbody>${rows||`<tr><td colspan="11" class="empty">${emptyStateHtml('list','暂无订阅规则','创建订阅规则，把客户关注的产品/包类型与通知渠道关联起来','<button class="btn btn-xs btn-primary" data-on-click="openRModal">+ 创建规则</button>')}</td></tr>`}</tbody></table></div></div>`;
 
   window._custs=list;window._chOpts=chOpts;window._chData=channels;}
 
