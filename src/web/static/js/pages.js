@@ -733,7 +733,7 @@ function openCModal(id,n,co,em,ph,pr,attMb){
   modal.id='cModalWrap';
   modal.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.4);z-index:998;display:flex;align-items:center;justify-content:center';
   modal.onclick=function(e){if(e.target===this)this.remove();};
-  modal.innerHTML=`<div class="card modal-card-760"><div class="card-hd">${id?'编辑客户':'添加客户'} <button data-on-click="_removeClosestId" class="icon-btn">×</button></div><div class="card-bd p16"><input type="hidden" id="cid"><div class="grid2"><div class="form-group"><label class="req">名称</label><input id="cnm" required></div><div class="form-group"><label class="req">公司</label><input id="ccm" required></div></div><div class="grid2"><div class="form-group"><label class="req">邮箱</label><input id="cem" type="email" placeholder="如：name@company.com" required></div><div class="form-group"><label>电话</label><input id="cph" placeholder="如：138-0000-0000（可选）"></div></div><div class="grid2"><div class="form-group"><label>附件大小限制 (MB) <span class="muted-11-400">0=使用全局设置</span></label><input id="camb" type="number" min="0" max="50" value="0"></div><div class="form-group"></div></div><div class="form-group"><label>持有产品 / 当前版本</label><div id="cvars" class="cvar-list"></div><button class="btn btn-xs btn-outline mt8" data-on-click="openCVarPicker">+ 添加产品</button></div><div class="modal-form-actions"><button class="btn btn-outline" data-on-click="_removeById" data-args='${_dataArgs('cModalWrap')}'>取消</button><button class="btn btn-primary" data-on-click="saveC">保存</button></div></div></div>`;
+  modal.innerHTML=`<div class="card modal-card-760"><div class="card-hd">${id?'编辑客户':'添加客户'} <button data-on-click="_removeClosestId" class="icon-btn">×</button></div><div class="card-bd p16"><input type="hidden" id="cid"><div class="grid2"><div class="form-group"><label class="req">名称</label><input id="cnm" required></div><div class="form-group"><label class="req">公司</label><input id="ccm" required></div></div><div class="grid2"><div class="form-group"><label class="req">邮箱</label><input id="cem" type="email" placeholder="如：name@company.com" required></div><div class="form-group"><label>电话</label><input id="cph" placeholder="如：138-0000-0000（可选）"></div></div><div class="grid2"><div class="form-group"><label>附件大小限制 (MB) <span class="muted-11-400">0=使用全局设置</span></label><input id="camb" type="number" min="0" max="100" value="0"><p class="cfg-hint">最高 100 MB；超过 100 MB 的包禁止附加附件，仅提供下载链接</p></div><div class="form-group"></div></div><div class="form-group"><label>持有产品 / 当前版本</label><div id="cvars" class="cvar-list"></div><button class="btn btn-xs btn-outline mt8" data-on-click="openCVarPicker">+ 添加产品</button></div><div class="modal-form-actions"><button class="btn btn-outline" data-on-click="_removeById" data-args='${_dataArgs('cModalWrap')}'>取消</button><button class="btn btn-primary" data-on-click="saveC">保存</button></div></div></div>`;
   document.body.appendChild(modal);
   document.getElementById('cid').value=id||'';
   document.getElementById('cnm').value=n||'';
@@ -762,6 +762,7 @@ async function saveC(){
   if(ph && !/^[0-9\s+()-]{6,20}$/.test(ph))return toast('电话格式错误，仅支持数字、空格、+、-、括号','error');
   const prods=_cvarRows.map(r=>({product:r.product,version:r.version||''}));
   const amb=parseInt(document.getElementById('camb').value)||0;
+  if(amb<0||amb>100)return toast('附件大小限制范围为 0–100 MB（0=使用全局设置，100 MB 为硬上限）','error');
   const d={name:esc(nm),company:esc(cm),email:esc(em),phone:esc(ph),owned_products:prods,attachment_max_mb:amb};
   const r=id?await api('/customers/'+id,{method:'PUT',body:JSON.stringify(d)}):await api('/customers',{method:'POST',body:JSON.stringify(d)});
   if(r.code===0){toast('已保存');document.getElementById('cModalWrap')?.remove();customers();}else toast(r.message,'error');
@@ -1759,6 +1760,9 @@ function _commitEmailDraft(){
   return addEmailRecipient();
 }
 function onEmailAttachChange(el){
+  const v=parseInt(el.value,10);
+  if(!isNaN(v)&&v>100){el.value='100';toast('附件上限最高 100 MB，已自动调整为 100 MB','warn');}
+  else if(!isNaN(v)&&v<0){el.value='0';}
   window._emailAttach=el.value;
 }
 function removeEmailRecipient(addr){
@@ -1784,6 +1788,8 @@ function validateNotifyTargets(){
   if(!sel.length)return '请至少选择一个机器人渠道或邮箱渠道';
   if(recips.length&&!emailSenders.length)return '已填写收件邮箱，请选择至少一个邮箱发件渠道';
   if(!recips.length&&emailSenders.length&&!_customerEmail())return '请填写收件邮箱（客户档案未配置邮箱）';
+  const attachMb=parseInt(window._emailAttach)||0;
+  if(emailSenders.length&&(attachMb<0||attachMb>100))return '附件大小上限需在 0–100 MB 之间（0=跟随客户档案 / 全局默认）';
   return '';
 }
 
@@ -1842,7 +1848,8 @@ function onChanTplChange(cid,val){
 // ── 通知模板预览（订阅规则 · 机器人渠道模板选择）────────────────────
 // 用内置样例消息走后端真实渲染路径（钉钉染色 / 企微分片 / 飞书 post 富文本），
 // 弹窗内可切换 A/B/C/D 模板与超长样例，点击「应用此模板」才写回规则渠道配置。
-const _TPL_PV_CH_LABEL={dingtalk:'钉钉机器人',wecom:'企业微信机器人',feishu:'飞书机器人'};
+const _TPL_PV_CH_LABEL={dingtalk:'钉钉机器人',wecom:'企业微信机器人',feishu:'飞书机器人',email:'邮件通知'};
+const _EMAIL_PV_ATTACH_SIZES=[[8,'8 MB · 小附件'],[45,'45 MB · 中等附件'],[120,'120 MB · 超硬上限']];
 const _TPL_PV_FONT_TONE={'#1689ed':'blue','#ff8800':'orange','#f5454a':'red','#ff4d4f':'red','#c27800':'label'};
 let _tplPreviewState=null;
 
@@ -1896,12 +1903,19 @@ function _tplPvTabsHtml(chType,current){
     return `<button type="button" class="tpl-pv-tab${v===current?' active':''}" data-tpl="${v}" data-on-click="tplPreviewPick" data-args='${_dataArgs('$el')}'>${escHtml(m.key+' · '+m.name)}</button>`;
   }).join('');
 }
+function _tplPvAttachTabsHtml(currentMb){
+  return _EMAIL_PV_ATTACH_SIZES.map(([mb,label])=>
+    `<button type="button" class="tpl-pv-tab${Number(currentMb)===mb?' active':''}" data-attach="${mb}" data-on-click="tplPreviewPickAttach" data-args='${_dataArgs('$el')}'>${escHtml(label)}</button>`
+  ).join('');
+}
 function _renderTplPvShell(ch){
   const st=_tplPreviewState;
   let m=document.getElementById('tplPreviewModal');
   if(!m){m=document.createElement('div');m.id='tplPreviewModal';document.body.appendChild(m);}
+  const isEmail=ch.type==='email';
   const chan=_TPL_PV_CH_LABEL[ch.type]||ch.type;
-  const tabsHtml=_tplPvTabsHtml(ch.type,st.template);
+  const tabsHtml=isEmail?_tplPvAttachTabsHtml(st.attachMb):_tplPvTabsHtml(ch.type,st.template);
+  const footHint=isEmail?'预览为真实渲染结果，不会实际发送；切换附件大小可预览不同形态':'切换模板仅预览，点击右侧按钮才会写入规则';
   m.innerHTML=`<div class="modal-overlay tpl-pv-overlay" data-on-click="closeTplPreview" data-self>
     <div class="card tpl-pv-card">
       <div class="card-hd">👁 通知模板预览<span class="tpl-pv-chan">${escHtml(chan)}${ch.name?' · '+escHtml(ch.name):''}</span><button type="button" class="icon-btn" data-on-click="closeTplPreview">×</button></div>
@@ -1915,17 +1929,27 @@ function _renderTplPvShell(ch){
         <div class="tpl-pv-hints" id="tplPvHints"></div>
       </div>
       <div class="tpl-pv-actions">
-        <span class="muted-11">切换模板仅预览，点击右侧按钮才会写入规则</span>
+        <span class="muted-11">${footHint}</span>
         <button type="button" class="btn btn-sm btn-outline ml-auto" data-on-click="closeTplPreview">关闭</button>
-        <button type="button" class="btn btn-sm btn-primary" data-on-click="tplPreviewApply">应用此模板</button>
+        ${isEmail?'':'<button type="button" class="btn btn-sm btn-primary" data-on-click="tplPreviewApply">应用此模板</button>'}
       </div>
     </div>
   </div>`;
 }
+async function openEmailTplPreview(){
+  let limit=parseInt(window._emailAttach)||parseInt(window._currentCustomer&&window._currentCustomer.attachment_max_mb)||0;
+  if(!limit){
+    try{const cfgR=await api('/settings/config');limit=parseInt(cfgR.data&&cfgR.data.attachment_max_mb)||10;}catch(e){limit=10;}
+  }
+  limit=Math.max(1,Math.min(100,limit||10));
+  _tplPreviewState={cid:0,chType:'email',template:'email_full',sample:'normal',attachMb:8,attachLimitMb:limit,data:null,seq:0};
+  _renderTplPvShell({type:'email',name:'邮件通知'});
+  await _loadTplPreview();
+}
 async function openTplPreview(cid){
   const ch=getChannelById(cid);
   if(!ch)return;
-  if(!_TPL_PV_CH_LABEL[ch.type]){toast('仅钉钉 / 企业微信 / 飞书机器人渠道支持模板预览','warn');return;}
+  if(!['dingtalk','wecom','feishu'].includes(ch.type)){toast('仅钉钉 / 企业微信 / 飞书机器人渠道支持模板预览','warn');return;}
   const sel=document.querySelector(`#rchansRobotTags select[data-cid="${cid}"][data-field="template"]`);
   let cur=sel?sel.value:((window._chanTpls||{})[cid]||'');
   if(ch.type==='feishu')cur='feishu_full';
@@ -1940,7 +1964,10 @@ async function _loadTplPreview(){
   const seq=++st.seq;
   const meta=document.getElementById('tplPvMeta');
   if(meta)meta.textContent='加载中…';
-  const qs=`channel_type=${encodeURIComponent(st.chType)}&template=${encodeURIComponent(st.template)}&sample=${encodeURIComponent(st.sample)}`;
+  let qs=`channel_type=${encodeURIComponent(st.chType)}&template=${encodeURIComponent(st.template)}&sample=${encodeURIComponent(st.sample)}`;
+  if(st.chType==='email'){
+    qs+=`&attach_mb=${encodeURIComponent(st.attachMb)}&attach_limit_mb=${encodeURIComponent(st.attachLimitMb)}`;
+  }
   const r=await api('/settings/template-preview?'+qs);
   if(!_tplPreviewState||_tplPreviewState!==st||seq!==st.seq)return;
   const stage=document.getElementById('tplPvStage');
@@ -1954,11 +1981,46 @@ async function _loadTplPreview(){
     st.template=r.data.template;
     document.querySelectorAll('#tplPvTabs .tpl-pv-tab').forEach(b=>b.classList.toggle('active',b.getAttribute('data-tpl')===st.template));
   }
+  if(st.chType==='email'&&r.data.email){
+    const e=r.data.email;
+    if(Number(e.attach_limit_mb)){
+      st.attachLimitMb=Number(e.attach_limit_mb);
+    }
+    document.querySelectorAll('#tplPvTabs .tpl-pv-tab').forEach(b=>{
+      const mb=Number(e.attach_size_mb);
+      b.classList.toggle('active',Number(b.getAttribute('data-attach'))===mb);
+    });
+  }
   _renderTplPreviewData(r.data);
 }
 function _renderTplPreviewData(d){
   const parts=d.parts||[];
   const meta=document.getElementById('tplPvMeta');
+  const stage=document.getElementById('tplPvStage');
+  const hints=document.getElementById('tplPvHints');
+  if(d.kind==='email'){
+    const e=d.email||{};
+    if(meta){
+      meta.innerHTML=`<span class="tpl-pv-chip">${escHtml(d.template_name||'邮件 HTML 模板')}</span>`+
+        `<span>样例：${escHtml(d.sample_label||d.sample)}</span>`+
+        `<span>附件：${escHtml(e.file_size_display||'')}</span>`+
+        `<span>上限：${escHtml(String(e.attach_limit_mb||0))} MB（硬上限 ${escHtml(String(e.hard_limit_mb||100))} MB）</span>`+
+        `<span class="${e.attached?'tpl-pv-status-on':'tpl-pv-status-off'}">${escHtml(e.status_label||'')}</span>`+
+        (e.attached?`<span>预计邮件体积：${escHtml(String(e.mime_estimate_mb||0))} MB</span>`:'');
+    }
+    if(stage){
+      stage.classList.add('tpl-pv-stage-email');
+      stage.innerHTML=`<div class="tpl-pv-email-wrap"><iframe class="tpl-pv-email-frame" id="tplPvEmailFrame" aria-label="邮件模板预览" sandbox="allow-popups allow-popups-to-escape-sandbox" src="${escHtml(d.frame_url||'')}"></iframe></div>`+
+        `<div class="tpl-pv-email-subject"><span class="muted-11">邮件主题</span><span>${escHtml(e.subject||d.title||'')}</span></div>`;
+    }
+    if(hints){
+      const rows=[];
+      if(d.template_desc)rows.push(`<div class="tpl-pv-tdesc">${escHtml(d.template_desc)}</div>`);
+      (d.hints||[]).forEach(h=>rows.push(`<div class="tpl-pv-hint">💡 ${escHtml(h)}</div>`));
+      hints.innerHTML=rows.join('');
+    }
+    return;
+  }
   if(meta){
     const sizes=parts.map(p=>p.bytes).join(' + ');
     const sizeTxt=parts.length>1?`${sizes} 字节（合计 ${d.total_bytes} 字节）`:`${d.total_bytes} 字节`;
@@ -1968,8 +2030,8 @@ function _renderTplPreviewData(d){
       `<span>体积：${sizeTxt}</span>`+
       `<span>单条阈值：${d.max_bytes} 字节</span>`;
   }
-  const stage=document.getElementById('tplPvStage');
   if(stage){
+    stage.classList.remove('tpl-pv-stage-email');
     if(d.kind==='post'){
       stage.innerHTML=parts.map(p=>`<div class="tpl-pv-part">
         <div class="tpl-pv-part-hd"><span class="tpl-pv-bot">🤖 ${escHtml(d.channel_label||'机器人')}</span><span>第 ${p.index}/${p.total} 条 · ${p.bytes} 字节</span></div>
@@ -1982,7 +2044,6 @@ function _renderTplPreviewData(d){
       </div>`).join('');
     }
   }
-  const hints=document.getElementById('tplPvHints');
   if(hints){
     const rows=[];
     if(d.template_desc)rows.push(`<div class="tpl-pv-tdesc">${escHtml(d.template_desc)}</div>`);
@@ -1997,6 +2058,15 @@ function tplPreviewPick(el){
   if(!tpl||tpl===st.template)return;
   st.template=tpl;
   document.querySelectorAll('#tplPvTabs .tpl-pv-tab').forEach(b=>b.classList.toggle('active',b.getAttribute('data-tpl')===st.template));
+  _loadTplPreview();
+}
+function tplPreviewPickAttach(el){
+  const st=_tplPreviewState;
+  if(!st||!el)return;
+  const mb=parseInt(el.getAttribute('data-attach'),10)||8;
+  if(mb===st.attachMb)return;
+  st.attachMb=mb;
+  document.querySelectorAll('#tplPvTabs .tpl-pv-tab').forEach(b=>b.classList.toggle('active',Number(b.getAttribute('data-attach'))===mb));
   _loadTplPreview();
 }
 function tplPreviewToggleSample(){
@@ -2131,7 +2201,7 @@ async function openRModal(id){
     </div>
 
     <div class="notify-sec">
-      <div class="notify-sec-hd">📧 邮箱通知 <span class="muted-11 ml-auto" id="emailCount"></span></div>
+      <div class="notify-sec-hd">📧 邮箱通知 <span class="muted-11 ml-auto" id="emailCount"></span><button type="button" class="btn btn-xs btn-outline shrink0" data-on-click="openEmailTplPreview" data-tip="预览邮件正文，并切换不同附件大小的效果">👁 预览邮件</button></div>
       <div class="form-group">
         <label>收件邮箱 <span class="muted-11">逐个添加，支持多个</span></label>
         <div class="email-input-row">
@@ -2158,8 +2228,8 @@ async function openRModal(id){
         </div>
         <div class="form-group">
           <label>附件大小 (MB)</label>
-          <input id="remailAttach" type="number" min="0" max="50" placeholder="" data-on-change="onEmailAttachChange" data-args='${_dataArgs('$el')}'>
-          <div class="muted-11 mt4">留空或 0 = 使用客户档案 / 全局默认</div>
+          <input id="remailAttach" type="number" min="0" max="100" placeholder="" data-on-change="onEmailAttachChange" data-args='${_dataArgs('$el')}'>
+          <div class="muted-11 mt4">留空或 0 = 使用客户档案 / 全局默认；最高 100 MB，超过 100 MB 的包禁止附加附件，仅正文提供下载链接</div>
         </div>
       </div>
     </div>
@@ -2201,7 +2271,7 @@ async function openRModal(id){
       const info=getChannelById(ch.channel_id);
       if(!info||info.type!=='email')return;
       if(!window._emailRecipients&&(ch.customer_emails||'').trim())window._emailRecipients=ch.customer_emails;
-      if(!window._emailAttach&&Number(ch.attachment_max_mb)>0)window._emailAttach=String(ch.attachment_max_mb);
+      if(!window._emailAttach&&Number(ch.attachment_max_mb)>0)window._emailAttach=String(Math.min(100,Number(ch.attachment_max_mb)));
     });
     // 兼容老数据 (subscription_rules.template 是 dict 或 str)
     const saved=(typeof r.template==='object'&&r.template)?r.template:null;

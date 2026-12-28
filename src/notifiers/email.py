@@ -21,6 +21,84 @@ logger = get_logger('email')
 
 
 ATTACHMENT_MAX_SIZE = int(os.getenv('MONITOR_ATTACHMENT_MAX_SIZE', '10485760'))
+# 硬上限：无论客户档案/规则/全局如何配置，单个附件都不允许超过 100MB。
+# 大附件下载耗时长、Base64 编码后邮件体积再膨胀约 33%，且多数邮箱拒收；
+# 超过硬上限的包一律不附加，正文保留下载地址与 MD5。
+ATTACHMENT_HARD_LIMIT_MB = 100
+ATTACHMENT_HARD_LIMIT_SIZE = ATTACHMENT_HARD_LIMIT_MB * 1048576
+
+
+def clamp_attachment_limit_mb(value, default: int = 0) -> int:
+    """把配置里的附件上限规整到 0（跟随上级默认）或 1..100MB。"""
+    try:
+        num = int(float(value or 0))
+    except (TypeError, ValueError):
+        num = default
+    if num <= 0:
+        return 0
+    return min(num, ATTACHMENT_HARD_LIMIT_MB)
+
+
+def effective_attachment_limit_bytes(customer_attach_mb: int) -> int:
+    """按客户档案上限 / 全局默认计算生效附件上限，并强制 100MB 硬上限。"""
+    try:
+        mb = int(customer_attach_mb or 0)
+    except (TypeError, ValueError):
+        mb = 0
+    size = mb * 1048576 if mb > 0 else ATTACHMENT_MAX_SIZE
+    return min(size, ATTACHMENT_HARD_LIMIT_SIZE)
+
+
+def build_email_subject(message: NotificationMessage) -> str:
+    """构建邮件主题（发送与预览同源）。"""
+    if message.product_name:
+        return f'{_rollback_prefix(message)}{message.product_name} {_pkg_type_label(message.package_type)} 发布了新版本'
+    # 系统通知(推送汇总等)没有产品字段:用消息标题,不要套"发布了新版本"
+    return message.title or '绿盟监控 - 系统通知'
+
+
+def build_email_html(message: NotificationMessage, attached: bool,
+                     sender_contact: dict | None = None) -> str:
+    """构建邮件 HTML 正文（发送与预览同源）。
+
+    attached=True 时追加「已附带附件」正向提示；无附件时不加提示，正文的
+    「下载地址」行本身即为可点击的官网链接。两种情况下都保留 MD5 校验段。
+    """
+    if message.product_name:
+        html_body = _format_html_body(message, message.is_rollback,
+                                      sender_contact=sender_contact,
+                                      show_download_btn=not attached)
+    else:
+        # 系统通知:纯文本正文,不渲染产品元数据/MD5 校验段
+        import html as _html
+        html_body = message.description_html or (
+            '<div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\','
+            'sans-serif;font-size:14px;color:#333;line-height:1.6">'
+            + _html.escape(message.description_full or '').replace('\n', '<br/>')
+            + '</div>'
+        )
+    if message.product_name and not message.is_rollback:
+        md5_guide = f'''
+        <div style="margin-top:12px;padding:12px;background:#f0f8ff;border-radius:4px;border-left:4px solid #1e90ff;font-size:13px;color:#333">
+            <strong style="color:#1e90ff">🔍 MD5 校验</strong><br/>
+            <span style="color:#666">建议下载后校验文件完整性：</span><br/>
+            <strong>Linux/macOS：</strong><code style="background:#e8e8e8;padding:2px 6px;border-radius:3px;font-family:monospace">md5sum {message.file_name}</code><br/>
+            <strong>Windows：</strong><code style="background:#e8e8e8;padding:2px 6px;border-radius:3px;font-family:monospace">certutil -hashfile {message.file_name} MD5</code><br/>
+            预期值：<code style="background:#e8e8e8;padding:2px 6px;border-radius:3px;font-family:monospace">{message.md5_hash}</code>
+        </div>
+        '''
+        # 有附件时的正向提示:附件和官网链接都可以,并提醒校验 MD5。
+        attach_note = ''
+        if attached and message.download_url:
+            attach_note = f'''
+            <p style="color:#1d4ed8;font-size:14px;margin:16px 0 8px 0;padding:10px;background:#eef6ff;border-radius:4px;border-left:4px solid #1e90ff">
+            📎 本邮件已附带升级包附件（{message.size_display}），也可<a href="{message.download_url}" style="color:#1d4ed8;font-weight:bold">从官网下载</a>。下载后请按下方方法校验 MD5。
+            </p>
+            '''
+
+        combined = attach_note + md5_guide
+        html_body = html_body.replace('</table>\n</td></tr>', f'</table>\n{combined}\n</td></tr>', 1)
+    return html_body
 
 
 # ── Test log writers ────────────────────────────────────────────────
@@ -70,7 +148,10 @@ class EmailNotifier(BaseNotifier):
             to_list = list(dict.fromkeys(to_list + extra))
         customer_attach_mb = int(config.get('attachment_max_mb', 0))
         logger.info(f'[EMAIL] customer_attach_mb is {customer_attach_mb}')
-        max_attach = (customer_attach_mb * 1048576) if customer_attach_mb > 0 else ATTACHMENT_MAX_SIZE
+        max_attach = effective_attachment_limit_bytes(customer_attach_mb)
+        if customer_attach_mb > ATTACHMENT_HARD_LIMIT_MB or (customer_attach_mb <= 0 and ATTACHMENT_MAX_SIZE > ATTACHMENT_HARD_LIMIT_SIZE):
+            logger.warning(f'[EMAIL] Attachment limit clamped to hard cap {ATTACHMENT_HARD_LIMIT_MB}MB '
+                           f'(configured customer={customer_attach_mb}MB, default={ATTACHMENT_MAX_SIZE // 1048576}MB)')
 
         is_test_mode = bool(config.get('_test_log_writer'))
         log = config.get('_test_log_writer') if is_test_mode else _NullLogWriter()
@@ -138,11 +219,7 @@ class EmailNotifier(BaseNotifier):
         log.info('✅ 速率限制检查通过')
 
         # ── 5. 构建邮件主题 ──────────────────────────────────────
-        if message.product_name:
-            subject = f'{_rollback_prefix(message)}{message.product_name} {_pkg_type_label(message.package_type)} 发布了新版本'
-        else:
-            # 系统通知(推送汇总等)没有产品字段:用消息标题,不要套"发布了新版本"
-            subject = message.title or '绿盟监控 - 系统通知'
+        subject = build_email_subject(message)
         log.info(f'  主题: {subject}')
 
         # ── 6. 附件处理（新增详细日志）─────────────────────────
@@ -208,42 +285,7 @@ class EmailNotifier(BaseNotifier):
                 log.info('⏭️ 不满足附件附加条件，跳过')
 
             # ── 7. 构建HTML正文（含下载提示）─────────────────────
-            # 无附件：正文的「下载地址」行本身就是可点击的官网链接。
-            # 有附件：在其上方加一条正向提示（附件 + 从官网下载），并提醒
-            # 下载后按下面与普通邮件相同的 MD5 校验方法核对完整性。
-            if message.product_name:
-                html_body = _format_html_body(message, message.is_rollback, sender_contact=sender_contact, show_download_btn=not attached)
-            else:
-                # 系统通知:纯文本正文,不渲染产品元数据/MD5 校验段
-                import html as _html
-                html_body = message.description_html or (
-                    '<div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\','
-                    'sans-serif;font-size:14px;color:#333;line-height:1.6">'
-                    + _html.escape(message.description_full or '').replace('\n', '<br/>')
-                    + '</div>'
-                )
-            if message.product_name and not message.is_rollback:
-                md5_guide = f'''
-                <div style="margin-top:12px;padding:12px;background:#f0f8ff;border-radius:4px;border-left:4px solid #1e90ff;font-size:13px;color:#333">
-                    <strong style="color:#1e90ff">🔍 MD5 校验</strong><br/>
-                    <span style="color:#666">建议下载后校验文件完整性：</span><br/>
-                    <strong>Linux/macOS：</strong><code style="background:#e8e8e8;padding:2px 6px;border-radius:3px;font-family:monospace">md5sum {message.file_name}</code><br/>
-                    <strong>Windows：</strong><code style="background:#e8e8e8;padding:2px 6px;border-radius:3px;font-family:monospace">certutil -hashfile {message.file_name} MD5</code><br/>
-                    预期值：<code style="background:#e8e8e8;padding:2px 6px;border-radius:3px;font-family:monospace">{message.md5_hash}</code>
-                </div>
-                '''
-                # 有附件时的正向提示:附件和官网链接都可以,并提醒校验 MD5。
-                attach_note = ''
-                if attached and message.download_url:
-                    attach_note = f'''
-                    <p style="color:#1d4ed8;font-size:14px;margin:16px 0 8px 0;padding:10px;background:#eef6ff;border-radius:4px;border-left:4px solid #1e90ff">
-                    📎 本邮件已附带升级包附件（{message.size_display}），也可<a href="{message.download_url}" style="color:#1d4ed8;font-weight:bold">从官网下载</a>。下载后请按下方方法校验 MD5。
-                    </p>
-                    '''
-
-                combined = attach_note + md5_guide
-                html_body = html_body.replace('</table>\n</td></tr>', f'</table>\n{combined}\n</td></tr>', 1)
-
+            html_body = build_email_html(message, attached, sender_contact=sender_contact)
             email_msg.attach(MIMEText(html_body, 'html', 'utf-8'))
             return email_msg, attached, status
 
@@ -502,7 +544,8 @@ class EmailNotifier(BaseNotifier):
                 # ── 发起下载请求 ─────────────────────────────────────
                 # 注意：这里没有携带 Cookie，绿盟下载需要 PHPSESSID
                 log.info('  GET请求 (不带Cookie)')
-                resp = requests.get(message.download_url, timeout=30, stream=True)
+                # 大文件下载：连接 15s、读取 120s；超过硬上限的包在下载前已拦截，这里再按响应头与实收体积双重校验
+                resp = requests.get(message.download_url, timeout=(15, 120), stream=True)
                 log.info(f'  响应状态码: {resp.status_code}')
 
                 # 检查302重定向（缺少Session）
@@ -516,6 +559,15 @@ class EmailNotifier(BaseNotifier):
                 if resp.status_code != 200:
                     log.warn(f'⚠️ HTTP状态码异常: {resp.status_code}')
                     logger.warning(f'[EMAIL] Attachment download HTTP {resp.status_code}: {message.download_url}')
+                    return False
+
+                # 响应头声明超限则直接放弃，不把大文件读进内存
+                try:
+                    declared = int((resp.headers or {}).get('Content-Length') or 0)
+                except (TypeError, ValueError):
+                    declared = 0
+                if declared > max_size:
+                    log.warn(f'⚠️ 响应声明大小 {declared}B 超过限制 {max_size}B，跳过下载内容')
                     return False
 
                 # ── 读取内容 ─────────────────────────────────────────

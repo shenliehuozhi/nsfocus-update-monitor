@@ -241,7 +241,9 @@ CSP_POLICY = (
 
 
 def apply_security_headers(response):
-    response.headers['Content-Security-Policy'] = CSP_POLICY
+    # 个别路由（如邮件模板预览 iframe）需要更精确的 CSP，自行声明后不再覆盖。
+    if not response.headers.get('Content-Security-Policy'):
+        response.headers['Content-Security-Policy'] = CSP_POLICY
     return response
 
 

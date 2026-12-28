@@ -189,3 +189,117 @@ def test_template_preview_ui_hooks():
 
     for cls in ('.tpl-pv-card', '.tpl-pv-bubble', '.tpl-pv-tab.active', '.tpl-pv-hint'):
         assert cls in css, f'app.css 缺少: {cls}'
+
+
+# ── 邮件渠道预览 + 附件 100MB 硬上限 ────────────────────────────────────
+
+def test_email_preview_attached_vs_over_limit_vs_over_hard_cap():
+    from src.notifiers.preview import build_template_preview
+
+    d8 = build_template_preview('email', None, 'normal', attach_mb=8, attach_limit_mb=10)
+    assert d8['kind'] == 'email'
+    assert d8['template'] == 'email_full'
+    assert d8['email']['attached'] is True
+    assert d8['email']['status'] == 'attached'
+    assert d8['email']['attach_limit_mb'] == 10
+    assert '本邮件已附带升级包附件' in d8['html']
+    assert 'MD5' in d8['html']
+    assert d8['frame_url'].startswith('/api/settings/template-preview/email-frame?')
+    assert any('Base64' in h for h in d8['hints'])
+
+    d45 = build_template_preview('email', 'email_full', 'normal', attach_mb=45, attach_limit_mb=10)
+    assert d45['email']['attached'] is False
+    assert d45['email']['status'] == 'skipped_too_large'
+    assert '本邮件已附带升级包附件' not in d45['html']
+    assert 'update/downloads/id/12345' in d45['html']
+    assert '超过附件上限 10MB' in d45['email']['status_label']
+
+    d120 = build_template_preview('email', None, 'normal', attach_mb=120, attach_limit_mb=100)
+    assert d120['email']['attached'] is False
+    assert d120['email']['status'] == 'skipped_too_large'
+    assert '100MB 硬上限' in d120['email']['status_label']
+    assert '本邮件已附带升级包附件' not in d120['html']
+    assert any('硬上限' in h for h in d120['hints'])
+
+
+def test_email_preview_clamps_limit_and_long_sample_grows():
+    from src.notifiers.preview import build_template_preview
+
+    # 上限 500MB → 按 100MB 硬上限封顶；120MB 附件仍然禁止附加
+    clamped = build_template_preview('email', None, 'normal', attach_mb=120, attach_limit_mb=500)
+    assert clamped['email']['attach_limit_mb'] == 100
+    assert clamped['email']['hard_limit_mb'] == 100
+    assert clamped['email']['attached'] is False
+
+    # 上限 100MB 时 45MB 可附带，并提示可能被邮箱拒收的风险
+    at100 = build_template_preview('email', None, 'normal', attach_mb=45, attach_limit_mb=100)
+    assert at100['email']['attached'] is True
+    assert any('拒收' in h or '50' in h for h in at100['hints'])
+
+    short = build_template_preview('email', None, 'normal', attach_mb=8, attach_limit_mb=10)
+    long = build_template_preview('email', None, 'long', attach_mb=8, attach_limit_mb=10)
+    assert long['total_bytes'] > short['total_bytes']
+    assert 'Detailed Release Notes' in long['html']
+
+
+def test_email_preview_api_clamps_and_frame_route_csp(client):
+    auth = {'Authorization': f'Bearer {_token()}'}
+    resp = client.get(
+        '/api/settings/template-preview?channel_type=email&attach_mb=120&attach_limit_mb=500',
+        headers=auth,
+    )
+    assert resp.status_code == 200, resp.data[:300]
+    data = resp.get_json()['data']
+    assert data['kind'] == 'email'
+    assert data['email']['attach_limit_mb'] == 100
+    assert data['email']['attached'] is False
+    assert data['frame_url'].startswith('/api/settings/template-preview/email-frame?')
+
+    frame = client.get(data['frame_url'], headers=auth)
+    assert frame.status_code == 200
+    assert 'text/html' in frame.content_type
+    csp = frame.headers.get('Content-Security-Policy', '')
+    assert "default-src 'none'" in csp
+    assert "style-src 'unsafe-inline'" in csp
+    html = frame.get_data(as_text=True)
+    assert 'update/downloads/id/12345' in html
+    assert 'MD5' in html
+    assert '本邮件已附带升级包附件' not in html
+
+    small = client.get(
+        '/api/settings/template-preview/email-frame?attach_mb=8&attach_limit_mb=10',
+        headers=auth,
+    )
+    assert small.status_code == 200
+    assert '本邮件已附带升级包附件' in small.get_data(as_text=True)
+
+
+def test_email_preview_frame_requires_auth(client):
+    resp = client.get('/api/settings/template-preview/email-frame?attach_mb=8&attach_limit_mb=10')
+    assert resp.status_code in (401, 403)
+
+
+def test_settings_config_clamps_attachment_limit(client):
+    """系统配置接口把 >100MB 的附件上限收敛到 100MB。"""
+    auth = {'Authorization': f'Bearer {_token()}'}
+    resp = client.put('/api/settings/config', json={'attachment_max_mb': '500'}, headers=auth)
+    assert resp.status_code == 200
+    from src.models.database import query
+    row = query("SELECT value FROM system_settings WHERE key='attachment_max_mb'")[0]
+    assert row['value'] == '100'
+
+
+def test_email_preview_ui_hooks():
+    from tests.frontend_source import WEB
+
+    pages = (WEB / 'static/js/pages.js').read_text(encoding='utf-8')
+    css = (WEB / 'static/css/app.css').read_text(encoding='utf-8')
+    for marker in (
+        'data-on-click="openEmailTplPreview"', 'function openEmailTplPreview(',
+        'function tplPreviewPickAttach(', 'tpl-pv-email-frame',
+        'sandbox="allow-popups allow-popups-to-escape-sandbox"',
+        'data-on-click="tplPreviewPickAttach"', 'max="100"',
+    ):
+        assert marker in pages, f'pages.js 缺少: {marker}'
+    for cls in ('.tpl-pv-email-frame', '.tpl-pv-status-on', '.tpl-pv-status-off'):
+        assert cls in css, f'app.css 缺少: {cls}'

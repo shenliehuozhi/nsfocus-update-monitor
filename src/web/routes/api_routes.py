@@ -1,6 +1,6 @@
 """Sources, Channels, Subscriptions, Customers, History — concise API routes."""
 
-from flask import Blueprint, request, jsonify, g, current_app
+from flask import Blueprint, request, jsonify, g, current_app, Response
 from src.web.auth import require_auth
 from src.web.response_cache import DBStampCache
 from src.core.logger import get_logger
@@ -51,6 +51,12 @@ def _lookup_chains_for_url(source_id, source_url: str) -> list:
         if isinstance(chain, list) and chain:
             out.append(list(chain))
     return out
+
+
+def _clamp_attach_mb(value) -> int:
+    """附件上限统一收敛到 0（跟随上级默认）或 1..100MB 硬上限。"""
+    from src.notifiers.email import clamp_attachment_limit_mb
+    return clamp_attachment_limit_mb(value)
 
 
 def _audit(action: str, details: dict = None):
@@ -412,6 +418,8 @@ def create_customer():
     for k in data:
         if isinstance(data[k], str):
             data[k] = data[k].strip()
+    if 'attachment_max_mb' in data:
+        data['attachment_max_mb'] = _clamp_attach_mb(data.get('attachment_max_mb'))
     # Check duplicate name
     from src.models.database import query
     existing = list(query("SELECT id FROM customers WHERE name = ?", (data['name'],)))
@@ -433,6 +441,8 @@ def update_customer(cid: int):
         existing = list(query("SELECT id FROM customers WHERE name = ? AND id != ?", (data['name'], cid)))
         if existing:
             return jsonify({'code': 40001, 'message': '客户名称已存在'}), 400
+    if 'attachment_max_mb' in data:
+        data['attachment_max_mb'] = _clamp_attach_mb(data.get('attachment_max_mb'))
     from src.models.customer import update
     update(cid, **data)
     _audit('customer_update', {'id': cid})
@@ -586,7 +596,7 @@ def create_subscription():
                 channel_id=ch.get('channel_id'),
                 customer_id=ch.get('customer_id'),
                 customer_emails=ch.get('customer_emails', '') or '',
-                attachment_max_mb=int(ch.get('attachment_max_mb') or 0),
+                attachment_max_mb=_clamp_attach_mb(ch.get('attachment_max_mb')),
                 template=ch.get('template', '') or '',
                 extras=ch.get('extras', '{}') or '{}',
             )
@@ -621,7 +631,7 @@ def update_subscription(rid: int):
                     channel_id=ch.get('channel_id'),
                     customer_id=ch.get('customer_id'),
                     customer_emails=ch.get('customer_emails', '') or '',
-                    attachment_max_mb=int(ch.get('attachment_max_mb') or 0),
+                    attachment_max_mb=_clamp_attach_mb(ch.get('attachment_max_mb')),
                     template=ch.get('template', '') or '',
                     extras=ch.get('extras', '{}') or '{}',
                 )
@@ -1757,7 +1767,10 @@ def get_config():
 @require_auth
 def force_stop_and_save():
     """强制停止采集并保存系统配置。"""
-    data = request.get_json() or {}
+    data = dict(request.get_json() or {})
+    if 'attachment_max_mb' in data:
+        clamped = _clamp_attach_mb(data.get('attachment_max_mb'))
+        data['attachment_max_mb'] = str(clamped or 10)
     from src.models.database import execute
 
     # Step 1: 强制停止采集（清 collection_running + 临时关闭调度器）
@@ -1801,7 +1814,11 @@ def force_stop_and_save():
 @require_auth
 def update_config():
     """Update system settings."""
-    data = request.get_json() or {}
+    data = dict(request.get_json() or {})
+    if 'attachment_max_mb' in data:
+        # 全局附件上限同样受 100MB 硬上限约束；0/非法值回落到默认 10MB
+        clamped = _clamp_attach_mb(data.get('attachment_max_mb'))
+        data['attachment_max_mb'] = str(clamped or 10)
     from src.models.database import execute
     for key, value in data.items():
         execute("INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES (?, ?, datetime('now'))",
@@ -1918,8 +1935,37 @@ def template_preview():
     channel_type = (request.args.get('channel_type') or '').strip()
     template = (request.args.get('template') or '').strip() or None
     sample = (request.args.get('sample') or 'normal').strip()
+    attach_mb = request.args.get('attach_mb')
+    attach_limit_mb = request.args.get('attach_limit_mb')
     try:
-        data = build_template_preview(channel_type, template, sample)
+        data = build_template_preview(channel_type, template, sample,
+                                      attach_mb=attach_mb, attach_limit_mb=attach_limit_mb)
     except ValueError as e:
         return jsonify({'code': 1, 'message': str(e)}), 400
     return jsonify({'code': 0, 'data': data})
+
+
+@bp_settings.route('/template-preview/email-frame', methods=['GET'])
+@require_auth
+def template_preview_email_frame():
+    """邮件模板预览 iframe：返回与真实发送同源的 HTML 文档。
+
+    仅允许内联样式（邮件正文大量 style=""），禁止脚本/外链；配合前端
+    iframe sandbox 使用。CSP 由本响应单独声明，apply_security_headers
+    不会覆盖已有 CSP。
+    """
+    from src.notifiers.preview import build_template_preview
+    sample = (request.args.get('sample') or 'normal').strip()
+    attach_mb = request.args.get('attach_mb')
+    attach_limit_mb = request.args.get('attach_limit_mb')
+    try:
+        data = build_template_preview('email', 'email_full', sample,
+                                      attach_mb=attach_mb, attach_limit_mb=attach_limit_mb)
+    except ValueError as e:
+        return Response(str(e), status=400, mimetype='text/plain')
+    resp = Response(data['html'], mimetype='text/html')
+    resp.headers['Content-Security-Policy'] = (
+        "default-src 'none'; style-src 'unsafe-inline'; img-src data:;"
+    )
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp

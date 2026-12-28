@@ -241,8 +241,21 @@ async function handleSchedulerToggle(cb){
   }
 }
 
+function _validateAttachLimitInput(){
+  const el=document.getElementById('cfg-attach');
+  if(!el)return true;
+  const v=parseInt(el.value,10);
+  if(isNaN(v)||v<1||v>100){
+    toast('附件上限需为 1–100 MB（超过 100 MB 的包禁止附加附件）','error');
+    el.focus();
+    return false;
+  }
+  return true;
+}
+
 async function forceStopAndSave(){
   if(!confirm('采集将被迫停止，是否继续？')) return;
+  if(!_validateAttachLimitInput()) return;
   const d={scheduler_enabled:document.getElementById('cfg-scheduler-enabled').checked?'1':'0',collect_interval:document.getElementById('cfg-interval').value,collect_delay_min:document.getElementById('cfg-delay-min').value,collect_delay_max:document.getElementById('cfg-delay-max').value,attachment_max_mb:document.getElementById('cfg-attach').value,attachment_cache_enabled:document.getElementById('cfg-attach-cache-enabled').checked?'1':'0',attachment_cache_ttl_hours:document.getElementById('cfg-attach-cache-ttl').value,attachment_cache_max_mb:document.getElementById('cfg-attach-cache-max').value,quiet_hours_enabled:document.getElementById('cfg-quiet-enabled').checked?'1':'0',quiet_hours_start:document.getElementById('cfg-quiet-start').value,quiet_hours_end:document.getElementById('cfg-quiet-end').value,heartbeat_enabled:document.getElementById('cfg-heartbeat-enabled').checked?'1':'0',heartbeat_interval:document.getElementById('cfg-heartbeat').value,heartbeat_url:document.getElementById('cfg-heartbeat-url').value.trim()||'/update/listBvsV6/v/bvssys',channel_health_enabled:document.getElementById('cfg-channel-health').checked?'1':'0',
     pkg_track_limit:document.getElementById('cfg-pkg-track').value,
     snapshots_per_group:document.getElementById('cfg-snapshots-per-group').value,
@@ -309,6 +322,7 @@ function lockHeartbeatUrl(){
 }
 
 async function saveSettings(){
+  if(!_validateAttachLimitInput()) return;
   const d={scheduler_enabled:document.getElementById('cfg-scheduler-enabled').checked?'1':'0',collect_interval:document.getElementById('cfg-interval').value,collect_delay_min:document.getElementById('cfg-delay-min').value,collect_delay_max:document.getElementById('cfg-delay-max').value,attachment_max_mb:document.getElementById('cfg-attach').value,attachment_cache_enabled:document.getElementById('cfg-attach-cache-enabled').checked?'1':'0',attachment_cache_ttl_hours:document.getElementById('cfg-attach-cache-ttl').value,attachment_cache_max_mb:document.getElementById('cfg-attach-cache-max').value,quiet_hours_enabled:document.getElementById('cfg-quiet-enabled').checked?'1':'0',quiet_hours_start:document.getElementById('cfg-quiet-start').value,quiet_hours_end:document.getElementById('cfg-quiet-end').value,heartbeat_enabled:document.getElementById('cfg-heartbeat-enabled').checked?'1':'0',heartbeat_interval:document.getElementById('cfg-heartbeat').value,heartbeat_url:document.getElementById('cfg-heartbeat-url').value.trim()||'/update/listBvsV6/v/bvssys',channel_health_enabled:document.getElementById('cfg-channel-health').checked?'1':'0',
     pkg_track_limit:document.getElementById('cfg-pkg-track').value,
     snapshots_per_group:document.getElementById('cfg-snapshots-per-group').value,

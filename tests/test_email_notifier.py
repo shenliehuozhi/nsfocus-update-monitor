@@ -700,3 +700,29 @@ def test_attach_file_request_exception_returns_false(email_notifier, base_msg):
     with patch('src.notifiers.email.requests.get', side_effect=requests.ConnectionError('no net')):
         result = email_notifier._attach_file(msg, base_msg, 10_000_000)
     assert result is False
+
+
+def test_attachment_hard_limit_helpers():
+    """100MB 硬上限：配置/环境默认都不能突破。"""
+    from src.notifiers import email as em
+
+    assert em.clamp_attachment_limit_mb(40) == 40
+    assert em.clamp_attachment_limit_mb(500) == 100
+    assert em.clamp_attachment_limit_mb(0) == 0
+    assert em.clamp_attachment_limit_mb('bad', default=10) == 10
+    assert em.effective_attachment_limit_bytes(40) == 40 * 1048576
+    assert em.effective_attachment_limit_bytes(500) == 100 * 1048576
+
+
+def test_attachment_over_100mb_never_downloads_even_if_config_allows(
+        email_notifier, base_msg, base_config, in_memory_db):
+    """配置 500MB 时，101MB 的包仍被 100MB 硬上限拦截，不触发下载。"""
+    base_config['attachment_max_mb'] = 500
+    base_msg.file_size = 101 * 1024 * 1024
+    server = _make_smtp_ssl_server()
+    with patch('src.notifiers.email.smtplib.SMTP_SSL', return_value=server), \
+         patch('src.notifiers.email.requests.get') as mock_get:
+        result = email_notifier.send(base_msg, base_config)
+    assert result.success is True
+    assert result.attachment_status == 'skipped_too_large'
+    mock_get.assert_not_called()

@@ -7,6 +7,7 @@
 """
 
 import json
+from urllib.parse import urlencode
 
 from src.notifiers.base import (
     DEFAULT_TEMPLATE_BY_CHANNEL,
@@ -16,6 +17,14 @@ from src.notifiers.base import (
     format_template_bodies,
 )
 from src.notifiers.dingtalk import DingtalkNotifier
+from src.notifiers.email import (
+    ATTACHMENT_HARD_LIMIT_MB,
+    ATTACHMENT_HARD_LIMIT_SIZE,
+    EmailNotifier,
+    build_email_html,
+    build_email_subject,
+    clamp_attachment_limit_mb,
+)
 from src.notifiers.feishu import FeishuNotifier
 from src.notifiers.wecom import WecomNotifier
 
@@ -24,13 +33,16 @@ CHANNEL_LABELS = {
     'dingtalk': '钉钉机器人',
     'wecom': '企业微信机器人',
     'feishu': '飞书机器人',
+    'email': '邮件（SMTP）',
 }
 
 # 与前端 CHAN_TPL_OPTIONS 对齐：飞书当前固定走 post 全量模板，只保留 D。
+# 邮件渠道使用内置 HTML 模板，不提供 A/B/C/D 选择。
 CHANNEL_TEMPLATES = {
     'dingtalk': ('full', 'strip', 'brief'),
     'wecom': ('full', 'strip', 'brief'),
     'feishu': ('feishu_full',),
+    'email': ('email_full',),
 }
 
 SAMPLE_LABELS = {
@@ -43,6 +55,7 @@ TEMPLATE_DESCRIPTIONS = {
     'strip': '优先保留完整描述；超过 4KB 时裁剪连续纯英文段落，仍超则只保留注意事项关键行，兜底仅标题+原文链接。',
     'brief': '只保留标题、元信息与「详情见」原文链接，不推送描述正文。',
     'feishu_full': '飞书专属富文本卡片，单条上限约 30KB，超长时按段落拆分。',
+    'email_full': '与真实发送同源的 HTML 邮件正文；按包大小与附件上限自动切换「附带附件 / 仅下载链接」形态，超过 100MB 硬上限禁止附加。',
 }
 
 _IM_MAX_BYTES = 4000
@@ -254,14 +267,135 @@ def _build_hints(channel_type: str, template: str,
     return hints
 
 
+def _render_email(sample_key: str, attach_mb=None, attach_limit_mb=None) -> dict:
+    """邮件渠道预览：真实 HTML 正文 + 附件大小情形（附带 / 超上限 / 超 100MB 硬上限）。"""
+    try:
+        size_mb = float(attach_mb) if attach_mb is not None and str(attach_mb).strip() != '' else 8.0
+    except (TypeError, ValueError):
+        size_mb = 8.0
+    if size_mb <= 0:
+        size_mb = 8.0
+    size_mb = min(size_mb, 10240.0)
+    size_mb = int(size_mb) if float(size_mb).is_integer() else round(size_mb, 2)
+
+    limit_mb = clamp_attachment_limit_mb(attach_limit_mb)
+    if limit_mb <= 0:
+        limit_mb = 10
+    limit_mb = min(limit_mb, ATTACHMENT_HARD_LIMIT_MB)
+    limit_bytes = limit_mb * 1048576
+    size_bytes = int(round(size_mb * 1048576))
+
+    msg = build_sample_message(sample_key)
+    msg.file_size = size_bytes
+
+    over_hard = size_bytes > ATTACHMENT_HARD_LIMIT_SIZE
+    over_limit = (not over_hard) and size_bytes > limit_bytes
+    if not msg.download_url:
+        status, attached, reason = 'skipped_no_url', False, 'no_url'
+    elif size_bytes <= 0:
+        status, attached, reason = 'skipped_empty', False, 'empty'
+    elif over_hard or over_limit:
+        status, attached = 'skipped_too_large', False
+        reason = 'over_hard_limit' if over_hard else 'over_limit'
+    else:
+        status, attached, reason = 'attached', True, 'attached'
+
+    if attached:
+        status_label = f'已附带附件（{msg.size_display}）'
+    elif over_hard:
+        status_label = f'未附附件：{msg.size_display} 超过 {ATTACHMENT_HARD_LIMIT_MB}MB 硬上限，禁止附加'
+    elif over_limit:
+        status_label = f'未附附件：{msg.size_display} 超过附件上限 {limit_mb}MB，仅提供下载链接'
+    elif reason == 'no_url':
+        status_label = '未附附件：没有下载链接'
+    elif reason == 'empty':
+        status_label = '未附附件：文件大小为 0'
+    else:
+        status_label = '未附附件'
+
+    try:
+        sender_contact = EmailNotifier._load_sender_contact()
+    except Exception:
+        sender_contact = None
+    html = build_email_html(msg, attached, sender_contact=sender_contact)
+    subject = build_email_subject(msg)
+    html_bytes = len(html.encode('utf-8'))
+    # Base64 编码后体积约 4/3；再加 MIME 头/边界开销
+    base64_bytes = ((size_bytes + 2) // 3) * 4
+    mime_bytes = html_bytes + base64_bytes + 2048
+    mime_mb = round(mime_bytes / 1048576, 2)
+
+    qs = urlencode({
+        'sample': sample_key,
+        'attach_mb': size_mb,
+        'attach_limit_mb': limit_mb,
+    })
+    frame_url = '/api/settings/template-preview/email-frame?' + qs
+
+    hints: list[str] = []
+    if attached:
+        hints.append(f'文件大小 {msg.size_display} ≤ 当前上限 {limit_mb}MB（硬上限 {ATTACHMENT_HARD_LIMIT_MB}MB），实际发送会下载并附带附件。')
+        hints.append(f'附件经 Base64 编码后约增大 33%，预计整封邮件体积约 {mime_mb} MB；体积越大，下载与 SMTP 发送耗时越长。')
+        if mime_mb > 50:
+            hints.append('多数邮箱服务商单封邮件上限约 25–50 MB；对端若以体积超限拒收，系统会自动去掉附件改为仅链接重发，并记录「附件限制过大」告警。')
+        if limit_mb > 50:
+            hints.append('当前附件上限超过 50MB，虽未触碰 100MB 硬上限，但仍可能被收件方拒收；建议按客户邮箱能力设置。')
+    elif over_hard:
+        hints.append(f'文件大小 {msg.size_display} 超过 {ATTACHMENT_HARD_LIMIT_MB}MB 硬上限：即使上限配置更高也禁止附加附件，避免大文件下载耗时与内存/邮件体积膨胀。')
+        hints.append('邮件正文仍保留官网下载地址与 MD5 校验段，收件人可自行下载。')
+    elif over_limit:
+        hints.append(f'文件大小 {msg.size_display} 超过当前附件上限 {limit_mb}MB，实际发送不会下载附件，正文仅保留官网下载地址与 MD5 校验段。')
+        hints.append(f'如需附带该文件，可上调客户档案或规则中的附件上限（最高 {ATTACHMENT_HARD_LIMIT_MB}MB）。')
+    if limit_mb >= ATTACHMENT_HARD_LIMIT_MB:
+        hints.append(f'当前上限已按 {ATTACHMENT_HARD_LIMIT_MB}MB 硬上限封顶：任何超过 {ATTACHMENT_HARD_LIMIT_MB}MB 的包都不会被附加。')
+    if sender_contact is None:
+        hints.append('未配置运维联系人署名，预览未显示发件人署名条；实际发送时若已配置则会显示。')
+
+    return {
+        'channel_type': 'email',
+        'channel_label': CHANNEL_LABELS['email'],
+        'template': 'email_full',
+        'template_name': '邮件 HTML 模板',
+        'template_desc': TEMPLATE_DESCRIPTIONS['email_full'],
+        'allowed_templates': ['email_full'],
+        'sample': sample_key,
+        'sample_label': '标准样例' if sample_key == 'normal' else '超长描述样例（演示长正文排版）',
+        'kind': 'email',
+        'title': subject,
+        'parts': [{'index': 1, 'total': 1, 'bytes': html_bytes}],
+        'part_count': 1,
+        'total_bytes': html_bytes,
+        'max_bytes': ATTACHMENT_HARD_LIMIT_SIZE,
+        'hints': hints,
+        'frame_url': frame_url,
+        'html': html,
+        'email': {
+            'subject': subject,
+            'from_name': '绿盟升级通知',
+            'file_name': msg.file_name,
+            'file_size_display': msg.size_display,
+            'attach_size_mb': size_mb,
+            'attach_limit_mb': limit_mb,
+            'hard_limit_mb': ATTACHMENT_HARD_LIMIT_MB,
+            'attached': attached,
+            'status': status,
+            'status_label': status_label,
+            'mime_estimate_mb': mime_mb,
+        },
+    }
+
+
 def build_template_preview(channel_type: str, template: str | None = None,
-                           sample: str = 'normal') -> dict:
+                           sample: str = 'normal',
+                           attach_mb=None, attach_limit_mb=None) -> dict:
     """返回指定渠道 + 模板的样例预览数据。
 
     Args:
-        channel_type: dingtalk / wecom / feishu。
-        template: full / strip / brief / feishu_full；为空或与渠道不匹配时用渠道默认模板。
+        channel_type: dingtalk / wecom / feishu / email。
+        template: full / strip / brief / feishu_full / email_full；为空或与渠道不匹配时用渠道默认模板。
         sample: normal / long。
+        attach_mb: 仅邮件渠道生效，预览附件大小（MB）。
+        attach_limit_mb: 仅邮件渠道生效，当前生效附件上限（MB，上限 100）。
 
     Raises:
         ValueError: channel_type 不在支持列表。
@@ -278,6 +412,8 @@ def build_template_preview(channel_type: str, template: str | None = None,
             tpl = allowed[0]
 
     sample_key = 'long' if (sample or '').strip().lower() == 'long' else 'normal'
+    if ch == 'email':
+        return _render_email(sample_key, attach_mb, attach_limit_mb)
     msg = build_sample_message(sample_key)
 
     if ch == 'dingtalk':

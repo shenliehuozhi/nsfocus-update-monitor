@@ -257,7 +257,7 @@ async function settings(){
     <div class="cfg-section">
       <div class="cfg-section-hd">💾 存储与保留 <span class="ml-auto fw400 fs115 text-muted">保存后生效</span></div>
       <div class="cfg-row">
-        <div class="form-group"><label>附件上限 <span class="cfg-unit">(MB)</span></label><input id="cfg-attach" type="number" value="${cfg.attachment_max_mb||10}" min="1" max="50"><p class="cfg-hint">邮件附件最大体积；超过则在正文显示下载地址</p></div>
+        <div class="form-group"><label>附件上限 <span class="cfg-unit">(MB)</span></label><input id="cfg-attach" type="number" value="${Math.min(100,parseInt(cfg.attachment_max_mb||10,10)||10)}" min="1" max="100"><p class="cfg-hint">邮件附件最大体积（1–100 MB，100 MB 为硬上限）；超过则在正文显示下载地址。单个附件越大下载与发送耗时越长，建议不超过 50 MB</p></div>
       </div>
       <div class="cfg-row">
         <div class="cfg-toggle">
