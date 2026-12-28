@@ -90,3 +90,22 @@ def test_detail_panel_neutral_copy_and_selection_distinction():
     assert '.feed-detail{background:#f8fafc' in CSS
     assert '.feed-row.feed-expanded.feed-row-selected' in CSS
     assert '.feed-row.feed-expanded .feed-arrow{transform:rotate(90deg)}' in CSS
+
+
+def test_activity_legend_moved_into_left_panel():
+    """活跃状态图例从工具栏整行移入左栏底部，工具栏不再占一整行空间。"""
+    source = js_source()
+    assert '<div class="feed-legend">' not in source
+    assert '.feed-legend{' not in CSS
+    assert 'class="data-left-legend"' in source
+    assert source.count('class="data-left-legend-item"') == 3
+    assert '.data-left-legend{' in CSS
+    assert 'height:calc(100vh - 210px);min-height:360px' in CSS
+
+
+def test_detail_description_expands_without_scroll():
+    """展开详情的描述铺开显示，不限制高度、不出现内部滚动条。"""
+    assert '.diff-box{' in CSS
+    diff_rule = CSS.split('.diff-box{', 1)[1].split('}', 1)[0]
+    assert 'max-height' not in diff_rule
+    assert 'overflow-y' not in diff_rule

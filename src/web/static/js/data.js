@@ -660,6 +660,11 @@ function _dataLeftPanelHtml() {
       <input id="dataTreeSearch" class="data-left-search-inp" placeholder="筛选产品或路径…" value="${escHtml(_dataTreeQuery)}" aria-label="筛选产品或路径" data-on-input="dataTreeSearchDebounced" data-args='${_dataArgs('$value')}'>
     </div>
     <div class="data-left-body" id="dataLeftBody"></div>
+    <div class="data-left-legend" data-tip="产品活跃状态按最近发包时间判定：30 天内为活跃，1 年内为低频，超过 1 年为沉寂">
+      <span class="data-left-legend-item"><span class="data-prod-dot data-prod-dot-new"></span>活跃 <span class="data-left-legend-range">30 天内</span></span>
+      <span class="data-left-legend-item"><span class="data-prod-dot data-prod-dot-lowfreq"></span>低频 <span class="data-left-legend-range">1 年内</span></span>
+      <span class="data-left-legend-item"><span class="data-prod-dot data-prod-dot-idle"></span>沉寂 <span class="data-left-legend-range">超过 1 年</span></span>
+    </div>
   </div>
   <div id="dataLeftMask" class="data-left-mask hidden" data-on-click="dataToggleLeft"></div>`;
 }
@@ -802,12 +807,6 @@ async function dataPage() {
       </div>
       </div>
       <div id="dataCollectProgress" class="data-collect-progress${isRunning?'':' hidden'}">${progressHtml}</div>
-      <div class="feed-legend">
-        <span class="muted-11">活跃状态图例：</span>
-        <span class="badge badge-ok badge-xs">活跃</span><span class="muted-11">30 天内</span>
-        <span class="badge badge-warn badge-xs">低频</span><span class="muted-11">1 年内</span>
-        <span class="badge badge-grey badge-xs">沉寂</span><span class="muted-11">超过 1 年</span>
-      </div>
     </div>
     <div class="data-layout${_dataTreeCollapsed ? ' data-left-collapsed' : ''}">
       ${_dataLeftPanelHtml()}
