@@ -5,8 +5,8 @@ from flask import Blueprint, request, jsonify, g
 
 from src.web.auth import require_auth
 from src.models import user_session
+from src.core.site_url import get_base_url
 
-BASE_URL = 'https://update.nsfocus.com'
 HEALTH_URL = '/update/listBvsV6/v/bvssys'
 
 bp = Blueprint('sessions', __name__, url_prefix='/api/sessions')
@@ -59,7 +59,7 @@ def create_session():
     start = time.time()
     try:
         resp = requests.get(
-            BASE_URL + HEALTH_URL,
+            get_base_url() + HEALTH_URL,
             cookies={'PHPSESSID': cookie_value},
             timeout=10,
             allow_redirects=False

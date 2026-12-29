@@ -3,6 +3,16 @@
 function icon(name, cls){
   return '<svg class="ico' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><use href="#i-' + String(name).replace(/[^a-z0-9-]/gi, '') + '"></use></svg>';
 }
+// 站点基础地址（绿盟更新站域名）：由服务端写入 <meta name="vendor-base-url">，
+// 系统配置改域名后刷新即生效；所有拼接官网链接的地方统一走 vendorBase()/vendorHost()。
+function vendorBase(){
+  const m=document.querySelector('meta[name="vendor-base-url"]');
+  const v=m&&m.content?m.content.trim():'';
+  return (v||'https://update.nsfocus.com').replace(/\/+$/,'');
+}
+function vendorHost(){
+  try{return new URL(vendorBase()).host||'update.nsfocus.com';}catch(e){return 'update.nsfocus.com';}
+}
 const API='/api';
 // 会话凭证在 HttpOnly Cookie 里，JS 不保存 token；localStorage 仅用于兼容升级前
 // 已登录的旧标签页（/auth/me 成功后由 bootstrap 清掉）。

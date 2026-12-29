@@ -1294,8 +1294,8 @@ function buildFlatVerTreeHtml(snapshots) {
           <b>大小:</b><span>${sz}</span>
           ${s.min_sys_version ? `<b>依赖:</b><span>≥ ${escHtml(s.min_sys_version)}</span>` : ''}
           ${s.published_at ? `<b>发布:</b><span>${fmtTZ(s.published_at, true)}</span>` : ''}
-          ${s.source_url ? `<b>详情:</b><span><a href="https://update.nsfocus.com${escHtml(s.source_url)}" target="_blank">绿盟更新页</a></span>` : ''}
-          ${s.download_id ? `<b>下载:</b><span><a href="https://update.nsfocus.com/update/downloads/id/${escHtml(s.download_id)}" target="_blank">downloads/id/${escHtml(s.download_id)}</a></span>` : ''}
+          ${s.source_url ? `<b>详情:</b><span><a href="${vendorBase()}${escHtml(s.source_url)}" target="_blank">绿盟更新页</a></span>` : ''}
+          ${s.download_id ? `<b>下载:</b><span><a href="${vendorBase()}/update/downloads/id/${escHtml(s.download_id)}" target="_blank">downloads/id/${escHtml(s.download_id)}</a></span>` : ''}
         </div>${s.description_raw ? `<div class="desc-box mt8">${escHtml(s.description_raw.substring(0, 1200))}</div>` : ''}
       </div>`;
     });
@@ -1322,7 +1322,7 @@ function _dataTreeHtmlForSid(sid) {
   // Build snapshots_map (URL -> snapshot[]) for buildDataTreeHtml
   if (!src.snapshots_map) {
     src.snapshots_map = {};
-    const BASE_URL = 'https://update.nsfocus.com';
+    const BASE_URL = vendorBase();
     (src.snapshots || []).forEach(s => {
       if (s.source_url) {
         // Strip BASE_URL origin so key matches tree node __pathId (relative path)
@@ -1649,7 +1649,7 @@ function dataBuildFeed() {
                   }
                   if (isPrefix && p.url) {
                     const full = p.url.startsWith('http') ? p.url :
-                      ('https://update.nsfocus.com' + (p.url.startsWith('/') ? p.url : '/' + p.url));
+                      (vendorBase() + (p.url.startsWith('/') ? p.url : '/' + p.url));
                     inSubtreeUrls.add(full.replace(/\/+$/, ''));
                   }
                 }
@@ -1658,7 +1658,7 @@ function dataBuildFeed() {
                 const srcUrl = s.source_url || '';
                 const snapFullUrl = srcUrl.startsWith('http')
                   ? srcUrl
-                  : 'https://update.nsfocus.com' + (srcUrl.startsWith('/') ? srcUrl : '/' + srcUrl);
+                  : vendorBase() + (srcUrl.startsWith('/') ? srcUrl : '/' + srcUrl);
                 const snapUrl = snapFullUrl.replace(/\/+$/, '');
                 if (!inSubtreeUrls.has(snapUrl)) return;
             }
@@ -2139,11 +2139,11 @@ if (!matchedPath && snap.source_url) {
     chainDisplayHtml = chain.map((name, i) => {
       const isLast = (i === chain.length - 1);
       if (isLast) {
-        const fullUrl = 'https://update.nsfocus.com' + leafUrl;
+        const fullUrl = vendorBase() + leafUrl;
         return `<a class="text-primary underline" href="${escHtml(fullUrl)}" target="_blank">${escHtml(name)}</a>`;
       }
       const nodeUrl = findNodeUrl(i + 1);
-      const fullNodeUrl = nodeUrl ? ('https://update.nsfocus.com' + nodeUrl) : '';
+      const fullNodeUrl = nodeUrl ? (vendorBase() + nodeUrl) : '';
       if (fullNodeUrl && nodeUrl !== entryUrl) {
         return `<a class="text-primary underline" href="${escHtml(fullNodeUrl)}" target="_blank">${escHtml(name)}</a>`;
       }
@@ -2161,8 +2161,8 @@ if (!matchedPath && snap.source_url) {
     ? matchedPath.chain[matchedPath.chain.length - 1]
     : '';
 
-  const dlUrl = 'https://update.nsfocus.com/update/downloads/id/' + (snap.download_id || '');
-  const pubUrl = 'https://update.nsfocus.com' + (snap.source_url || '');
+  const dlUrl = vendorBase() + '/update/downloads/id/' + (snap.download_id || '');
+  const pubUrl = vendorBase() + (snap.source_url || '');
   const detailUrgencyHtml = _urgencyHtml(snap.urgency);
   const detailHtml = `<div class="feed-detail" id="snap-detail-${snapId}">
   <div class="detail-inner">
@@ -2442,10 +2442,10 @@ async function dataShowDrill(sid, url, verHint, pkgHint) {
     );
     if (hintPath && hintPath.url) {
       const normHint = hintPath.url.startsWith('http') ? hintPath.url :
-        ('https://update.nsfocus.com' + (hintPath.url.startsWith('/') ? hintPath.url : '/' + hintPath.url));
+        (vendorBase() + (hintPath.url.startsWith('/') ? hintPath.url : '/' + hintPath.url));
       snaps = snaps.filter(s => {
         const sFull = s.source_url && (s.source_url.startsWith('http') ? s.source_url :
-          'https://update.nsfocus.com' + (s.source_url.startsWith('/') ? s.source_url : '/' + s.source_url));
+          vendorBase() + (s.source_url.startsWith('/') ? s.source_url : '/' + s.source_url));
         return sFull && sFull.replace(/\/+$/, '') === normHint.replace(/\/+$/, '');
       });
     } else {
@@ -2591,8 +2591,8 @@ function dataSnapDetailHtml(s, MAP) {
     ${s.published_at ? `<span class="data-detail-k">发布</span><span>${fmtTZ(s.published_at, true)}</span>` : ''}
     ${s.first_seen_at ? `<span class="data-detail-k">发现</span><span>${fmtTZ(s.first_seen_at, true)}</span>` : ''}
     ${s.md5_hash ? `<span class="data-detail-k">MD5</span><span class="mono">${escHtml(s.md5_hash)}</span>` : ''}
-    ${s.download_id ? `<span class="data-detail-k">下载</span><span><a href="https://update.nsfocus.com/update/downloads/id/${escHtml(s.download_id)}" target="_blank">downloads/id/${escHtml(s.download_id)}</a></span>` : ''}
-    ${s.source_url ? `<span class="data-detail-k">详情</span><span><a href="https://update.nsfocus.com${escHtml(s.source_url)}" target="_blank">绿盟更新页</a></span>` : ''}
+    ${s.download_id ? `<span class="data-detail-k">下载</span><span><a href="${vendorBase()}/update/downloads/id/${escHtml(s.download_id)}" target="_blank">downloads/id/${escHtml(s.download_id)}</a></span>` : ''}
+    ${s.source_url ? `<span class="data-detail-k">详情</span><span><a href="${vendorBase()}${escHtml(s.source_url)}" target="_blank">绿盟更新页</a></span>` : ''}
     ${s.description_raw ? `<div class="data-desc-box">${escHtml(s.description_raw.substring(0, 800))}${s.description_raw.length > 800 ? '…' : ''}</div>` : ''}
   </div>`;
 }

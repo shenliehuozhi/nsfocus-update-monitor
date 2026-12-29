@@ -463,7 +463,7 @@ tr[data-sid]{cursor:pointer}
 .site-spark{display:block;width:100%;height:auto;aspect-ratio:600/120}
 .site-spark-base{stroke:var(--border);stroke-width:1}
 .site-spark-grid{stroke:var(--border);stroke-width:.8;opacity:.65}
-.site-spark-axis{fill:var(--muted);font-size:9px;font-variant-numeric:tabular-nums}
+.site-spark-axis{fill:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
 .site-spark-area{fill:rgba(12,166,120,.1)}
 .site-spark-line{fill:none;stroke:var(--success);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .site-spark-fail{stroke:var(--danger);stroke-width:1;stroke-dasharray:3 3;opacity:.75}

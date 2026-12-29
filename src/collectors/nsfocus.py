@@ -33,11 +33,11 @@ import requests
 from bs4 import BeautifulSoup
 
 from src.core.logger import get_logger
+from src.core.site_url import get_base_url, get_host, join_url
 from src.collectors.base import BaseCollector, UnifiedContentItem, CollectorHealth
 
 logger = get_logger('nsfocus')
 
-BASE_URL = 'https://update.nsfocus.com'
 def _get_delay(key, default):
     try:
         from src.core.scheduler import _get_setting
@@ -231,7 +231,7 @@ class NsfocusCollector(BaseCollector):
 
             if not top_links:
                 # Single-page product (no sub-links at top level)
-                items = self._extract_table_items(html, source_id, name, '', '', page_url=f'{BASE_URL}{url}')
+                items = self._extract_table_items(html, source_id, name, '', '', page_url=join_url(url))
                 if items:
                     type_name = self._clean_version(name) or name
                     all_types.append(type_name)
@@ -270,7 +270,7 @@ class NsfocusCollector(BaseCollector):
                     return
 
                 # Check if this is a final package page (has table/download items)
-                table_items = self._extract_table_items(page_html, source_id, name, '', '', page_url=f'{BASE_URL}{page_url}', current_chain=list(chain))
+                table_items = self._extract_table_items(page_html, source_id, name, '', '', page_url=join_url(page_url), current_chain=list(chain))
                 if table_items:
                     type_name = chain[-1] if chain else self._clean_version(name) or name
                     if type_name not in all_types:
@@ -533,13 +533,8 @@ class NsfocusCollector(BaseCollector):
         for url, ver, pkg, chain in urls:
             checked += 1
             stats['urls_total'] += 1
-            # Prepend BASE_URL if url is a relative path; if url already has scheme (// or http://) use as-is
-            if url.startswith('//') or url.startswith('http://') or url.startswith('https://'):
-                full_url = url
-            elif url.startswith('/'):
-                full_url = f'{BASE_URL}{url}'
-            else:
-                full_url = f'{BASE_URL}/{url}'
+            # Prepend 站点基础地址 if url is a relative path; absolute URL used as-is
+            full_url = join_url(url)
 
             try:
                 # ── URL dedup: fetch + parse only on first encounter ──
@@ -807,15 +802,15 @@ class NsfocusCollector(BaseCollector):
                    for r in (getattr(resp, 'history', None) or []))
 
     def _set_cookie(self, cookie: str):
-        self.session.cookies.set('PHPSESSID', cookie, domain='update.nsfocus.com')
+        self.session.cookies.set('PHPSESSID', cookie, domain=get_host())
 
     def _set_discover_cookie(self, cookie: str):
         """Set cookie on the dedicated discover session (separate from collect session)."""
-        self._discover_session.cookies.set('PHPSESSID', cookie, domain='update.nsfocus.com')
+        self._discover_session.cookies.set('PHPSESSID', cookie, domain=get_host())
 
     def _fetch_discover(self, path: str) -> str:
         """Fetch using the dedicated discover session. Raises RedirectToLicenseError on /upLic."""
-        url = f'{BASE_URL}{path}'
+        url = join_url(path)
         last_error = None
         for attempt in range(MAX_RETRIES + 1):
             if attempt == 0:
@@ -877,7 +872,7 @@ class NsfocusCollector(BaseCollector):
         """
         url = health_url or '/update/listBvsV6/v/bvssys'
         try:
-            resp = self.session.get(f'{BASE_URL}{url}', timeout=15, allow_redirects=True)
+            resp = self.session.get(join_url(url), timeout=15, allow_redirects=True)
             # Login redirect: any nsfocus portal path means expired
             if '/portal/' in resp.url or '/login' in resp.url:
                 return False
@@ -902,7 +897,7 @@ class NsfocusCollector(BaseCollector):
         """
         url = health_url or '/update/listBvsV6/v/bvssys'
         try:
-            resp = self.session.get(f'{BASE_URL}{url}', timeout=15, allow_redirects=True)
+            resp = self.session.get(join_url(url), timeout=15, allow_redirects=True)
             # Pollution #1: 跳转/经由 Vm/license 授权页
             if self._hits_up_lic(resp):
                 return ('污染', 'redirect → /update/upLic')
@@ -922,7 +917,7 @@ class NsfocusCollector(BaseCollector):
         time.sleep(random.uniform(REQUEST_DELAY_MIN, REQUEST_DELAY_MAX))
 
     def _fetch(self, path: str) -> str:
-        url = f'{BASE_URL}{path}'
+        url = join_url(path)
         last_error = None
         for attempt in range(MAX_RETRIES + 1):
             if attempt == 0:

@@ -110,7 +110,7 @@ function _obsRender(d, cve){
   return `
     ${schedOff ? '<div class="obs-alert danger">⚠️ 调度器已关闭：采集与自动投递已停止，请在「系统配置 → 采集设置」中重新启用。</div>' : ''}
     ${mmOn ? '<div class="obs-alert warn">🔧 维护模式已开启：所有订阅推送已被抑制，采集仍会正常记录；恢复推送请到「系统配置」关闭维护模式。</div>' : ''}
-    ${siteDown ? `<div class="obs-alert danger">🌐 update.nsfocus.com 不可用：${escHtml(site.error || '连接失败')}（连续 ${site.consecutive_failures || 0} 次）</div>` : ''}
+    ${siteDown ? `<div class="obs-alert danger">🌐 ${escHtml(vendorHost())} 不可用：${escHtml(site.error || '连接失败')}（连续 ${site.consecutive_failures || 0} 次）</div>` : ''}
     <div class="obs-kpis">
       ${_obsKpi('调度器', schedValue, schedSub, schedTint)}
       ${_obsKpi('未确认告警', unackedTotal,
@@ -500,7 +500,7 @@ function _cveUpdatePager(total, limit){
 function _cveSourceUrl(url){
   if (!url) return '';
   if (/^https?:\/\//i.test(url)) return url;
-  return 'https://update.nsfocus.com' + (url.charAt(0) === '/' ? '' : '/') + url;
+  return vendorBase() + (url.charAt(0) === '/' ? '' : '/') + url;
 }
 
 function _cveLinkCells(it){
@@ -799,7 +799,7 @@ function _obsSiteCard(site){
   const down = status === 'down';
   const tone = up ? 'sched-ready' : (down ? 'sched-off' : 'sched-idle');
   const label = up ? '正常' : (down ? '不可用' : '未检测');
-  const url = site.url || 'https://update.nsfocus.com/';
+  const url = site.url || (vendorBase() + '/');
   const latency = site.latency_ms === null || site.latency_ms === undefined
     ? '—' : site.latency_ms + ' ms';
   return `<div class="card">
@@ -833,7 +833,7 @@ function _obsSiteChart(site){
     return `<div class="obs-site-chart">${head}<div class="obs-site-empty">暂无历史采样，等待下一轮探测…</div></div>`;
   }
 
-  const W = 600, H = 120, L = 34, P = 6;
+  const W = 900, H = 180, L = 54, P = 9;
   const plotW = W - L - P;
   const f = n => Math.round(n * 10) / 10;
   const times = points.map(p => _obsParseTime(p.t));

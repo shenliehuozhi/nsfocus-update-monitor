@@ -252,6 +252,12 @@ async function settings(){
           <p class="cfg-hint">规则历史页会累积上百个包，每轮只入库/推送最新的 N 个（同一页一次发布多个包时按发布时间取前 N）。改动下一轮采集生效，无需重启。</p>
         </div>
       </div>
+      <div class="cfg-row">
+        <div class="form-group"><label>站点域名 <span class="cfg-unit">(绿盟更新站)</span></label>
+          <input id="cfg-vendor-base" type="url" value="${escHtml(cfg.vendor_base_url||'https://update.nsfocus.com')}" placeholder="https://update.nsfocus.com">
+          <p class="cfg-hint">整个监控扫描、站点探测、规则 Diff、通知与页面链接统一使用该地址；域名变更时改这里并保存即可，历史快照与发布节奏记录会自动迁移（环境变量 MONITOR_SITE_BASE_URL 优先于此设置）。</p>
+        </div>
+      </div>
     </div>
 
     <div class="cfg-section">

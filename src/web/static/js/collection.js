@@ -267,13 +267,14 @@ async function forceStopAndSave(){
     email_customer_daily_limit:document.getElementById('cfg-email-cust-d').value,
     ops_contact_name:document.getElementById('cfg-ops-name').value.trim(),
     ops_contact_email:document.getElementById('cfg-ops-email').value.trim(),
-    ops_contact_phone:document.getElementById('cfg-ops-phone').value.trim()};
+    ops_contact_phone:document.getElementById('cfg-ops-phone').value.trim(),
+    vendor_base_url:document.getElementById('cfg-vendor-base').value.trim()};
   const hbFailEl=document.getElementById('cfg-hb-notify-failure'), hbOkEl=document.getElementById('cfg-hb-notify-success');
   if(hbFailEl) d.heartbeat_log_notify_on_failure=hbFailEl.checked?'1':'0';
   if(hbOkEl) d.heartbeat_log_notify_on_success=hbOkEl.checked?'1':'0';
   const r=await api('/settings/force-stop',{method:'POST',body:JSON.stringify(d)});
   await saveEventConfig();
-  toast(r.code===0?'采集已停止，配置已保存':'保存失败',r.code===0?'success':'error');
+  toast(r.code===0?'采集已停止，配置已保存':(r.message||'保存失败'),r.code===0?'success':'error');
   if(r.code===0) settings();
 }
 
@@ -334,12 +335,13 @@ async function saveSettings(){
     email_customer_daily_limit:document.getElementById('cfg-email-cust-d').value,
     ops_contact_name:document.getElementById('cfg-ops-name').value.trim(),
     ops_contact_email:document.getElementById('cfg-ops-email').value.trim(),
-    ops_contact_phone:document.getElementById('cfg-ops-phone').value.trim()};
+    ops_contact_phone:document.getElementById('cfg-ops-phone').value.trim(),
+    vendor_base_url:document.getElementById('cfg-vendor-base').value.trim()};
   const r=await api('/settings/config',{method:'PUT',body:JSON.stringify(d)});
 
   await saveEventConfig();
 
-  toast(r.code===0?'配置已保存':'保存失败',r.code===0?'success':'error');
+  toast(r.code===0?'配置已保存':(r.message||'保存失败'),r.code===0?'success':'error');
   if(r.code===0)_settingsSaved();
 }
 

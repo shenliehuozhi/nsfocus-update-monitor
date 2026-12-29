@@ -22,10 +22,11 @@ import requests
 
 from src.collectors import nsfocus as ns
 from src.collectors.nsfocus import NsfocusCollector, _select_track_window
+from src.core.site_url import get_base_url
 
 FIXTURE = Path(__file__).parent / 'fixtures' / 'multipkg_rule_page.html'
 PAGE_PATH = '/update/listWafV67Detail/v/rule6070'
-PAGE_URL = ns.BASE_URL + PAGE_PATH
+PAGE_URL = get_base_url() + PAGE_PATH
 PATH_ID = hashlib.md5(PAGE_URL.encode()).hexdigest()[:12]
 
 N1 = 'update_rule.v6.0.7.3.90001.wcl'

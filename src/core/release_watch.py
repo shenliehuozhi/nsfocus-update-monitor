@@ -21,11 +21,11 @@ import statistics
 from datetime import date, datetime, timedelta
 
 from src.core.logger import get_logger
+from src.core.site_url import join_url
 from src.core.timeutil import parse_ts, to_utc, utc_now
 
 logger = get_logger('release_watch')
 
-BASE_URL = 'https://update.nsfocus.com'
 ACTIVE_WINDOW_DAYS = 180
 MAX_LAG_DAYS = 90
 MIN_SAMPLES = 4
@@ -39,11 +39,7 @@ COLLECTION_STALE_HOURS = 48
 def _full_url(url: str) -> str:
     if not url:
         return ''
-    if url.startswith('//') or url.startswith('http://') or url.startswith('https://'):
-        return url
-    if url.startswith('/'):
-        return f'{BASE_URL}{url}'
-    return f'{BASE_URL}/{url}'
+    return join_url(url)
 
 
 def _as_date(value):

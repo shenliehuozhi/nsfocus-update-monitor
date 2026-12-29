@@ -80,13 +80,13 @@ const _rdKindLabel = { ips: 'IDPS', waf: 'WAF' };
 // 防止「IDPS 入口粘 WAF URL」,在 rdUrlValidate / rdFetch 里校验强制
 async function toolDiffRuleOpen(){
   return _toolDiffOpenImpl('IDPS 规则库 Diff',
-    'https://update.nsfocus.com/update/listNewipsDetail/v/rule5.6.11_v2',
+    `${vendorBase()}/update/listNewipsDetail/v/rule5.6.11_v2`,
     'ips');
 }
 
 async function toolDiffWafOpen(){
   return _toolDiffOpenImpl('WAF 规则库 Diff',
-    'https://update.nsfocus.com/update/listWafV69Detail/v/rule',
+    `${vendorBase()}/update/listWafV69Detail/v/rule`,
     'waf');
 }
 
@@ -300,7 +300,7 @@ async function toolDiffOpenPicker(expectedKind){
 // 选取路径后:写 URL + 触发 fetch (新版本从 tree-node data-url 直接拿)
 function toolDiffSelectPathByUrl(expectedKind, url, chainStr){
   if (!url) { rdToast('该路径没有 URL,无法提取', 'error'); return; }
-  const fullUrl = url.startsWith('http') ? url : ('https://update.nsfocus.com' + (url.startsWith('/') ? url : '/' + url));
+  const fullUrl = url.startsWith('http') ? url : (vendorBase() + (url.startsWith('/') ? url : '/' + url));
   // input 一直可见,直接写 URL 即可 (用户可继续手动编辑)
   document.getElementById('rdUrl').value = fullUrl;
   // 关弹层
@@ -321,7 +321,7 @@ function toolDiffSelectPath(expectedKind, prodIdx, pathIdx){
   const pth = paths[pathIdx];
   if (!pth) return;
   const url = pth.url || '';
-  const fullUrl = url.startsWith('http') ? url : ('https://update.nsfocus.com' + (url.startsWith('/') ? url : '/' + url));
+  const fullUrl = url.startsWith('http') ? url : (vendorBase() + (url.startsWith('/') ? url : '/' + url));
   document.getElementById('rdUrl').value = fullUrl;
   // 关弹层 + 触发 fetch
   const overlay = document.getElementById('rdPickerOverlay');
@@ -406,14 +406,14 @@ async function rdUrlValidate(){
   const hint = document.getElementById('rdUrlHint');
   if (!url) { hint.classList.add('hidden'); return; }
 
-  // 后端只接受 update.nsfocus.com 域名 + 两种已知 detail 路径
-  const isVendorDomain = url.startsWith('https://update.nsfocus.com/');
+  // 后端只接受当前站点域名 + 两种已知 detail 路径
+  const isVendorDomain = url.startsWith(vendorBase() + '/');
   const isIpsPath = url.indexOf('/listNewipsDetail') >= 0;
   const isWafPath = url.indexOf('/listWafV') >= 0 && url.indexOf('Detail') >= 0;
 
   if (!isVendorDomain || (!isIpsPath && !isWafPath)) {
     hint.classList.remove('hidden');
-    hint.innerHTML = '<span class="text-danger">⚠️ 仅支持 update.nsfocus.com 域名的 listNewipsDetail/ (IPS / IDS) 或 listWafV...Detail/ (WAF) 详情页</span>';
+    hint.innerHTML = '<span class="text-danger">⚠️ 仅支持 ' + escHtml(vendorHost()) + ' 域名的 listNewipsDetail/ (IPS / IDS) 或 listWafV...Detail/ (WAF) 详情页</span>';
     return;
   }
 
@@ -1097,7 +1097,7 @@ function _tcsUpdatePager(d){
 
 function tcsFullUrl(url){
   if (!url) return '';
-  return url.startsWith('http') ? url : ('https://update.nsfocus.com' + (url.startsWith('/') ? url : '/' + url));
+  return url.startsWith('http') ? url : (vendorBase() + (url.startsWith('/') ? url : '/' + url));
 }
 
 // 产品/路径 picker：与 IDPS / WAF 路径选择统一（同一套 rd-picker 卡片 + buildDataTreeHtml 路径树）

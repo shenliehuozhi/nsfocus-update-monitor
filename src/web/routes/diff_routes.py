@@ -39,8 +39,8 @@ from src.collectors.nsfocus import (
     NsfocusCollector,
     SessionExpiredError,
     RedirectToLicenseError,
-    BASE_URL,
 )
+from src.core.site_url import get_base_url, get_host
 
 from src.diff import (
     parse_rule_packages_from_html,
@@ -85,9 +85,10 @@ def _normalize_vendor_url(url: str) -> str:
         return url
     if url.startswith('//'):
         return 'https:' + url
+    base = get_base_url()
     if url.startswith('/'):
-        return f'{BASE_URL}{url}'
-    return f'{BASE_URL}/{url}'
+        return f'{base}{url}'
+    return f'{base}/{url}'
 
 
 def _cache_path_for(url: str) -> str:
@@ -168,10 +169,11 @@ def _validate_diff_url(url: str) -> tuple[bool, str]:
     callers use it to pick the right parser. (Returning 3 values via a dict
     would be cleaner; tuple keeps the existing signature contract.)
     """
-    if not url.startswith('https://update.nsfocus.com/'):
-        return False, '仅支持 update.nsfocus.com 域名', None
+    base = get_base_url()
+    if not url.startswith(base + '/'):
+        return False, f'仅支持 {get_host()} 域名', None
 
-    path = url.replace('https://update.nsfocus.com', '').rstrip('/')
+    path = url[len(base):].rstrip('/')
 
     # Decide which family of paths this is and the corresponding source whitelist
     if path.startswith('/update/listNewipsDetail/'):
@@ -234,7 +236,7 @@ def _validate_diff_url(url: str) -> tuple[bool, str]:
 def fetch_packages():
     """Live-fetch vendor portal HTML, parse all rule-package tables, return JSON.
 
-    Query: ?url=https://update.nsfocus.com/update/listNewipsDetail/v/rule5.6.11_v2[&force=1]
+    Query: ?url=<站点域名>/update/listNewipsDetail/v/rule5.6.11_v2[&force=1]
     """
     url = request.args.get('url', '').strip()
     force = request.args.get('force', '').strip() in ('1', 'true', 'yes')
@@ -243,8 +245,8 @@ def fetch_packages():
         return jsonify({'code': 400, 'message': '缺少 url 参数'}), 400
 
     full_url = _normalize_vendor_url(url)
-    if not full_url.startswith('https://update.nsfocus.com/'):
-        return jsonify({'code': 400, 'message': '仅支持 update.nsfocus.com 域名'}), 400
+    if not full_url.startswith(get_base_url() + '/'):
+        return jsonify({'code': 400, 'message': f'仅支持 {get_host()} 域名'}), 400
 
     ok, err, source_kind = _validate_diff_url(full_url)
     if not ok:

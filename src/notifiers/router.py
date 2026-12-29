@@ -762,7 +762,8 @@ def _build_digest_text(rule: dict, period_key: str, snaps: list) -> tuple[str, l
             lines.append(f'   文件名: {fname}')
             dl_id = s.get('download_id')
             if dl_id:
-                dl_url = f'https://update.nsfocus.com/update/downloads/id/{dl_id}'
+                from src.core.site_url import get_base_url
+                dl_url = f'{get_base_url()}/update/downloads/id/{dl_id}'
                 lines.append(f'   下载: [{fname}]({dl_url})')
             md5 = s.get('md5_hash')
             if md5:

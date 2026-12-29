@@ -178,7 +178,8 @@ def discover_products_from_index() -> list[dict]:
     import requests, re
     from bs4 import BeautifulSoup
 
-    resp = requests.get('https://update.nsfocus.com/', timeout=30,
+    from src.core.site_url import get_site_url
+    resp = requests.get(get_site_url(), timeout=30,
                         headers={'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36'})
     resp.raise_for_status()
     # Always decode as UTF-8, replacing broken chars; GBK fallback no longer needed
@@ -233,11 +234,12 @@ def detect_product_strategy(session_cookie: str, entry_url: str) -> str:
     import requests, re
     from bs4 import BeautifulSoup
 
-    base = 'https://update.nsfocus.com'
+    from src.core.site_url import get_base_url, get_host
+    base = get_base_url()
     full_url = base + entry_url
 
     s = requests.Session()
-    s.cookies.set('PHPSESSID', session_cookie, domain='update.nsfocus.com')
+    s.cookies.set('PHPSESSID', session_cookie, domain=get_host())
 
     resp = s.get(full_url, timeout=30)
     html = resp.text

@@ -151,10 +151,11 @@ def test_recovery_auto_resolves_site_unavailable(monkeypatch, db):
 
 def test_get_status_defaults_when_never_checked(db):
     import src.core.site_monitor as sm
+    from src.core.site_url import get_site_url
 
     state = sm.get_status()
     assert state['status'] == 'unknown'
-    assert state['url'] == sm.SITE_URL
+    assert state['url'] == get_site_url()
     assert state['consecutive_failures'] == 0
 
 

@@ -11,16 +11,16 @@ import time
 import requests
 
 from src.core.logger import get_logger
+from src.core.site_url import get_host, get_site_url
 from src.core.timeutil import utc_iso
 
 logger = get_logger('site_monitor')
 
-SITE_URL = 'https://update.nsfocus.com/'
 STATUS_KEY = 'site_status'
 PROBE_TIMEOUT = 10
 
 _UNKNOWN = {
-    'url': SITE_URL,
+    'url': '',
     'status': 'unknown',
     'http_status': None,
     'latency_ms': None,
@@ -49,6 +49,8 @@ def get_status() -> dict:
                 state.update({k: saved[k] for k in state if k in saved})
     except Exception as e:
         logger.debug(f'get_status unavailable: {e}')
+    # 站点域名可能被修改：展示始终用当前配置地址，下一轮探测会刷新状态
+    state['url'] = get_site_url()
     return state
 
 
@@ -61,7 +63,8 @@ def _save_status(state: dict):
     )
 
 
-def probe(url: str = SITE_URL, timeout: int = PROBE_TIMEOUT) -> dict:
+def probe(url: str | None = None, timeout: int = PROBE_TIMEOUT) -> dict:
+    url = url or get_site_url()
     """Issue one HTTP request; 5xx/timeout/connection errors count as down."""
     started = time.perf_counter()
     try:
@@ -107,18 +110,19 @@ def _emit_transition(previous: str, state: dict):
         if state['status'] == 'down':
             payload['title'] = f"站点不可用: {state['error'] or '连接失败'}"
             log_event('site_unavailable', 'ERROR',
-                      product_name='update.nsfocus.com',
+                      product_name=get_host(),
                       source_url=state['url'], message=payload)
         elif previous == 'down':
             payload['title'] = '站点已恢复'
             log_event('site_recovered', 'INFO',
-                      product_name='update.nsfocus.com',
+                      product_name=get_host(),
                       source_url=state['url'], message=payload)
     except Exception as e:
         logger.error(f'emit transition failed: {e}')
 
 
-def run_check(url: str = SITE_URL) -> dict:
+def run_check(url: str | None = None) -> dict:
+    url = url or get_site_url()
     """Probe once, persist the result and emit an event on state transitions."""
     previous = get_status()
     result = probe(url)

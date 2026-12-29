@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from src.core.logger import get_logger
+from src.core.site_url import get_base_url, join_url
 from src.collectors.nsfocus import (
     NsfocusCollector, SessionExpiredError, RedirectToLicenseError,
     _get_products as _collector_products,
@@ -45,13 +46,12 @@ logger = get_logger('scheduler')
 # 在 start_scheduler 时通过 _build_url_chain_cache() 构建。
 #
 # path_id 算法与 _collect_quick / _extract_table_items 完全一致:
-#   MD5(BASE_URL + url + json.dumps(chain, ensure_ascii=False))[:12]
+#   MD5(站点基础地址 + url)[:12]
 # content_sources.package_type.paths[].path_id 字段当前未存(discover 时未写),
 # 因此 cache 重建时实时计算,确保与 snapshots.path_id 字符串完全一致。
 _url_chain_cache: dict[int, dict[str, dict]] = {}
 _chain_cache_loaded = False
 
-_BASE_URL = 'https://update.nsfocus.com'
 
 
 def _compute_path_id(source_url: str, chain: list = None) -> str:
@@ -70,7 +70,7 @@ def _compute_path_id(source_url: str, chain: list = None) -> str:
     import hashlib as _hl
     url = source_url or ''
     if not url.startswith('http'):
-        url = _BASE_URL + url
+        url = join_url(url)
     return _hl.md5(url.encode()).hexdigest()[:12]
 
 
@@ -2048,7 +2048,6 @@ def _session_heartbeat():
         return
 
     # interval = int(_get_setting('heartbeat_interval', '30'))  # minutes — not used yet
-    BASE_URL = 'https://update.nsfocus.com'
 
     for sess in sessions:
         # Anti-detection: random delay between sessions (2-15s) to spread traffic
@@ -2061,7 +2060,7 @@ def _session_heartbeat():
         start = _time.time()
         try:
             resp = _requests.get(
-                BASE_URL + _get_setting('heartbeat_url', '/update/listBvsV6/v/bvssys'),
+                join_url(_get_setting('heartbeat_url', '/update/listBvsV6/v/bvssys')),
                 cookies={'PHPSESSID': cookie},
                 timeout=10,
                 allow_redirects=False

@@ -45,6 +45,15 @@ def register_routes(app: Flask):
         from src.web.asset_versioning import versioned_index
         with open(os.path.join(templates_dir, 'index.html'), encoding='utf-8') as f:
             html = f.read()
+        try:
+            import html as _html
+            from src.core.site_url import get_base_url
+            base = _html.escape(get_base_url(), quote=True)
+            html = html.replace(
+                '<meta name="vendor-base-url" content="https://update.nsfocus.com">',
+                f'<meta name="vendor-base-url" content="{base}">', 1)
+        except Exception:
+            pass
         body = versioned_index(html, static_dir)
         resp = app.response_class(body, content_type='text/html; charset=utf-8')
         resp.headers['Cache-Control'] = 'no-cache'

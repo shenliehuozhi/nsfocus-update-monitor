@@ -114,6 +114,8 @@ const window = {};
 let _navSeq = 1;
 const navStale = seq => seq !== _navSeq;
 const escHtml = value => String(value || '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
+const vendorBase = () => 'https://update.nsfocus.com';
+const vendorHost = () => 'update.nsfocus.com';
 const _dataArgs = (...args) => escHtml(JSON.stringify(args));
 const notices = [];
 const toast = (...args) => notices.push(args);

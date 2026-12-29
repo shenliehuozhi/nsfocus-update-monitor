@@ -452,14 +452,15 @@ def _maintenance() -> dict:
 
 
 def _site(hours: int = 24, include_history: bool = True) -> dict:
-    """update.nsfocus.com 最近一次可用性探测结果与延时历史。"""
+    """绿盟更新站最近一次可用性探测结果与延时历史。"""
     try:
         from src.core.site_monitor import get_status
         site = get_status()
     except Exception as e:
         logger.debug(f'metrics: site status unavailable: {e}')
+        from src.core.site_url import get_site_url
         site = {
-            'url': 'https://update.nsfocus.com/',
+            'url': get_site_url(),
             'status': 'unknown',
             'http_status': None,
             'latency_ms': None,

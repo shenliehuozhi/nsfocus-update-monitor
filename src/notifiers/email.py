@@ -61,8 +61,9 @@ def build_email_html(message: NotificationMessage, attached: bool,
                      sender_contact: dict | None = None) -> str:
     """构建邮件 HTML 正文（发送与预览同源）。
 
-    attached=True 时追加「已附带附件」正向提示；无附件时不加提示，正文的
-    「下载地址」行本身即为可点击的官网链接。两种情况下都保留 MD5 校验段。
+    attached=True 时追加「已附带附件」正向提示；无附件时在正文底部显式给出
+    可点击的官网下载地址（超限降级时收件人仍能直接下载），两种情况下都保留
+    MD5 校验段。
     """
     if message.product_name:
         html_body = _format_html_body(message, message.is_rollback,
@@ -95,8 +96,18 @@ def build_email_html(message: NotificationMessage, attached: bool,
             📎 本邮件已附带升级包附件（{message.size_display}），也可<a href="{message.download_url}" style="color:#1d4ed8;font-weight:bold">从官网下载</a>。下载后请按下方方法校验 MD5。
             </p>
             '''
+        # 无附件（超过上限 / 硬上限 / 下载失败降级）时，在正文底部显式给出下载地址，
+        # 避免收件人只看到 MD5 校验段却找不到下载入口。
+        download_note = ''
+        if (not attached) and message.download_url:
+            download_note = f'''
+            <p style="color:#1d4ed8;font-size:14px;margin:16px 0 8px 0;padding:10px;background:#eef6ff;border-radius:4px;border-left:4px solid #1e90ff">
+            📥 本邮件未附带附件（{message.size_display}），请<a href="{message.download_url}" style="color:#1d4ed8;font-weight:bold">点击官网下载</a>：<br/>
+            <a href="{message.download_url}" style="color:#1d4ed8;word-break:break-all">{message.download_url}</a>
+            </p>
+            '''
 
-        combined = attach_note + md5_guide
+        combined = attach_note + download_note + md5_guide
         html_body = html_body.replace('</table>\n</td></tr>', f'</table>\n{combined}\n</td></tr>', 1)
     return html_body
 

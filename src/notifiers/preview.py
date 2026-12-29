@@ -134,6 +134,11 @@ This release includes multiple bug fixes and performance improvements based on c
 _LONG_DESC = _NORMAL_DESC + _LONG_EXTRA_ZH + _LONG_EXTRA_EN
 
 
+def _sample_base() -> str:
+    from src.core.site_url import get_base_url
+    return get_base_url()
+
+
 def build_sample_message(sample: str = 'normal') -> NotificationMessage:
     """构造用于预览的样例升级包消息（不依赖数据库）。"""
     desc = _LONG_DESC if (sample or '').strip() == 'long' else _NORMAL_DESC
@@ -151,11 +156,11 @@ def build_sample_message(sample: str = 'normal') -> NotificationMessage:
         min_sys_version='V6.0R01',
         restart_required=True,
         urgency='normal',
-        download_url='https://update.nsfocus.com/update/downloads/id/12345',
-        source_url='https://update.nsfocus.com/update/listDetail/a/5.6/m/2',
+        download_url=f'{_sample_base()}/update/downloads/id/12345',
+        source_url=f'{_sample_base()}/update/listDetail/a/5.6/m/2',
         published_at='2026-12-27T02:30:00',
         chain=['网络安全', '防火墙', 'NGFW', 'V6.0R02'],
-        chain_url='https://update.nsfocus.com/update/listDetail/a/5.6/m/2',
+        chain_url=f'{_sample_base()}/update/listDetail/a/5.6/m/2',
     )
 
 

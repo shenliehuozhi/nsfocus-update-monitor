@@ -392,8 +392,8 @@ function renderEventsTableRow(e, scope){
   else if(t === 'channel_error') title = '渠道体检失败: '+(m.failures||[]).length+' 个'+((m.failures&&m.failures[0])?` (${m.failures[0].channel_name||m.failures[0].channel_type||''})`:'');
   else if(t === 'release_overdue') title = m.title || '升级包发布超期';
   else if(t === 'release_recovered') title = m.title || '升级包已恢复发布';
-  else if(t === 'site_unavailable') title = '站点不可用: '+(m.error||m.url||'update.nsfocus.com');
-  else if(t === 'site_recovered') title = '站点已恢复: '+(m.url||'update.nsfocus.com');
+  else if(t === 'site_unavailable') title = '站点不可用: '+(m.error||m.url||vendorHost());
+  else if(t === 'site_recovered') title = '站点已恢复: '+(m.url||vendorHost());
   else if(typeof e.message === 'string') title = e.message.split('\n')[0].slice(0, 100);
   else title = JSON.stringify(m).slice(0, 80);
   const isResolved = !!e.resolved_at;

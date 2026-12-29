@@ -181,7 +181,7 @@ function openAddSesModal(){
           <span class="fw600">发现</span>：探测绿盟产品线变化，自动识别新出现的产品和包类型，默认已内置当前全量产品及类型，可不添加。<span class="danger-600">注意：发现过程可能触发证书上传页面，所有升级包会被误判为虚拟化包；若需探测产品目录结构变化，请单独添加一个专用 session 用于发现。</span>
         </div>
         <button id="addSesConfirm" class="btn btn-soft-primary w-full" data-on-click="confirmAddSes">验证并添加</button>
-        <div class="mt10 muted-11 ta-center">获取方式：浏览器登录 update.nsfocus.com → F12 开发者工具 → Application → Cookies → 复制 PHPSESSID</div>
+        <div class="mt10 muted-11 ta-center">获取方式：浏览器登录 ${escHtml(vendorHost())} → F12 开发者工具 → Application → Cookies → 复制 PHPSESSID</div>
       </div>
     </div>
   </div>`;

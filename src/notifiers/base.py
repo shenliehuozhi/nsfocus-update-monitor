@@ -104,10 +104,11 @@ def _build_chain(msg: 'NotificationMessage', db_path: str | None = None) -> tupl
     if not msg.source_url:
         return [], ''
 
-    BASE = 'https://update.nsfocus.com'
+    from src.core.site_url import get_base_url
+    base = get_base_url()
     rel_url = msg.source_url
-    if rel_url.startswith(BASE):
-        rel_url = rel_url[len(BASE):]
+    if rel_url.startswith(base):
+        rel_url = rel_url[len(base):]
 
     try:
         import sqlite3
@@ -125,7 +126,7 @@ def _build_chain(msg: 'NotificationMessage', db_path: str | None = None) -> tupl
         for p in paths:
             if p.get('url', '') == rel_url:
                 chain = p.get('chain', [])
-                return chain, BASE + rel_url
+                return chain, base + rel_url
     except Exception:
         pass
     return [], ''
@@ -232,7 +233,7 @@ class NotificationMessage:
 
     @classmethod
     def from_snapshot(cls, snap: dict, is_rollback: bool = False,
-                      download_base: str = 'https://update.nsfocus.com/update/downloads/id/',
+                      download_base: str | None = None,
                       user_chain: list | None = None) -> 'NotificationMessage':
         parsed = snap.get('description_parsed', {})
         if isinstance(parsed, str):
@@ -254,6 +255,9 @@ class NotificationMessage:
         if deleted:
             summary_parts.append(f'删除{len(deleted)}条规则')
 
+        if not download_base:
+            from src.core.site_url import get_base_url
+            download_base = f'{get_base_url()}/update/downloads/id/'
         dl_url = f'{download_base}{snap.get("download_id", "")}' if snap.get('download_id') else ''
 
         msg = cls(

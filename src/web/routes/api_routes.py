@@ -4,9 +4,8 @@ from flask import Blueprint, request, jsonify, g, current_app, Response
 from src.web.auth import require_auth
 from src.web.response_cache import DBStampCache
 from src.core.logger import get_logger
+from src.core.site_url import get_base_url, normalize_base_url, invalidate_site_base_cache
 logger = get_logger('api')
-
-BASE_URL = 'https://update.nsfocus.com'
 
 
 def _lookup_chains_for_url(source_id, source_url: str) -> list:
@@ -24,11 +23,12 @@ def _lookup_chains_for_url(source_id, source_url: str) -> list:
         return []
     from src.models.database import query
     # 兼容绝对/相对两种 URL:paths[*].url 存的是相对路径(/update/...)，
-    # 真实 search 端点会在循环里 if src_url.startswith(BASE_URL) 剥成相对
+    # 真实 search 端点会在循环里按当前站点基础地址剥成相对
     # 路径,但 helper 也允许直接收绝对路径做归一化。
+    base = get_base_url()
     norm_url = source_url.rstrip('/')
-    if norm_url.startswith(BASE_URL):
-        norm_url = norm_url[len(BASE_URL):].rstrip('/')
+    if norm_url.startswith(base):
+        norm_url = norm_url[len(base):].rstrip('/')
     rows = query(
         "SELECT package_type FROM content_sources WHERE id = ?",
         (source_id,)
@@ -57,6 +57,37 @@ def _clamp_attach_mb(value) -> int:
     """附件上限统一收敛到 0（跟随上级默认）或 1..100MB 硬上限。"""
     from src.notifiers.email import clamp_attachment_limit_mb
     return clamp_attachment_limit_mb(value)
+
+
+def _normalize_vendor_base_payload(data: dict):
+    """校验并规范化设置载荷中的 vendor_base_url；非法返回错误信息。"""
+    if 'vendor_base_url' not in data:
+        return None
+    raw = str(data.get('vendor_base_url') or '').strip()
+    if not raw:
+        data['vendor_base_url'] = ''
+        return None
+    norm = normalize_base_url(raw)
+    if not norm:
+        return '站点域名格式无效，请填写如 https://update.nsfocus.com 的地址'
+    data['vendor_base_url'] = norm
+    return None
+
+
+def _after_vendor_base_saved(old_base: str, data: dict):
+    """站点域名保存后：失效缓存、迁移库中旧域名链接并记录审计日志。"""
+    if 'vendor_base_url' not in data:
+        return
+    invalidate_site_base_cache()
+    new_base = get_base_url(force=True)
+    if new_base == old_base:
+        return
+    try:
+        from src.core.site_url import rewrite_stored_urls
+        migrated = rewrite_stored_urls(old_base, new_base)
+        logger.info(f'vendor site base changed: {old_base} -> {new_base}, migrated={migrated}')
+    except Exception as e:
+        logger.error(f'vendor site base migration failed: {e}')
 
 
 def _audit(action: str, details: dict = None):
@@ -1457,11 +1488,12 @@ def get_latest_snapshots():
         # so the chain text here doesn't drift like vendor chain labels.
         import hashlib as _hashlib
         import json as _json
+        _base = get_base_url()
         for _p in final_pt.get('paths', []) or []:
             _u = _p.get('url') or ''
             if not _u:
                 continue
-            _full = _u if _u.startswith('http') else (BASE_URL + _u if _u.startswith('/') else BASE_URL + '/' + _u)
+            _full = _u if _u.startswith('http') else (_base + _u if _u.startswith('/') else _base + '/' + _u)
             _p['path_id'] = _hashlib.md5(_full.encode()).hexdigest()[:12]
             # Chain-aware id: include chain in the hash so two paths
             # sharing the same URL get different path_id_chain values.
@@ -1474,7 +1506,7 @@ def get_latest_snapshots():
         source_map[s['id']] = {
             'id': s['id'],
             'name': s['name'],
-            'entry_url': (lambda u: u[len(BASE_URL):] if u.startswith(BASE_URL) else u)(s.get('entry_url') or ''),
+            'entry_url': (lambda u: u[len(_base):] if u.startswith(_base) else u)(s.get('entry_url') or ''),
             'display_name': s.get('display_name') or s['name'],
             'is_active': bool(s.get('is_active')),
             'package_type': final_pt,
@@ -1532,10 +1564,11 @@ def get_latest_snapshots():
             # rec.pop('path_id', None)
             rec.pop('file_size', None)
             del rec['last_sent']
-            # Normalize source_url to path only (strip BASE_URL prefix) for tree matching
+            # Normalize source_url to path only (strip 站点基础地址 prefix) for tree matching
             src_url = rec.get('source_url') or ''
-            if src_url.startswith(BASE_URL):
-                rec['source_url'] = src_url[len(BASE_URL):]
+            _base = get_base_url()
+            if src_url.startswith(_base):
+                rec['source_url'] = src_url[len(_base):]
             source_map[sid]['snapshots'].append(rec)
 
     # ensure_ascii=False + compact: ~16% smaller raw body (2.4MB → 2.0MB) and
@@ -1640,8 +1673,9 @@ def search_snapshots():
     for r in rows:
         rec = dict(r)
         src_url = rec.get('source_url') or ''
-        if src_url.startswith(BASE_URL):
-            rec['source_url'] = src_url[len(BASE_URL):]
+        _base = get_base_url()
+        if src_url.startswith(_base):
+            rec['source_url'] = src_url[len(_base):]
         # 反查该 URL 在 content_sources 里的所有 chain
         rec['chains'] = _lookup_chains_for_url(rec.get('source_id'), src_url)
         snapshots.append(rec)
@@ -1667,8 +1701,9 @@ def get_snapshot_detail(snapshot_id: int):
         return jsonify({'code': 40400, 'message': '快照不存在'}), 404
     # Normalize source_url to path
     src_url = snap.get('source_url') or ''
-    if src_url.startswith(BASE_URL):
-        snap['source_url'] = src_url[len(BASE_URL):]
+    _base = get_base_url()
+    if src_url.startswith(_base):
+        snap['source_url'] = src_url[len(_base):]
     return jsonify({'code': 0, 'data': snap})
 
 
@@ -1737,6 +1772,8 @@ def get_config():
     from src.models.database import query
     rows = query("SELECT key, value FROM system_settings ORDER BY key")
     config = {r['key']: r['value'] for r in rows}
+    # 站点域名始终返回当前生效值（未配置时展示默认域名 / 环境变量覆盖值）
+    config['vendor_base_url'] = get_base_url()
     # 备份参数走钳制后的有效值，未设置时也能展示默认值；总占用按磁盘实时统计
     try:
         from src.core import db_backup
@@ -1771,6 +1808,10 @@ def force_stop_and_save():
     if 'attachment_max_mb' in data:
         clamped = _clamp_attach_mb(data.get('attachment_max_mb'))
         data['attachment_max_mb'] = str(clamped or 10)
+    err = _normalize_vendor_base_payload(data)
+    if err:
+        return jsonify({'code': 400, 'message': err}), 400
+    old_vendor_base = get_base_url(force=True)
     from src.models.database import execute
 
     # Step 1: 强制停止采集（清 collection_running + 临时关闭调度器）
@@ -1790,6 +1831,7 @@ def force_stop_and_save():
                 (key, str(value)))
 
     _audit('force_stop_settings', {'keys': list(data.keys())})
+    _after_vendor_base_saved(old_vendor_base, data)
 
     if 'backup_keep_count' in data:
         from src.core.db_backup import sync_retention
@@ -1819,11 +1861,16 @@ def update_config():
         # 全局附件上限同样受 100MB 硬上限约束；0/非法值回落到默认 10MB
         clamped = _clamp_attach_mb(data.get('attachment_max_mb'))
         data['attachment_max_mb'] = str(clamped or 10)
+    err = _normalize_vendor_base_payload(data)
+    if err:
+        return jsonify({'code': 400, 'message': err}), 400
+    old_vendor_base = get_base_url(force=True)
     from src.models.database import execute
     for key, value in data.items():
         execute("INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES (?, ?, datetime('now'))",
                 (key, str(value)))
     _audit('settings_update', {'keys': list(data.keys())})
+    _after_vendor_base_saved(old_vendor_base, data)
     if 'backup_keep_count' in data:
         from src.core.db_backup import sync_retention
         sync_retention()
