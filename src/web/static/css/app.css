@@ -1200,6 +1200,14 @@ table thead th{height:36px!important;min-height:0!important;max-height:36px!impo
 .ch-type-dingtalk .ch-type-icon{background:#1d4ed8}
 .ch-type-feishu .ch-type-icon{background:#5b21b6}
 .ch-type-apprise .ch-type-icon,.ch-type-default .ch-type-icon{background:#475569}
+/* 通知渠道列表：状态改用开关，操作按钮统一为中性/浅主色，避免整页大面积绿色 */
+.tbl-ch .ch-status-cell{width:76px;white-space:nowrap}
+.tbl-ch .ch-ops-cell{white-space:nowrap;text-align:right}
+.tbl-ch th:last-child{text-align:right}
+.tbl-ch .ch-ops-cell .btn .ico{width:12px;height:12px}
+.tbl-ch .ch-row-off td{background:#fafbfc}
+.tbl-ch .ch-row-off td:not(.ch-status-cell):not(.ch-ops-cell){opacity:.62}
+.tbl-ch .ch-row-off td:first-child{box-shadow:inset 3px 0 0 #b8bdc4}
 
 /* 树行：flex 布局走类，缩进按深度 */
 .tree-row{display:flex;align-items:center;padding-top:4px;padding-bottom:4px;min-height:28px}
@@ -1784,10 +1792,10 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .tbl-prod thead .prod-ops-cell{text-align:right}
 .prod-name{font-weight:600;font-size:13px;line-height:1.45;color:var(--text);word-break:break-word}
 .prod-url{font-family:monospace;font-size:11px;line-height:1.45;color:var(--muted);word-break:break-all}
-.prod-switch{position:relative;display:inline-block;width:34px;height:18px;padding:0;border:1px solid var(--border);border-radius:999px;background:var(--gray-bg-hover);cursor:pointer;vertical-align:middle;transition:background .15s,border-color .15s}
-.prod-switch::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--card);box-shadow:0 1px 2px rgba(16,24,40,.25);transition:transform .15s}
-.prod-switch[aria-checked="true"]{background:var(--success);border-color:var(--success)}
-.prod-switch[aria-checked="true"]::after{transform:translateX(16px)}
+.prod-switch,.ch-switch{position:relative;display:inline-block;width:34px;height:18px;padding:0;border:1px solid var(--border);border-radius:999px;background:var(--gray-bg-hover);cursor:pointer;vertical-align:middle;transition:background .15s,border-color .15s}
+.prod-switch::after,.ch-switch::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--card);box-shadow:0 1px 2px rgba(16,24,40,.25);transition:transform .15s}
+.prod-switch[aria-checked="true"],.ch-switch[aria-checked="true"]{background:var(--success);border-color:var(--success)}
+.prod-switch[aria-checked="true"]::after,.ch-switch[aria-checked="true"]::after{transform:translateX(16px)}
 .prod-pkg-btn{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;max-width:100%;padding:0;border:0;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer}
 .prod-pkg-btn:hover .prod-pkg-chip{border-color:var(--primary)}
 .prod-pkg-chip{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border:1px solid var(--primary-light);border-radius:999px;background:var(--primary-fade);color:var(--primary-deep);font-size:11.5px;line-height:1.55;white-space:nowrap}

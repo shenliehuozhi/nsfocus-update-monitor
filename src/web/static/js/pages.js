@@ -298,11 +298,17 @@ async function channels(){
   const _seq=_navSeq;
   const r=await api('/channels');chList=r.data||[];
 let rows=chList.map(c=>{let extra='';if(c.type==='email'&&c.config){extra=`<br><span class="muted-11">SMTP:${escHtml(c.config.smtp_host||'-')}:${escHtml(c.config.smtp_port||'-')} 发件人:${escHtml(c.config.smtp_user||'-')}</span>`;}
-  // 5 个渠道(dingtalk/feishu/wecom/apprise/email)都支持「📋 日志」按钮 — 测试按钮触发后写入 /tmp/<type>_test_<id>.log,失败时常驻可见
-  const testLogBtn=`<button class="btn btn-xs btn-outline" data-on-click="showTestLog" data-args='${_dataArgs(c.id, c.name)}'>📋 日志</button>`;
-  return `<tr><td class="muted-12-w50">${c.id}</td><td>${escHtml(c.name)}${extra}</td><td>${chTypeChip(c.type)}</td><td><span class="badge badge-${c.is_active?'ok':'err'}">${c.is_active?'启用':'停用'}</span></td><td><button class="btn btn-xs btn-outline" data-on-click="openChModal" data-args='${_dataArgs(c.id)}'>编辑</button> <button class="btn btn-xs btn-success" data-on-click="testCh" data-args='${_dataArgs(c.id, c.type)}'>测试</button> ${testLogBtn} <button class="btn btn-xs btn-outline" data-on-click="delCh" data-args='${_dataArgs(c.id)}'>删除</button></td></tr>`;}).join('');
+  // 5 个渠道(dingtalk/feishu/wecom/apprise/email)都支持「日志」按钮 — 测试按钮触发后写入 /tmp/<type>_test_<id>.log,失败时常驻可见
+  const testLogBtn=`<button class="btn btn-xs btn-outline" data-on-click="showTestLog" data-args='${_dataArgs(c.id, c.name)}'>${icon('file')} 日志</button>`;
+  const active=!!c.is_active;
+  return `<tr class="${active?'':'ch-row-off'}"><td class="muted-12-w50">${c.id}</td><td>${escHtml(c.name)}${extra}</td><td>${chTypeChip(c.type)}</td><td class="ch-status-cell"><button type="button" class="ch-switch" role="switch" aria-checked="${active}" aria-label="渠道「${escHtml(c.name)}」${active?'已启用，点击停用':'已停用，点击启用'}" data-tip="${active?'点击停用':'点击启用'}" data-on-click="toggleChannel" data-args='${_dataArgs(c.id, active)}'></button></td><td class="ch-ops-cell"><button class="btn btn-xs btn-outline" data-on-click="openChModal" data-args='${_dataArgs(c.id)}'>编辑</button> <button class="btn btn-xs btn-primary" data-on-click="testCh" data-args='${_dataArgs(c.id, c.type)}'>测试</button> ${testLogBtn} <button class="btn btn-xs btn-outline" data-on-click="delCh" data-args='${_dataArgs(c.id)}'>删除</button></td></tr>`;}).join('');
   if(navStale(_seq))return;
-  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">${icon('send')}通知渠道 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openChModal">+ 添加渠道</button></div><div class="card-bd"><div class="tbl-scroll"><table class="tbl-ch"><tr><th class="w50">ID</th><th>名称</th><th>类型</th><th>状态</th><th>操作</th></tr>${rows||`<tr><td colspan="5" class="empty">${emptyStateHtml('send','暂无通知渠道','配置邮件 / 钉钉 / 企微 / 飞书渠道后，订阅规则才能把升级包推送给客户','<button class="btn btn-xs btn-primary" data-on-click="openChModal">+ 添加渠道</button>')}</td></tr>`}</table></div></div></div>`;}
+  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">${icon('send')}通知渠道 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openChModal">+ 添加渠道</button></div><div class="card-bd"><div class="tbl-scroll"><table class="tbl-ch"><tr><th class="w50">ID</th><th>名称</th><th>类型</th><th class="ch-status-cell">状态</th><th>操作</th></tr>${rows||`<tr><td colspan="5" class="empty">${emptyStateHtml('send','暂无通知渠道','配置邮件 / 钉钉 / 企微 / 飞书渠道后，订阅规则才能把升级包推送给客户','<button class="btn btn-xs btn-primary" data-on-click="openChModal">+ 添加渠道</button>')}</td></tr>`}</table></div></div></div>`;}
+async function toggleChannel(id, active){
+  const next=!active;
+  const r=await api('/channels/'+id,{method:'PUT',body:JSON.stringify({is_active:next?1:0})});
+  if(r.code===0){toast(next?'已启用渠道':'已停用渠道');channels();}else toast(r.message||'操作失败','error');
+}
 function chTypeCh(){
   const t=document.getElementById('cht').value,d=document.getElementById('chcfg');
   const _leave=editingChId?'留空则不修改':'留空则不设置';
