@@ -70,10 +70,11 @@ def test_product_row_uses_switch_chips_and_inline_actions():
 
 
 def test_product_checkbox_reveals_on_hover_and_selection():
-    """复选框列常显太抢眼：默认隐藏，悬停/聚焦/已选/有选中项时才显示。"""
+    """表头全选常显以便发现批量功能；行内复选框默认隐藏，悬停/聚焦/已选/有选中项时才显示。"""
     assert '.tbl-prod .prod-check-cell input{opacity:0' in CSS
     assert '.prod-table-wrap.is-selecting .prod-check-cell input' in CSS
-    assert "@media (hover:none){.tbl-prod .prod-check-cell input,#prod-sel-all{opacity:1}}" in CSS
+    assert '.tbl-prod #prod-sel-all{opacity:1}' in CSS
+    assert "@media (hover:none){.tbl-prod .prod-check-cell input{opacity:1}}" in CSS
     acc = _js('account.js')
     assert "wrap.classList.toggle('is-selecting',n>0);" in acc
 
