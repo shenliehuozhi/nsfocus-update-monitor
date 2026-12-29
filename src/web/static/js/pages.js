@@ -607,7 +607,180 @@ async function showTestLog(id, name){
 }
 async function delCh(id){await confirmAct('删除此渠道？', async ()=>{const r=await api('/channels/'+id,{method:'DELETE'});if(r.code===0){toast('已删除');channels();}else toast(r.message,'error');}, 'trash', '删除', true, '', 'danger');}
 // ── Customers ──
-async function customers(){
+// 客户管理页改版 2026-12-30：推送情况 tab + 搜索 + 排序；名称/公司合并主副行；产品版本 chip；
+// 成功率徽标 + 次数；附件空值显示「默认」；行内图标操作（报告/编辑/推送历史/删除）。
+window._custFilter='all';
+window._custSort='default';
+window._custQuery='';
+let _custPushStats=null;
+const CUST_TABS=[['all','全部'],['pushed','有推送'],['none','无推送'],['error','推送异常']];
+
+function _custPushInfo(cid){
+  const p=_custPushStats&&_custPushStats[String(cid)];
+  if(!p||!p.total)return null;
+  const total=p.total||0,success=p.success||0,failed=p.failed||0;
+  const rate=Math.round(success/total*1000)/10;
+  return {p,total,success,failed,rate,state:failed>0?(rate>=80?'warn':'danger'):'ok'};
+}
+
+function _custCounts(list){
+  const c={all:0,pushed:0,none:0,error:0};
+  (list||[]).forEach(x=>{
+    c.all++;
+    const i=_custPushInfo(x.id);
+    if(!i)c.none++;
+    else{c.pushed++;if(i.failed>0)c.error++;}
+  });
+  return c;
+}
+
+function _renderCustTabs(){
+  const el=document.getElementById('cust-tabs');
+  if(!el)return;
+  const c=_custCounts(window._allCustomers||[]);
+  const cur=window._custFilter||'all';
+  el.innerHTML=CUST_TABS.map(([k,label])=>{
+    const on=cur===k,cnt=c[k]|0;
+    const danger=k==='error'&&cnt>0?' is-danger':'';
+    return `<button type="button" role="tab" aria-selected="${on}" class="prod-tab${on?' is-active':''}" data-on-click="custSetFilter" data-args='${_dataArgs(k)}'>${label}<span class="prod-tab-cnt${danger}">${cnt}</span></button>`;
+  }).join('');
+}
+
+function custSetFilter(key){
+  if(!CUST_TABS.some(([k])=>k===key))return;
+  window._custFilter=key;
+  _renderCustTabs();
+  filterCustomers();
+}
+
+function custClearSearch(){
+  const el=document.getElementById('cust-search');
+  if(el){el.value='';el.focus();}
+  window._custQuery='';
+  filterCustomers();
+}
+
+function custResetFilters(){
+  window._custFilter='all';
+  window._custSort='default';
+  window._custQuery='';
+  const s=document.getElementById('cust-search'); if(s)s.value='';
+  const so=document.getElementById('cust-sort'); if(so)so.value='default';
+  _renderCustTabs();
+  filterCustomers();
+}
+
+function _custMatchesFilter(x){
+  const f=window._custFilter||'all';
+  const i=_custPushInfo(x.id);
+  if(f==='pushed')return !!i;
+  if(f==='none')return !i;
+  if(f==='error')return !!(i&&i.failed>0);
+  return true;
+}
+
+function _custMatchesQuery(x,q){
+  if(!q)return true;
+  const prods=(x.owned_products||[]).map(_assetLabel).join(' ');
+  const hay=[x.name,x.company||'',x.email||'',x.phone||'',prods].join(' ').toLowerCase();
+  return q.split(/\s+/).every(t=>hay.indexOf(t)>=0);
+}
+
+function _custSortList(list,sort){
+  const byName=(a,b)=>String(a.name||'').localeCompare(String(b.name||''),'zh-Hans-CN')||a.id-b.id;
+  const info=x=>_custPushInfo(x.id);
+  if(sort==='rate_desc')list.sort((a,b)=>{const ia=info(a),ib=info(b);return ((ib?ib.rate:-1)-(ia?ia.rate:-1))||byName(a,b);});
+  else if(sort==='rate_asc')list.sort((a,b)=>{const ia=info(a),ib=info(b);return ((ia?ia.rate:101)-(ib?ib.rate:101))||byName(a,b);});
+  else if(sort==='count_desc')list.sort((a,b)=>{const ia=info(a),ib=info(b);return ((ib?ib.total:0)-(ia?ia.total:0))||byName(a,b);});
+  else if(sort==='name_asc')list.sort(byName);
+  return list;
+}
+
+function _custVerChips(c){
+  const rows=(c.owned_products||[]).map(a=>({product:(a&&a.product)||'',version:(a&&a.version)||''})).filter(a=>a.product);
+  if(!rows.length)return '<span class="cust-ver-chip is-empty">未配置</span>';
+  const full=rows.map(a=>a.version?`${a.product}@${a.version}`:a.product).join('\n');
+  const max=2;
+  let h='';
+  rows.slice(0,max).forEach(a=>{
+    h+=`<span class="cust-ver-chip"><span class="cust-ver-name">${escHtml(a.product)}</span>${a.version?`<b>${escHtml(a.version)}</b>`:''}</span>`;
+  });
+  if(rows.length>max)h+=`<span class="cust-ver-chip is-more">+${rows.length-max}</span>`;
+  return `<span class="cust-pkgs" data-tip="${escHtml(full)}">${h}</span>`;
+}
+
+function _custPushCell(c){
+  const i=_custPushInfo(c.id);
+  if(!i){
+    const tip=['近30天无推送','点击查看全部推送历史'].join('\n');
+    return `<button type="button" class="cust-push" data-tip="${escHtml(tip)}" data-on-click="_gotoHistoryDays" data-args='${_dataArgs(30,c.id)}' aria-label="查看 ${escHtml(c.name)} 的推送历史"><span class="cust-push-none">无推送</span></button>`;
+  }
+  const tip=[`近30天推送 ${i.total} 次`,`成功 ${i.success} · 失败 ${i.failed}`,
+    i.p.last_sent_at?`最近 ${fmtTZ(i.p.last_sent_at,true)}`:'',
+    i.p.last_product?`最近产品 ${i.p.last_product}`:'',
+    '点击查看推送历史'].filter(Boolean).join('\n');
+  const fail=i.failed>0?`<span class="cust-push-fail">失败 ${i.failed}</span>`:'';
+  return `<button type="button" class="cust-push" data-tip="${escHtml(tip)}" data-on-click="_gotoHistoryDays" data-args='${_dataArgs(30,c.id)}' aria-label="成功率 ${i.rate}%，共 ${i.total} 次，查看 ${escHtml(c.name)} 的推送历史"><span class="cust-rate is-${i.state}">${i.rate}%</span><span class="cust-push-cnt">${i.total} 次</span>${fail}</button>`;
+}
+
+function _renderCustomerRows(list){
+  if(!list.length){
+    const hasAny=(window._allCustomers||[]).length>0;
+    if(!hasAny){
+      return `<tr><td class="empty" colspan="6">${emptyStateHtml('users','暂无客户','录入客户名称、邮箱与持有产品后，即可创建订阅规则并推送升级包','<button type="button" class="btn btn-xs btn-primary" data-on-click="openCModal">+ 添加客户</button>')}</td></tr>`;
+    }
+    return `<tr><td class="empty" colspan="6">${emptyStateHtml('search','没有匹配的客户','试试调整推送筛选或搜索关键词','<button type="button" class="btn btn-xs btn-primary" data-on-click="custResetFilters">清除筛选</button>')}</td></tr>`;
+  }
+  return list.map(c=>{
+    const name=String(c.name||'').trim();
+    const co=String(c.company||'').trim();
+    const sub=co&&co!==name?`<div class="cust-comp">${escHtml(co)}</div>`:'';
+    const email=String(c.email||'').trim();
+    const mail=email
+      ?`<span class="cust-mail"><span class="cust-mail-txt" data-tip="${escHtml(email)}">${escHtml(email)}</span><button type="button" class="prod-act-btn cust-copy" data-on-click="custCopyEmail" data-args='${_dataArgs(email)}' aria-label="复制邮箱 ${escHtml(email)}" data-tip="复制邮箱">${icon('copy')}</button></span>`
+      :'<span class="cust-muted">未填写</span>';
+    const att=c.attachment_max_mb?`<span class="cust-att-chip">≤${c.attachment_max_mb} MB</span>`:'<span class="cust-att-default">默认</span>';
+    return `<tr>
+      <td class="cust-name-cell" data-label="客户"><div class="cust-name">${escHtml(name)}</div>${sub}</td>
+      <td class="cust-mail-cell" data-label="邮箱">${mail}</td>
+      <td class="cust-pkg-cell" data-label="产品 / 版本">${_custVerChips(c)}</td>
+      <td class="cust-push-cell" data-label="近30天推送">${_custPushCell(c)}</td>
+      <td class="cust-att-cell" data-label="附件">${att}</td>
+      <td class="cust-ops-cell" data-label="操作"><div class="prod-ops">
+        <button type="button" class="prod-act-btn" data-on-click="openSvcReport" data-args='${_dataArgs(c.id, c.name)}' aria-label="查看 ${escHtml(name)} 的服务报告" data-tip="服务报告">${icon('file')}</button>
+        <button type="button" class="prod-act-btn" data-on-click="openCModal" data-args='${_dataArgs(c.id, c.name, c.company||'', c.email||'', c.phone||'', c.owned_products||[], c.attachment_max_mb||0)}' aria-label="编辑客户 ${escHtml(name)}" data-tip="编辑">${icon('edit')}</button>
+        <button type="button" class="prod-act-btn" data-on-click="_gotoHistoryDays" data-args='${_dataArgs(30,c.id)}' aria-label="查看 ${escHtml(name)} 的推送历史" data-tip="推送历史">${icon('history')}</button>
+        <button type="button" class="prod-act-btn is-danger" data-on-click="delC" data-args='${_dataArgs(c.id, c.name)}' aria-label="删除客户 ${escHtml(name)}" data-tip="删除">${icon('trash')}</button>
+      </div></td>
+    </tr>`;
+  }).join('');
+}
+
+function filterCustomers(){
+  const qEl=document.getElementById('cust-search');
+  if(qEl) window._custQuery=qEl.value||'';
+  const sortEl=document.getElementById('cust-sort');
+  if(sortEl) window._custSort=sortEl.value||'default';
+  const q=(window._custQuery||'').trim().toLowerCase();
+  const all=window._allCustomers||[];
+  let list=all.filter(x=>_custMatchesFilter(x)&&_custMatchesQuery(x,q));
+  list=_custSortList(list.slice(), window._custSort);
+  const tbody=document.getElementById('cust-tbody');
+  if(tbody) tbody.innerHTML=_renderCustomerRows(list);
+}
+
+function custCopyEmail(email){
+  const txt=String(email||'');
+  if(!txt)return;
+  const done=ok=>toast(ok?'已复制邮箱':'复制失败，请手动复制',ok?'success':'error');
+  if(typeof navigator!=='undefined'&&navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(txt).then(()=>done(true)).catch(()=>done(typeof _prodCopyFallback==='function'&&_prodCopyFallback(txt)));
+  }else{
+    done(typeof _prodCopyFallback==='function'&&_prodCopyFallback(txt));
+  }
+}
+
+async function customers(keepState){
   const _seq=_navSeq;
   const [r,p]=await Promise.all([
     api('/customers'),
@@ -616,24 +789,29 @@ async function customers(){
   const list=r.data||[];
   _custPushStats=(p&&p.code===0&&p.data)?{}:null;
   if(_custPushStats)((p.data.items)||[]).forEach(it=>{_custPushStats[String(it.id)]=it;});
-
-  let rows=list.map(c=>`<tr><td class="muted-12-w50" data-label="ID">${c.id}</td><td data-label="名称">${esc(c.name)}</td><td data-label="公司">${esc(c.company||'')}</td><td data-label="邮箱">${esc(c.email||'')}</td><td class="fs11" data-label="产品/版本">${escHtml((c.owned_products||[]).map(_assetLabel).join(', '))}</td><td class="nowrap-11" data-label="推送/成功率">${_custPushCell(c.id)}</td><td data-label="附件">${c.attachment_max_mb?'<span class="muted-11">附件≤'+c.attachment_max_mb+'MB</span>':''}</td><td class="cust-ops" data-label=""><button class="btn btn-xs btn-outline" data-on-click="openSvcReport" data-args='${_dataArgs(c.id, c.name)}'>报告</button> <button class="btn btn-xs btn-outline" data-on-click="openCModal" data-args='${_dataArgs(c.id, c.name, c.company||'', c.email||'', c.phone||'', c.owned_products||[], c.attachment_max_mb||0)}'>编辑</button> <button class="btn btn-danger btn-xs" data-on-click="delC" data-args='${_dataArgs(c.id)}'>删除</button></td></tr>`).join('');
+  window._allCustomers=list;
+  if(!keepState){
+    window._custFilter='all';
+    window._custSort='default';
+    window._custQuery='';
+  }
+  if(!window._custFilter) window._custFilter='all';
+  if(!window._custSort) window._custSort='default';
+  const sortOpts=[['default','默认排序'],['rate_desc','成功率 高→低'],['rate_asc','成功率 低→高'],['count_desc','推送次数 多→少'],['name_asc','名称 A→Z']]
+    .map(([v,l])=>`<option value="${v}"${(window._custSort||'default')===v?' selected':''}>${l}</option>`).join('');
   if(navStale(_seq))return;
-  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">${icon('users')}客户 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openCModal">+ 添加客户</button></div><div class="card-bd"><div class="tbl-scroll"><table class="tbl-cust"><tr><th class="w50">ID</th><th>名称</th><th>公司</th><th>邮箱</th><th>产品 / 版本</th><th>推送 / 成功率（近30天）</th><th>附件</th><th>操作</th></tr>${rows||`<tr><td colspan="8" class="empty">${emptyStateHtml('users','暂无客户','录入客户名称、邮箱与持有产品后，即可创建订阅规则并推送升级包','<button class="btn btn-xs btn-primary" data-on-click="openCModal">+ 添加客户</button>')}</td></tr>`}</table></div></div></div>`;}
-
-let _custPushStats=null;
-function _custPushCell(cid){
-  if(_custPushStats===null)return '<span class="disabled-11">—</span>';
-  const p=_custPushStats[String(cid)];
-  if(!p||!p.total)return '<span class="disabled-11">近30天无推送</span>';
-  const total=p.total||0,success=p.success||0,failed=p.failed||0;
-  const rate=Math.round(success/total*1000)/10;
-  const cls=failed>0?(rate>=80?'text-warn':'text-danger'):'text-success-text';
-  const tip=[`近30天推送 ${total} 次`,`成功 ${success} · 失败 ${failed}`,
-    p.last_sent_at?`最近 ${fmtTZ(p.last_sent_at,true)}`:'',
-    p.last_product?`最近产品 ${p.last_product}`:'',
-    '点击查看推送历史'].filter(Boolean).join('\n');
-  return `<span class="pointer ${cls}" data-tip="${escHtml(tip)}" data-on-click="_gotoHistoryDays" data-args='${_dataArgs(30,cid)}'>${total} 次 · ${rate}%</span>`;
+  document.getElementById('app').innerHTML=`<div class="card cust-card"><div class="card-hd">${icon('users')}客户 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openCModal">+ 添加客户</button></div><div class="card-bd cust-bd">
+    <div class="prod-toolbar">
+      <div class="prod-tabs" id="cust-tabs" role="tablist" aria-label="按推送情况筛选客户"></div>
+      <div class="prod-toolbar-right">
+        <div class="prod-search-wrap" role="search">${icon('search')}<input id="cust-search" class="prod-search" type="search" placeholder="搜索客户、公司、邮箱或产品" value="${escHtml(window._custQuery||'')}" autocomplete="off" aria-label="搜索客户" data-on-input="filterCustomers"><button type="button" class="prod-search-clear" data-on-click="custClearSearch" data-tip="清空搜索" aria-label="清空搜索">${icon('close')}</button></div>
+        <select id="cust-sort" class="sel-sm dd" data-on-change="filterCustomers" aria-label="排序方式">${sortOpts}</select>
+      </div>
+    </div>
+    <div class="tbl-scroll cust-table-wrap"><table class="tbl-cust"><thead><tr><th class="cust-name-cell">客户</th><th class="cust-mail-cell">邮箱</th><th class="cust-pkg-cell">产品 / 版本</th><th class="cust-push-cell" data-tip="徽标为近30天成功率，右侧为推送次数；失败次数单独标红\n点击可查看该客户的推送历史">近30天推送</th><th class="cust-att-cell" data-tip="客户独立附件上限；默认沿用全局设置">附件</th><th class="cust-ops-cell">操作</th></tr></thead><tbody id="cust-tbody"></tbody></table></div>
+  </div></div>`;
+  if(typeof _renderCustTabs==='function') _renderCustTabs();
+  if(typeof filterCustomers==='function') filterCustomers();
 }
 
 function _assetLabel(a){return a&&a.product?(a.version?`${a.product}@${a.version}`:a.product):'';}
@@ -739,7 +917,7 @@ function openCModal(id,n,co,em,ph,pr,attMb){
   modal.id='cModalWrap';
   modal.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.4);z-index:998;display:flex;align-items:center;justify-content:center';
   modal.onclick=function(e){if(e.target===this)this.remove();};
-  modal.innerHTML=`<div class="card modal-card-760"><div class="card-hd">${id?'编辑客户':'添加客户'} <button data-on-click="_removeClosestId" class="icon-btn">×</button></div><div class="card-bd p16"><input type="hidden" id="cid"><div class="grid2"><div class="form-group"><label class="req">名称</label><input id="cnm" required></div><div class="form-group"><label class="req">公司</label><input id="ccm" required></div></div><div class="grid2"><div class="form-group"><label class="req">邮箱</label><input id="cem" type="email" placeholder="如：name@company.com" required></div><div class="form-group"><label>电话</label><input id="cph" placeholder="如：138-0000-0000（可选）"></div></div><div class="grid2"><div class="form-group"><label>附件大小限制 (MB) <span class="muted-11-400">0=使用全局设置</span></label><input id="camb" type="number" min="0" max="100" value="0"><p class="cfg-hint">最高 100 MB；超过 100 MB 的包禁止附加附件，仅提供下载链接</p></div><div class="form-group"></div></div><div class="form-group"><label>持有产品 / 当前版本</label><div id="cvars" class="cvar-list"></div><button class="btn btn-xs btn-outline mt8" data-on-click="openCVarPicker">+ 添加产品</button></div><div class="modal-form-actions"><button class="btn btn-outline" data-on-click="_removeById" data-args='${_dataArgs('cModalWrap')}'>取消</button><button class="btn btn-primary" data-on-click="saveC">保存</button></div></div></div>`;
+  modal.innerHTML=`<div class="card modal-card-760"><div class="card-hd">${id?'编辑客户':'添加客户'} <button data-on-click="_removeClosestId" class="icon-btn">×</button></div><div class="card-bd p16"><input type="hidden" id="cid"><div class="grid2"><div class="form-group"><label class="req">名称</label><input id="cnm" required></div><div class="form-group"><label class="req">公司</label><input id="ccm" required></div></div><div class="grid2"><div class="form-group"><label class="req">邮箱</label><input id="cem" type="email" placeholder="如：name@company.com" required></div><div class="form-group"><label>电话</label><input id="cph" placeholder="如：138-0000-0000（可选）"></div></div><div class="form-group"><label>附件大小限制 (MB)</label><input id="camb" type="number" min="0" max="100" value="0"><p class="cfg-hint">0 = 使用全局设置；最高 100 MB，超过上限的包不附附件、仅提供下载链接</p></div><div class="form-group"><label>持有产品 / 当前版本</label><div id="cvars" class="cvar-list"></div><button class="btn btn-xs btn-outline mt8" data-on-click="openCVarPicker">+ 添加产品</button></div><div class="modal-form-actions"><button class="btn btn-outline" data-on-click="_removeById" data-args='${_dataArgs('cModalWrap')}'>取消</button><button class="btn btn-primary" data-on-click="saveC">保存</button></div></div></div>`;
   document.body.appendChild(modal);
   document.getElementById('cid').value=id||'';
   document.getElementById('cnm').value=n||'';
@@ -771,9 +949,12 @@ async function saveC(){
   if(amb<0||amb>100)return toast('附件大小限制范围为 0–100 MB（0=使用全局设置，100 MB 为硬上限）','error');
   const d={name:esc(nm),company:esc(cm),email:esc(em),phone:esc(ph),owned_products:prods,attachment_max_mb:amb};
   const r=id?await api('/customers/'+id,{method:'PUT',body:JSON.stringify(d)}):await api('/customers',{method:'POST',body:JSON.stringify(d)});
-  if(r.code===0){toast('已保存');document.getElementById('cModalWrap')?.remove();customers();}else toast(r.message,'error');
+  if(r.code===0){toast('已保存');document.getElementById('cModalWrap')?.remove();customers(true);}else toast(r.message,'error');
 }
-async function delC(id){await confirmAct('删除此客户？', async ()=>{const r=await api('/customers/'+id,{method:'DELETE'});if(r.code===0){toast('已删除');customers();}else toast(r.message,'error');}, 'trash', '删除', true, '', 'danger');}
+async function delC(id, name){
+  const msg=name?`删除客户「${escHtml(name)}」？`:'删除此客户？';
+  await confirmAct(msg, async ()=>{const r=await api('/customers/'+id,{method:'DELETE'});if(r.code===0){toast('已删除');customers(true);}else toast(r.message,'error');}, 'trash', '删除', true, '', 'danger');
+}
 
 // ── 客户资产：从订阅路径树推导版本 ──
 // 选中的路径节点标签就是当前版本；升级包/列表只是路径容器，不作为版本

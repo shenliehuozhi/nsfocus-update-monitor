@@ -20,15 +20,16 @@ def test_customer_add_button_matches_session_and_rule_layout():
 
 
 def test_customer_list_shows_push_stats_and_drills_down():
-    """客户列表增加近 30 天推送统计列，点击进入该客户推送历史。"""
+    """客户列表展示近 30 天推送成功率徽标与次数，点击进入该客户推送历史。"""
     source = js_source()
     assert "api('/customers/push-summary?days=30')" in source
-    assert '推送 / 成功率（近30天）' in source
+    assert '近30天推送' in source
+    assert '徽标为近30天成功率' in source
     assert 'function _custPushCell' in source
-    assert 'if(_custPushStats===null)' in source
-    assert "data-on-click=\"_gotoHistoryDays\" data-args='${_dataArgs(30,cid)}'" in source
+    assert 'function _custPushInfo' in source
+    assert 'data-on-click="_gotoHistoryDays"' in source
     assert '近30天无推送' in source
-    assert 'colspan="8"' in source
+    assert 'colspan="6"' in source
 
 
 def test_customer_modal_uses_path_chips():
@@ -47,7 +48,9 @@ def test_customer_list_shows_product_and_version():
     source = js_source()
     assert 'function _assetLabel' in source
     assert '产品 / 版本' in source
-    assert "(c.owned_products||[]).map(_assetLabel)" in source
+    assert 'function _custVerChips' in source
+    assert 'class="cust-ver-chip"' in source
+    assert '.map(_assetLabel)' in source
     assert "(c.owned_products||[]).join(', ')" not in source
 
 
