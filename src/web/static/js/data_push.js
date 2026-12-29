@@ -1,6 +1,6 @@
 // 经典脚本，无构建；按 index.html 中的顺序加载，跨文件共享全局作用域。
 // ── Data · 推送弹窗 ──
-async function manualPush(sid) { await confirmAct('确认推送？', async ()=>{ const r = await api('/history/' + sid + '/resend', { method: 'POST' }); toast(r.message || (r.code === 0 ? '已推送' : '失败'), r.code === 0 ? 'success' : 'error'); }, '📤', '确认推送'); }
+async function manualPush(sid) { await confirmAct('确认推送？', async ()=>{ const r = await api('/history/' + sid + '/resend', { method: 'POST' }); toast(r.message || (r.code === 0 ? '已推送' : '失败'), r.code === 0 ? 'success' : 'error'); }, 'send', '确认推送'); }
 
 // ── Push Modal (email send OR channel send) ──
 let _pushSid=0,_pushTab='email',_pushRecipientMode='customer',_pushSelectedCustomers=new Set(),_pushChannelId=0,_pushManualEmail='',_pushBotChannelId=0,_banTimer=null,_pushChain=[];
@@ -326,8 +326,8 @@ async function showLogFile(path, name){
   const m=document.createElement('div');
   m.id='testLogModal';
   m.className='confirm-modal active';
-  m.innerHTML=`<div class="confirm-box confirm-box-lg">
-    <div class="confirm-icon">📋</div>
+  m.innerHTML=`<div class="confirm-box confirm-box-lg tone-primary">
+    <div class="confirm-icon">${icon('file')}</div>
     <div class="confirm-title">日志 - ${escHtml(name)}</div>
     <div class="muted-11 mb10">文件: ${escHtml(path)}</div>
     <pre class="log-viewer">${escHtml(content)}</pre>
@@ -389,5 +389,5 @@ async function resendTargeted(sid,cid,custid,btn){
         b.classList.remove('btn-locked');
       });
     }
-  }, '📤', '确认推送');
+  }, 'send', '确认推送');
 }

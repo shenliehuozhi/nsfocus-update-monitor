@@ -136,8 +136,8 @@ function _etPurposeChanged(el){
 async function _saveSessionEdit(id,mid,p,m,lastCollect){
   const newP=document.getElementById('etP').value||p, newM=document.getElementById('etM').value||m;
   _removeById(mid);
-  const warn=()=>confirmAct('把最后一个采集 Session 改为「发现」？', ()=>save(true), '⚠️', '确认修改', true,
-    '<div class="confirm-desc">修改后将没有可用于采集的 Session，定时采集和手动采集都会失败，直到重新添加采集 Session。</div>');
+  const warn=()=>confirmAct('把最后一个采集 Session 改为「发现」？', ()=>save(true), 'alert', '确认修改', true,
+    '<div class="confirm-desc">修改后将没有可用于采集的 Session，定时采集和手动采集都会失败，直到重新添加采集 Session。</div>', 'danger');
   const save=async(force)=>{
     const r=await api(`/sessions/${id}`+(force?'?force=1':''),{method:'PATCH',body:JSON.stringify({purpose:newP,collect_mode:newM})});
     if(r.code===0){toast('已更新');sessions();return;}
@@ -239,7 +239,7 @@ async function delSes(id,last){
     if(r.code===0){toast('已删除');sessions();return;}
     if(r.code===40901&&!warn){delSes(id,true);return;}
     toast(r.message||'删除失败','error');
-  }, '🗑️', '删除', warn, body);
+  }, 'trash', '删除', warn, body, 'danger');
 }
 async function editSesType(id,curP,curM,lastCollect){
   const p=curP==='discover'?'discover':'collect';
@@ -588,7 +588,7 @@ async function showTestLog(id, name){
   m.id='testLogModal';
   m.className='confirm-modal active';
   m.innerHTML=`<div class="confirm-box confirm-box-lg">
-    <div class="confirm-icon">📋</div>
+    <div class="confirm-icon">${icon('file')}</div>
     <div class="confirm-title">测试日志 - ${escHtml(name)}</div>
     <div class="muted-11 mb10">文件: ${escHtml(logPath)} | ${r.code===0 ? new Date(r.data.mtime*1000).toLocaleString('zh-CN') : ''}</div>
     <pre class="log-viewer">${escHtml(content)}</pre>
@@ -599,7 +599,7 @@ async function showTestLog(id, name){
   m.addEventListener('click', e=>{if(e.target===m)m.remove();});
   document.body.appendChild(m);
 }
-async function delCh(id){await confirmAct('删除此渠道？', async ()=>{const r=await api('/channels/'+id,{method:'DELETE'});if(r.code===0){toast('已删除');channels();}else toast(r.message,'error');}, '🗑️', '删除');}
+async function delCh(id){await confirmAct('删除此渠道？', async ()=>{const r=await api('/channels/'+id,{method:'DELETE'});if(r.code===0){toast('已删除');channels();}else toast(r.message,'error');}, 'trash', '删除', true, '', 'danger');}
 // ── Customers ──
 async function customers(){
   const _seq=_navSeq;
@@ -767,7 +767,7 @@ async function saveC(){
   const r=id?await api('/customers/'+id,{method:'PUT',body:JSON.stringify(d)}):await api('/customers',{method:'POST',body:JSON.stringify(d)});
   if(r.code===0){toast('已保存');document.getElementById('cModalWrap')?.remove();customers();}else toast(r.message,'error');
 }
-async function delC(id){await confirmAct('删除此客户？', async ()=>{const r=await api('/customers/'+id,{method:'DELETE'});if(r.code===0){toast('已删除');customers();}else toast(r.message,'error');}, '🗑️', '删除');}
+async function delC(id){await confirmAct('删除此客户？', async ()=>{const r=await api('/customers/'+id,{method:'DELETE'});if(r.code===0){toast('已删除');customers();}else toast(r.message,'error');}, 'trash', '删除', true, '', 'danger');}
 
 // ── 客户资产：从订阅路径树推导版本 ──
 // 选中的路径节点标签就是当前版本；升级包/列表只是路径容器，不作为版本
@@ -2511,9 +2511,9 @@ function validateRuleConf(){
   const scope=_ruleScopeStats();
   if(!skipMassWarn && (scope.isAll || scope.count>5)){
     const scopeLabel=scope.isAll?'全部产品':`${scope.count} 个产品`;
-    confirmAct(`当前规则将订阅${scopeLabel}，可能存在大量推送。确认${id?'保存':'创建'}这条规则？`, ()=>saveRule(true), '⚠️', id?'确认保存':'确认创建', true);
+    confirmAct(`当前规则将订阅${scopeLabel}，可能存在大量推送。确认${id?'保存':'创建'}这条规则？`, ()=>saveRule(true), 'alert', id?'确认保存':'确认创建', true, '', 'warn');
     return;
   }
   let r=id?await api('/subscriptions/'+id,{method:'PUT',body:JSON.stringify(d)}):await api('/subscriptions',{method:'POST',body:JSON.stringify(d)});
   if(r.code===0){toast('已保存');document.getElementById('rModalWrap')?.remove();subscriptions();}else toast(r.message,'error');
-}async function delRule(id){await confirmAct('删除此订阅规则？', async ()=>{const r=await api('/subscriptions/'+id,{method:'DELETE'});if(r.code===0){toast('已删除');subscriptions();}else toast(r.message,'error');}, '🗑️', '删除');}
+}async function delRule(id){await confirmAct('删除此订阅规则？', async ()=>{const r=await api('/subscriptions/'+id,{method:'DELETE'});if(r.code===0){toast('已删除');subscriptions();}else toast(r.message,'error');}, 'trash', '删除', true, '', 'danger');}

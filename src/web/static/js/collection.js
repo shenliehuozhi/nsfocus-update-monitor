@@ -297,7 +297,7 @@ function editHeartbeatUrl(){
   if(!btn){console.warn('[editHeartbeatUrl] button#cfg-heartbeat-url-edit not found');return;}
   if(!inp.readOnly){return;} // 已在编辑模式,无操作
   confirmAct(
-    '⚠️ 修改预检 URL 会影响 Session 状态判断\n\n该 URL 用于采集前/主动心跳快速探测 Session 状态:\n• 错配会导致"过期/污染"漏报或误报\n• 默认值 /update/listBvsV6/v/bvssys 是 NSFOCUS 设备验证过的端点\n• 必须是返回 v2 升级包列表的轻量 GET 接口\n\n确认要编辑吗?',
+    '修改预检 URL 会影响 Session 状态判断\n\n该 URL 用于采集前/主动心跳快速探测 Session 状态:\n• 错配会导致"过期/污染"漏报或误报\n• 默认值 /update/listBvsV6/v/bvssys 是 NSFOCUS 设备验证过的端点\n• 必须是返回 v2 升级包列表的轻量 GET 接口\n\n确认要编辑吗?',
     async()=>{
       inp.readOnly=false;
       inp.classList.remove('bg-subtle');
@@ -306,9 +306,11 @@ function editHeartbeatUrl(){
       btn.onclick=lockHeartbeatUrl;
       toast('已进入编辑模式,改完点"保存配置"提交','info');
     },
-    '✏️',
+    'edit',
     '确认编辑',
-    true
+    true,
+    '',
+    'warn'
   );
 }
 function lockHeartbeatUrl(){
@@ -354,7 +356,7 @@ async function triggerCollect(){
     const sR=await api('/settings/scheduler');
     if(sR.data?.is_running){_collectRunning=true;startCollectBannerPoll();toast('⚠️ 采集正在进行中，请等待完成后再操作','warn');return;}
   }catch(e){}
-  confirmAct('确认立即触发一次增量采集？', startCollect, '🔄', '确认采集', false);
+  confirmAct('确认立即触发一次增量采集？', startCollect, 'refresh', '确认采集', false);
 }
 async function triggerFullCollect(){
   if(_collectRunning){toast('⚠️ 采集正在进行中，请等待完成后再操作','warn');return;}
@@ -362,7 +364,7 @@ async function triggerFullCollect(){
     const sR=await api('/settings/scheduler');
     if(sR.data?.is_running){_collectRunning=true;startCollectBannerPoll();toast('⚠️ 采集正在进行中，请等待完成后再操作','warn');return;}
   }catch(e){}
-  confirmAct('确认立即触发一次全量采集？会重新抓取全部产品的全部升级包，耗时约 25 分钟，采集期间请勿重复触发。', ()=>startCollect('full'), '🔍', '开始全量采集', false);
+  confirmAct('确认立即触发一次全量采集？会重新抓取全部产品的全部升级包，耗时约 25 分钟，采集期间请勿重复触发。', ()=>startCollect('full'), 'search', '开始全量采集', false, '', 'warn');
 }
 async function startCollect(mode='quick'){
   // 2026-08-21: 改用底部悬浮 banner, 不用 dashRunningBar (已删除 DOM)

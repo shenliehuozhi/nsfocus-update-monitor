@@ -196,17 +196,20 @@ function _discConfirmRun(ctr){
   if(fn){delete window._confirmCBs[ctr];fn();}
 }
 
-// confirmAct(msg, asyncFn) — shows modal, calls asyncFn() on confirm
-// Replaces all browser confirm() calls for a consistent look
-// 闭包不再通过字符串序列化传递，改用全局回调表（避免某些 WebView 环境下闭包上下文丢失）
+// confirmAct(msg, asyncFn, icon, okLabel, isWarning, bodyHtml, tone)
+// - icon: SVG sprite 名（如 'trash' / 'check' / 'alert' / 'refresh' / 'send'），也兼容旧 emoji
+// - tone: 'primary'（默认，蓝）| 'success'（绿）| 'warn'（橙）| 'danger'（红）；isWarning=true 时默认 danger
+// 语义约定：删除/清空/丢弃/危险设置 → danger；启用/确认类 → success；会中断或需谨慎 → warn；其余 → primary
 window._confirmCBs = {};
 window._confirmCtr = 0;
-function confirmAct(msg, asyncFn, icon='⚠️', okLabel='确认', isWarning=false, bodyHtml='') {
+function confirmAct(msg, asyncFn, iconName='alert', okLabel='确认', isWarning=false, bodyHtml='', tone='') {
   const id = '_confirmBox';
   const existing = document.getElementById(id);
   if (existing) existing.remove();
   const ctr = window._confirmCtr++;
   window._confirmCBs[ctr] = asyncFn;
+  const toneCls = tone || (isWarning ? 'danger' : 'primary');
+  const iconHtml = /^[a-z0-9_-]+$/i.test(String(iconName||'')) ? icon(iconName) : String(iconName||'');
   const overlay = document.createElement('div');
   overlay.className = 'confirm-modal active';
   overlay.id = id;
@@ -216,13 +219,13 @@ function confirmAct(msg, asyncFn, icon='⚠️', okLabel='确认', isWarning=fal
   // 2) 同步 delete window._confirmCBs[ctr],即使 disabled 没生效,第二次 onclick
   //    进来 fn 也是 undefined,if(fn) 不进 → callback 只调 1 次
   // 3) overlay.remove() 在 callback 执行前同步完成 → DOM 移除,后续点击无元素可点
-  overlay.innerHTML = `<div class="confirm-box">
-    <div class="confirm-icon">${icon}</div>
+  overlay.innerHTML = `<div class="confirm-box tone-${toneCls}">
+    <div class="confirm-icon">${iconHtml}</div>
     <div class="confirm-title">${msg}</div>
     ${bodyHtml}
     <div class="confirm-btns">
-      <button class="confirm-btn-cancel" data-on-click="_removeById" data-args='${_dataArgs(id)}'>取消</button>
-      <button class="confirm-btn-ok${isWarning?' warning':''}" data-on-click="_confirmRun" data-args='${_dataArgs(id, ctr)}'>${okLabel}</button>
+      <button type="button" class="confirm-btn-cancel" data-on-click="_removeById" data-args='${_dataArgs(id)}'>取消</button>
+      <button type="button" class="confirm-btn-ok${isWarning?' warning':''}" data-on-click="_confirmRun" data-args='${_dataArgs(id, ctr)}'>${okLabel}</button>
     </div>
   </div>`;
   overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
@@ -233,18 +236,19 @@ function confirmAct(msg, asyncFn, icon='⚠️', okLabel='确认', isWarning=fal
 // discConfirmAct() — 跟 confirmAct() 同语义,但用 _showModal 弹窗(580px 紫边框),
 // 跟手动添加弹窗视觉一致。两个弹窗都"产品管理"操作的入口,放一起合理。
 // icon/title/bodyHtml 参数语义跟 confirmAct 一样。
-function discConfirmAct(msg, asyncFn, icon='🗂️', okLabel='确认', bodyHtml='') {
+function discConfirmAct(msg, asyncFn, iconName='search', okLabel='确认', bodyHtml='', tone='primary') {
   const id = '_discConfirmBox';
   const existing = document.getElementById(id);
   if (existing) existing.remove();
   const ctr = window._confirmCtr++;
   window._confirmCBs[ctr] = asyncFn;
+  const iconHtml = /^[a-z0-9_-]+$/i.test(String(iconName||'')) ? icon(iconName) : String(iconName||'');
   // 复用 _showModal 的 disc 主题样式
   document.getElementById('app').insertAdjacentHTML('beforeend',
     `<div class="overlay-1000" id="${id}-overlay" data-on-click="closeDiscConfirm" data-self>
        <div class="confirm-card-purple" id="${id}-box">
          <div class="confirm-head">
-           <div class="dialog-icon">${icon}</div>
+           <div class="dialog-icon tone-${tone}">${iconHtml}</div>
            <div class="flex-1">
              <div class="dialog-title">${msg}</div>
            </div>
@@ -252,8 +256,8 @@ function discConfirmAct(msg, asyncFn, icon='🗂️', okLabel='确认', bodyHtml
          </div>
          ${bodyHtml}
          <div class="confirm-actions">
-           <button class="btn btn-cancel-flat" data-on-click="closeDiscConfirm">取消</button>
-           <button class="btn btn-purple-flat" data-on-click="_discConfirmRun" data-args='${_dataArgs(ctr)}'>${okLabel}</button>
+           <button type="button" class="btn btn-cancel-flat" data-on-click="closeDiscConfirm">取消</button>
+           <button type="button" class="btn btn-purple-flat" data-on-click="_discConfirmRun" data-args='${_dataArgs(ctr)}'>${okLabel}</button>
          </div>
        </div>
      </div>`);

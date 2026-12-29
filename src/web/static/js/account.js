@@ -194,7 +194,7 @@ async function confirmToggleActive(id,active){
     const needPkg=active&&prod&&!fmtPkgTypes(prod.package_type);
     toast(active?(needPkg?'已启用，包类型为空，正在自动刷新…':'已启用'):'已禁用');
     if(needPkg)refreshPkgType(id);
-  }, active?'⏸️':'▶️', active?'启用':'禁用');
+  }, active?'check':'pause', active?'启用':'禁用', false, '', active?'success':'primary');
 }
 function _updateBatchUI(){
   const cbs=document.querySelectorAll('.prod-cb');
@@ -204,6 +204,8 @@ function _updateBatchUI(){
   if(cnt)cnt.textContent=n>0?`已选 ${n} 项`:'';
   const bar=document.getElementById('prod-batchbar');
   if(bar)bar.classList.toggle('hidden',n===0);
+  const wrap=document.querySelector('.prod-table-wrap');
+  if(wrap)wrap.classList.toggle('is-selecting',n>0);
   const be=document.getElementById('btn-batch-enable');
   const bd=document.getElementById('btn-batch-disable');
   if(be)be.disabled=n===0;
@@ -241,9 +243,9 @@ async function batchAction(action){
     if(r.code===0){
       // 批量启用时只提示、不并发刷新，避免同时打满绿盟站点
       const empty=action==='enable'?(window._allProducts||[]).filter(p=>ids.some(id=>String(id)===String(p.id))&&!fmtPkgTypes(p.package_type)).length:0;
-      toast(empty?`已启用 ${ids.length} 个产品；其中 ${empty} 个包类型为空，请在行末「⋯」菜单点刷新包类型`:`已${label} ${ids.length} 个产品`,empty?'warn':'success');
+      toast(empty?`已启用 ${ids.length} 个产品；其中 ${empty} 个包类型为空，请在该行点「刷新包类型」`:`已${label} ${ids.length} 个产品`,empty?'warn':'success');
       await products(true);
     }
     else toast(r.message||'操作失败','error');
-  }, action==='enable'?'▶️':'⏸️', label);
+  }, action==='enable'?'check':'pause', label, false, '', action==='enable'?'success':'primary');
 }

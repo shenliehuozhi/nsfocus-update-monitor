@@ -77,8 +77,15 @@ def test_right_context_bar_and_redesigned_rows():
     assert '_rowStatusHtml(r.status)' in source
     # 列表行不再使用旧「最新包」徽标与彩色 emoji 紧急度
     assert '🆕最新包</span>' not in source.split('function dataRenderRight')[1].split('function dataHighlightPathMatches')[0]
-    assert '.feed-c-type{width:88px}' in CSS and '.feed-c-prod{width:136px}' in CSS
+    assert '.feed-c-type{' in CSS and '.feed-c-prod{' in CSS
     assert '.feed-type-tag{' in CSS and '.feed-urg-dot{' in CSS
+    # 操作列新增下载按钮、列宽可收缩；横向滚动只发生在列表体内，上下文条不跟着滚
+    assert '.feed-c-act{flex:0 0 146px;width:146px}' in CSS
+    assert 'feed-act-dl' in source and 'download data-tip="下载升级包文件"' in source
+    assert "encodeURIComponent(String(r.download_id))" in source
+    assert '_drEl.scrollLeft = 0;' in source
+    wrap_rule = CSS.split('.data-right-wrap{', 1)[1].split('}', 1)[0]
+    assert 'overflow-x:auto' not in wrap_rule
 
 
 def test_detail_panel_neutral_copy_and_selection_distinction():

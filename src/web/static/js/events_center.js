@@ -495,13 +495,14 @@ async function eventsAckCurrent(scope){
       _eventsState(scope).offset = 0;
       _loadEventsPanel(scope);
     },
-    '✅',
+    'check',
     '批量确认',
     false,
     `<div class="info-purple-wide">
        <span class="fs20 lh1">✓</span>
        <span class="text-purple fs12 lh15">当前筛选共 <b>${total}</b> 条事件，只会把其中<b>未确认</b>的事件标记为已读；已读事件和筛选范围外的事件不受影响。</span>
-     </div>`
+     </div>`,
+    'success'
   );
 }
 
@@ -529,12 +530,13 @@ async function eventsResolveCurrent(scope){
       _eventsState(scope).offset = 0;
       _loadEventsPanel(scope);
     },
-    '🛠️',
+    'check',
     '批量解决',
     false,
     `<div class="info-purple-wide">
        <span class="fs20 lh1">✓</span>
        <span class="text-purple fs12 lh15">当前筛选共 <b>${total}</b> 条事件，只会把其中<b>未解决</b>的事件标记为已解决（同时视为已读）；已解决事件和筛选范围外的事件不受影响。已解决事件保留 180 天后自动清理。</span>
-     </div>`
+     </div>`,
+    'success'
   );
 }

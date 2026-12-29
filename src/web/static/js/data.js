@@ -1851,6 +1851,7 @@ function dataRenderRight(sch, p, info) {
     const rowClass = isRb ? 'rollback' : '';
     const urgencyCell = _urgencyHtml(r.urgency);
     const rid = 'fr_' + r.id;
+    const dlHref = r.download_id ? (vendorBase() + '/update/downloads/id/' + encodeURIComponent(String(r.download_id))) : '';
     html += `<div class="feed-row ${rowClass}" id="${rid}" data-sid="${escHtml(r._sid)}" data-id="${r.id}" data-snap-id="${r.id}" tabindex="0" aria-expanded="false">
   <div class="feed-cell feed-arrow feed-arrow-w" aria-hidden="true">&#9658;</div>
   <div class="feed-cell feed-c-type ellipsis"><span class="feed-type-tag" data-tip="${escHtml(typeLabel)}">${escHtml(typeLabel)}</span></div>
@@ -1864,13 +1865,16 @@ function dataRenderRight(sch, p, info) {
     <div class="data-right-actions">
       <button class="btn btn-xs feed-act feed-act-goto" data-on-click="dataRightGoto" data-args='${_dataArgs(r._sid, JSON.stringify(r._chain || []))}'>跳转</button>
       <button class="btn btn-xs feed-act feed-act-push" data-on-click="showPushModal" data-args='${_dataArgs(r.id, r._srcName, (r._chain && r._chain.length >= 2) ? r._chain[r._chain.length - 2] : r.version_branch || '', (r._chain && r._chain.length > 0) ? r._chain[r._chain.length - 1] : r.package_type || '', JSON.stringify(r._chain || []))}'>推送</button>
+      ${dlHref ? `<a class="btn btn-xs feed-act feed-act-dl" href="${escHtml(dlHref)}" target="_blank" rel="noopener" download data-tip="下载升级包文件">下载</a>` : ''}
     </div>
   </div>
 </div>`;
   });
 
   html += '</div>';
-  document.getElementById('dataRight').innerHTML = html;
+  const _drEl = document.getElementById('dataRight');
+  _drEl.innerHTML = html;
+  _drEl.scrollLeft = 0;
   _dataRightBuilt = true;
   _bindDataRowToggle();
 
@@ -1944,7 +1948,7 @@ function dataHighlightPathMatches() {
     }
   });
   // 滚动到第一个匹配行
-  if (firstMatch) firstMatch.scrollIntoView({behavior: 'smooth', block: 'start'});
+  if (firstMatch) firstMatch.scrollIntoView({behavior: 'smooth', block: 'start', inline: 'nearest'});
 }
 
 function dataFeedGoPage(p) {

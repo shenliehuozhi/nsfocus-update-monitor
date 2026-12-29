@@ -133,7 +133,7 @@ function histSetFilter(key,val){
 async function confirmClearHistory(){
   let days=document.getElementById('histDays')?.value||'30';
   let label=days==='0'?'全部':`最近${days}天之前的`;
-  await confirmAct(`⚠️ 确认清空${label}推送历史记录？此操作不可撤销。`, async ()=>{const r=await api('/history?days='+(days==='0'?'':days),{method:'DELETE'});toast(r.message||'已清空',r.code===0?'success':'error');if(r.code===0)history();}, '🗑️', '确认清空', true);
+  await confirmAct(`确认清空${label}推送历史记录？此操作不可撤销。`, async ()=>{const r=await api('/history?days='+(days==='0'?'':days),{method:'DELETE'});toast(r.message||'已清空',r.code===0?'success':'error');if(r.code===0)history();}, 'trash', '确认清空', true, '', 'danger');
 }
 
 // ── Settings ──
@@ -148,13 +148,13 @@ async function _toggleApiLocal(el){
   const v=el.checked?'1':'0';
   const flag=el.closest('.cfg-flag');
   if(v==='1'){
-    await confirmAct('⚠️ 开启后将拒绝所有非本机(127.0.0.1)的 API 请求。\n\n你当前通过外部 IP 访问时，开启后页面将无法正常工作。', async()=>{
+    await confirmAct('开启后将拒绝所有非本机(127.0.0.1)的 API 请求。\n\n你当前通过外部 IP 访问时，开启后页面将无法正常工作。', async()=>{
       api('/settings/config',{method:'PUT',body:JSON.stringify({api_localhost_only:'1'})})
         .then(r=>{
           if(r.code===0&&flag)flag.classList.add('is-on-danger');
           toast(r.code===0?'🔒 API 已锁定为 localhost':'失败',r.code===0?'success':'error');
         });
-    },'⚠️','确认开启',true);
+    },'alert','确认开启',true,'','danger');
     el.checked=false;
   }else{
     if(flag)flag.classList.remove('is-on-danger');
@@ -168,7 +168,7 @@ async function clearAttachCache(){
     const r=await api('/settings/attachment-cache/clear',{method:'POST',body:'{}'});
     if(r.code===0){toast(r.message||'已清理缓存');settings();}
     else toast(r.message||'清理失败','error');
-  }, '🧹', '确认清理');
+  }, 'trash', '确认清理', false, '', 'warn');
 }
 
 async function settings(){
@@ -779,7 +779,7 @@ async function products(keepState){
       </div>
       <div class="flex items-center gap8">
         <button class="btn btn-sm disc-btn${pendingDiscResult?' disc-btn-pending':''}" id="disc-btn" data-on-click="_handleDiscBtn">${pendingDiscResult?'⚠️ 待确认':icon('search')+' 自动发现'}</button>
-        <span class="tp" data-tip="自动扫描绿盟更新站点:\n• 用途:发现新增/下线产品 + 重新发现每个产品的包类型\n• 场景:首次接入系统 / 绿盟上线新产品 / 没找到自己想要的产品时全量扫描(\u{1F50D})或在产品行「⋯」菜单点「刷新包类型」重采单个产品\n• 耗时:长任务(数分钟到十几分钟,跟现有产品数相关),可中途取消\n• 注意:后台每 4 小时自动 quick cycle,无需手动定期刷;立刻抓取绿盟站点,确认发现 Session 有效">ⓘ</span>
+        <span class="tp" data-tip="自动扫描绿盟更新站点:\n• 用途:发现新增/下线产品 + 重新发现每个产品的包类型\n• 场景:首次接入系统 / 绿盟上线新产品 / 没找到自己想要的产品时全量扫描(\u{1F50D})或在产品行点「刷新包类型」按钮重采单个产品\n• 耗时:长任务(数分钟到十几分钟,跟现有产品数相关),可中途取消\n• 注意:后台每 4 小时自动 quick cycle,无需手动定期刷;立刻抓取绿盟站点,确认发现 Session 有效">ⓘ</span>
         <button class="btn btn-sm tag-info-soft" data-on-click="showProductForm">+ 手动添加</button>
         <span class="tp" data-tip="手动录入产品:\n• 用途:自动发现没扫到的产品(自定义/灰度/私有/内部测试)\n• 建议:绿盟标准产品 — 用「自动发现」批量加\n• 不推荐:已有同名产品(去重检查会失败)\n• 下一步:保存后弹窗问是否立即刷新包类型">ⓘ</span>
       </div>

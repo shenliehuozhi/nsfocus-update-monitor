@@ -517,16 +517,66 @@ function editPkgType(id){
     const added=[...discSet].filter(x=>!currentSet.has(x));
     const removed=[...currentSet].filter(x=>!discSet.has(x));
 
-    let diffRows='';
-    if(added.length){
-      diffRows+=added.map(t=>`<span class="pill-success">+${MAP[t]||t}</span>`).join(' ');
+    // 路径级差异：后端在「包类型集合未变、但目录路径 URL/文件/类型分布变化」时也会标记待确认，
+    // 旧文案只写「包类型集合无变化，但采集时检测到差异」，用户看不出差异在哪 — 这里直接列出明细。
+    const _pkgKey=x=>Array.isArray(x.chain)&&x.chain.length?'c:'+x.chain.join('\u0001'):'u:'+(x.url||'');
+    const _pkgName=x=>{const ch=Array.isArray(x.chain)?x.chain:[];return ch.length?ch[ch.length-1]:(x.url||'未命名路径');};
+    const curPaths=Array.isArray(pt.paths)?pt.paths:[];
+    const newPaths=Array.isArray(disc.paths)?disc.paths:[];
+    const curPathMap=new Map(curPaths.map(x=>[_pkgKey(x),x]));
+    const newPathMap=new Map(newPaths.map(x=>[_pkgKey(x),x]));
+    const pathAdded=newPaths.filter(x=>!curPathMap.has(_pkgKey(x)));
+    const pathRemoved=curPaths.filter(x=>!newPathMap.has(_pkgKey(x)));
+    const pathModified=newPaths.filter(x=>{
+      const o=curPathMap.get(_pkgKey(x));
+      if(!o)return false;
+      return (o.url||'')!==(x.url||'')||JSON.stringify(o.types||[])!==JSON.stringify(x.types||[]);
+    });
+    const typeModeDiff=disc.types.filter(t=>(disc.modes[t]||'auto')!==((pt.modes||{})[t]||'auto'));
+    const _typeName=t=>escHtml(MAP[t]||t);
+
+    let typeVal;
+    if(added.length||removed.length){
+      typeVal=[...added.map(t=>`<span class="pkg-pill is-add">+${_typeName(t)}</span>`),...removed.map(t=>`<span class="pkg-pill is-del">-${_typeName(t)}</span>`)].join('');
+    }else{
+      typeVal='<span class="disabled-13">包类型种类未变</span>';
     }
-    if(removed.length){
-      diffRows+=removed.map(t=>`<span class="pill-danger">-${MAP[t]||t}</span>`).join(' ');
+
+    const hasPathDiff=pathAdded.length||pathRemoved.length||pathModified.length;
+    let pathVal;
+    if(hasPathDiff){
+      const pills=[];
+      if(pathAdded.length)pills.push(`<span class="pkg-pill is-add">新增 ${pathAdded.length} 条</span>`);
+      if(pathRemoved.length)pills.push(`<span class="pkg-pill is-del">移除 ${pathRemoved.length} 条</span>`);
+      if(pathModified.length)pills.push(`<span class="pkg-pill is-mod">更新 ${pathModified.length} 条</span>`);
+      const lines=[];
+      const fmtPathP=x=>`<b>${escHtml(_pkgName(x))}</b>${x.url?` <span>${escHtml(x.url)}</span>`:''}`;
+      pathModified.slice(0,3).forEach(x=>{
+        const o=curPathMap.get(_pkgKey(x));
+        lines.push(`<div>更新 ${fmtPathP(x)}${o&&o.url&&o.url!==x.url?`（原 ${escHtml(o.url)}）`:''}</div>`);
+      });
+      pathAdded.slice(0,3).forEach(x=>lines.push(`<div>新增 ${fmtPathP(x)}</div>`));
+      pathRemoved.slice(0,3).forEach(x=>lines.push(`<div>移除 ${fmtPathP(x)}</div>`));
+      const rest=Math.max(0,pathModified.length-3)+Math.max(0,pathAdded.length-3)+Math.max(0,pathRemoved.length-3);
+      if(rest)lines.push(`<div>… 等共 ${rest} 条</div>`);
+      pathVal=pills.join('')+`<div class="pkg-diff-list">${lines.join('')}</div>`;
+    }else{
+      pathVal='<span class="disabled-13">目录路径未变</span>';
     }
-    if(!added.length && !removed.length){
-      diffRows=`<span class="disabled-13">包类型集合无变化，但采集时检测到差异</span>`;
+
+    let modeVal='';
+    if(typeModeDiff.length){
+      modeVal=`<div class="pkg-diff-row"><div class="pkg-diff-label">采集模式</div><div class="pkg-diff-val">${typeModeDiff.map(t=>`<span class="pkg-pill is-mod">${_typeName(t)} → ${escHtml(disc.modes[t]||'auto')}</span>`).join('')}</div></div>`;
     }
+
+    const nothingChanged=!(added.length||removed.length||hasPathDiff||typeModeDiff.length);
+    const typeChanged=!!(added.length||removed.length);
+    let titleTxt;
+    if(nothingChanged)titleTxt='采集结果与当前配置一致';
+    else if(typeChanged&&hasPathDiff)titleTxt='包类型与目录检测到变化';
+    else if(typeChanged)titleTxt='包类型检测到变化';
+    else if(hasPathDiff)titleTxt='目录路径检测到变化';
+    else titleTxt='采集模式检测到变化';
 
     // 目录树展示 disc.paths（复用新的树形渲染）
     let pathTreeHtml = '';
@@ -534,7 +584,7 @@ function editPkgType(id){
       // 用 disc 的 modes 渲染树
       const discPt = { types: disc.types, paths: disc.paths, modes: disc.modes || {} };
       const discTreeHtml = buildTreeHtml(discPt, MAP);
-      pathTreeHtml = `<div class="mt12 fs11 text-gray-muted mb6">📂 采集到的目录结构</div><div class="list-box-240">${discTreeHtml}</div>`;
+      pathTreeHtml = `<div class="mt12 fs11 text-gray-muted mb6">${icon('folder')} 采集到的目录结构</div><div class="list-box-240">${discTreeHtml}</div>`;
     }
 
     // 智能警告
@@ -549,24 +599,31 @@ function editPkgType(id){
         </div>`
       ).join('');
       rulesWarning=`<div class="diff-danger-box">
-        <div class="danger-text-12 fw600 mb6">⚠️ 以下订阅规则引用了将被删除的包类型，采纳后这些规则对此产品将不再推送：</div>
+        <div class="danger-text-12 fw600 mb6">${icon('alert')} 以下订阅规则引用了将被删除的包类型，采纳后这些规则对此产品将不再推送：</div>
         ${ruleItems}
       </div>`;
     }
 
+    const hintHtml=nothingChanged
+      ? `<div class="pkg-diff-hint">本次采集结果与当前确认配置一致，只是「待确认」标记尚未清除；点 <b>采纳变化</b> 或 <b>保留原样</b> 都会消除该提示。</div>`
+      : `<div class="pkg-diff-hint"><b>采纳变化</b>：把本次采集结果设为新的确认配置并清除待确认；<b>保留原样</b>：沿用当前配置，同时清除待确认标记。</div>`;
+    const diffBox=`<div class="pkg-diff-box">
+      <div class="pkg-diff-row"><div class="pkg-diff-label">包类型</div><div class="pkg-diff-val">${typeVal}</div></div>
+      <div class="pkg-diff-row"><div class="pkg-diff-label">目录路径</div><div class="pkg-diff-val">${pathVal}</div></div>
+      ${modeVal}
+    </div>`;
+
     _showModal('pkgtype');
     modalBody('pkgtype',`<div class="modal-body">
-      <div class="title-15">⚠️ 包类型检测到变化 <span class="gray-muted-12-400">「${escHtml(p.name)}」</span></div>
-      <div class="diff-warn-box">
-        <div class="warn-title">📊 变更明细</div>
-        <div>${diffRows}</div>
-      </div>
+      <div class="title-15">${icon('alert')} ${titleTxt} <span class="gray-muted-12-400">「${escHtml(p.name)}」</span></div>
+      ${diffBox}
       ${rulesWarning}
       ${pathTreeHtml}
+      ${hintHtml}
       <div class="modal-form-actions">
-        <button class="btn btn-primary" data-on-click="confirmPkgTypeChange" data-args='${_dataArgs(id, 'apply')}'>✅ 采纳变化</button>
-        <button class="btn" data-on-click="confirmPkgTypeChange" data-args='${_dataArgs(id, 'keep')}'>保留原样</button>
-        <button class="btn ml-auto" data-on-click="closeModal" data-args='${_dataArgs('pkgtype')}'>取消</button>
+        <button type="button" class="btn btn-primary" data-on-click="confirmPkgTypeChange" data-args='${_dataArgs(id, 'apply')}'>${icon('check')} 采纳变化</button>
+        <button type="button" class="btn" data-on-click="confirmPkgTypeChange" data-args='${_dataArgs(id, 'keep')}'>保留原样</button>
+        <button type="button" class="btn btn-outline ml-auto" data-on-click="closeModal" data-args='${_dataArgs('pkgtype')}'>取消</button>
       </div>
     </div>`);
     window._ptModes={};
@@ -579,7 +636,7 @@ function editPkgType(id){
   if(pt.types.length===0){
     _showModal('pkgtype');
     modalBody('pkgtype',`<div class="p24">
-      <div class="title-15">📦 包类型设置 <span class="gray-muted-12-400">「${escHtml(p.name)}」</span></div>
+      <div class="title-15">${icon('box')} 包类型设置 <span class="gray-muted-12-400">「${escHtml(p.name)}」</span></div>
       <div class="disabled-13 ta-center p12">
         尚未发现包类型，请先对该产品进行<span class="text-purple pointer" data-on-click="_applyAndRefreshPkgType" data-args='${_dataArgs(id)}'>全量采集</span>
       </div>
@@ -596,7 +653,7 @@ function editPkgType(id){
   // 弹窗内容：目录树 + mode 选择 + 保存/取消
   _showModal('pkgtype');
   modalBody('pkgtype',`<div class="modal-body">
-    <div class="title-15">📦 包类型设置 <span class="gray-muted-12-400">「${escHtml(p.name)}」</span></div>
+    <div class="title-15">${icon('box')} 包类型设置 <span class="gray-muted-12-400">「${escHtml(p.name)}」</span></div>
     <div class="info-purple-note">
       共 ${pt.types.length} 种包类型，${(pt.paths||[]).length} 条路径
     </div>
@@ -689,8 +746,8 @@ async function refreshPkgType(id){
     ring.innerHTML=`<svg width="28" height="28" viewBox="0 0 28 28" data-on-click="showRefreshLog" data-args='${_dataArgs(id)}'><circle cx="14" cy="14" r="11" fill="none" stroke="var(--gray-border)" stroke-width="2.5"/><circle id="${progId}-arc" cx="14" cy="14" r="11" fill="none" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="69.1" stroke-dashoffset="69.1" stroke-linecap="round" transform="rotate(-90 14 14)"/><text id="${progId}-txt" x="14" y="19" text-anchor="middle" font-size="9" fill="#7c3aed" font-weight="700">·</text></svg>`;
     slot.appendChild(ring);
   }
-  const retry=row?row.querySelector('.prod-retry'):null;
-  if(retry)retry.disabled=true;
+  const busyBtns=row?Array.from(row.querySelectorAll('.prod-retry, .prod-act-refresh')):[];
+  busyBtns.forEach(b=>{b.disabled=true;});
 
   // 预建立日志窗口（隐藏）
   const logId=`rlog-${id}`;
@@ -760,7 +817,7 @@ async function refreshPkgType(id){
       // 保留 3s 让用户看到结果,然后移除 + 刷新产品表（保留筛选/排序/页码）
       setTimeout(async()=>{
         if(ring)ring.remove();
-        if(retry)retry.disabled=false;
+        busyBtns.forEach(b=>{b.disabled=false;});
         await products(true);
       },3000);
     }
@@ -778,7 +835,7 @@ async function refreshPkgType(id){
   poll(); // 立即查一次
   pollTimer=setInterval(poll, 2000); // 每 2 秒轮询一次
   // 最多轮询 120 秒（60次 × 2s），防止无限等待
-  setTimeout(()=>{if(!done){done=true;if(pollTimer){clearInterval(pollTimer);}if(ring)ring.remove();if(retry)retry.disabled=false;}},120000);
+  setTimeout(()=>{if(!done){done=true;if(pollTimer){clearInterval(pollTimer);}if(ring)ring.remove();busyBtns.forEach(b=>{b.disabled=false;});}},120000);
 }
 
 function showRefreshLog(id){
@@ -961,6 +1018,7 @@ function _renderProductRows(prods){
   let h='';
   for(const p of slice){
     const active=!!p.is_active;
+    const manual=!!p.is_manual;
     const hlth=p.health_status||'unknown';
     const last=fmtTZ(p.last_collected_at,true);
     const rel=p.last_collected_at?_prodRelTime(p.last_collected_at):'—';
@@ -989,7 +1047,12 @@ function _renderProductRows(prods){
       <td class="prod-pkg-cell" data-label="监控包类型">${_prodPkgCell(p)}</td>
       <td class="prod-hlth-cell" data-label="采集状态">${statusHtml}</td>
       <td class="prod-ops-cell" data-label="操作">
-        <button type="button" class="prod-menu-btn" data-prod-menu-btn data-on-click="prodMenuToggle" data-args='${_dataArgs('$el', p.id)}' aria-haspopup="menu" aria-expanded="false" aria-label="更多操作：${escHtml(p.name)}" data-tip="更多操作">${icon('more')}</button>
+        <div class="prod-ops">
+          <button type="button" class="prod-act-btn" data-on-click="editProduct" data-args='${_dataArgs(p.id)}' aria-label="${manual?'编辑产品':'查看产品详情'}：${escHtml(p.name)}" data-tip="${manual?'编辑产品':'查看详情'}">${icon(manual?'edit':'info')}</button>
+          <button type="button" class="prod-act-btn prod-act-refresh" data-on-click="refreshPkgType" data-args='${_dataArgs(p.id)}' aria-label="刷新包类型：${escHtml(p.name)}" data-tip="${active?'刷新包类型':'启用后可刷新包类型'}"${active?'':' disabled'}>${icon('refresh')}</button>
+          <button type="button" class="prod-act-btn" data-on-click="prodCopyEntry" data-args='${_dataArgs(p.id)}' aria-label="复制入口地址：${escHtml(p.name)}" data-tip="${p.entry_url?'复制入口地址':'未设置入口地址'}"${p.entry_url?'':' disabled'}>${icon('copy')}</button>
+          <button type="button" class="prod-act-btn is-danger" data-on-click="delProduct" data-args='${_dataArgs(p.id, p.name)}' aria-label="删除产品：${escHtml(p.name)}" data-tip="删除产品">${icon('trash')}</button>
+        </div>
       </td>
     </tr>`;
   }
@@ -1016,69 +1079,9 @@ function _prodFind(id){
   return (window._allProducts||[]).find(x=>String(x.id)===String(id));
 }
 
-function _prodCloseMenu(){
-  const m=document.getElementById('prod-menu');
-  if(m)m.remove();
-  if(window._prodMenuBtn){
-    window._prodMenuBtn.setAttribute('aria-expanded','false');
-    window._prodMenuBtn=null;
-  }
-}
-
-function prodMenuToggle(btn,id){
+function prodCopyEntry(id){
   const p=_prodFind(id);
-  if(!p)return;
-  const cur=document.getElementById('prod-menu');
-  if(cur&&cur.dataset.prodId===String(id)){_prodCloseMenu();return;}
-  _prodCloseMenu();
-  const manual=!!p.is_manual;
-  const canRefresh=!!p.is_active;
-  const canCopy=!!p.entry_url;
-  const menu=document.createElement('div');
-  menu.id='prod-menu';
-  menu.className='prod-menu';
-  menu.setAttribute('role','menu');
-  menu.dataset.prodId=String(id);
-  menu.innerHTML=`
-    <button type="button" class="prod-menu-item" role="menuitem" data-on-click="prodMenuAction" data-args='${_dataArgs('edit', p.id)}'>${icon(manual?'edit':'info')}${manual?'编辑产品':'查看详情'}</button>
-    <button type="button" class="prod-menu-item" role="menuitem" data-on-click="prodMenuAction" data-args='${_dataArgs('refresh', p.id)}'${canRefresh?'':' disabled'}>${icon('refresh')}刷新包类型</button>
-    <button type="button" class="prod-menu-item" role="menuitem" data-on-click="prodMenuAction" data-args='${_dataArgs('copy', p.id)}'${canCopy?'':' disabled'}>${icon('copy')}复制入口地址</button>
-    <div class="prod-menu-sep"></div>
-    <button type="button" class="prod-menu-item is-danger" role="menuitem" data-on-click="prodMenuAction" data-args='${_dataArgs('delete', p.id)}'>${icon('trash')}删除产品</button>`;
-  document.body.appendChild(menu);
-  const r=btn.getBoundingClientRect();
-  const mw=menu.offsetWidth||170;
-  const mh=menu.offsetHeight||170;
-  let left=Math.min(r.right-mw, window.innerWidth-mw-8);
-  if(left<8)left=8;
-  let top=r.bottom+4;
-  if(top+mh>window.innerHeight-8)top=Math.max(8, r.top-mh-4);
-  menu.style.left=left+'px';
-  menu.style.top=top+'px';
-  btn.setAttribute('aria-expanded','true');
-  window._prodMenuBtn=btn;
-  if(!window._prodMenuCloseBound){
-    window._prodMenuCloseBound=true;
-    document.addEventListener('click',e=>{
-      const m=document.getElementById('prod-menu');
-      if(!m)return;
-      if(m.contains(e.target))return;
-      if(e.target.closest&&e.target.closest('[data-prod-menu-btn]'))return;
-      _prodCloseMenu();
-    });
-    document.addEventListener('keydown',e=>{if(e.key==='Escape')_prodCloseMenu();});
-    window.addEventListener('resize',_prodCloseMenu);
-    window.addEventListener('scroll',_prodCloseMenu,true);
-  }
-}
-
-function prodMenuAction(action,id){
-  const p=_prodFind(id);
-  _prodCloseMenu();
-  if(action==='edit'){editProduct(id);}
-  else if(action==='refresh'){refreshPkgType(id);}
-  else if(action==='copy'){if(p)_prodCopyUrl(p);}
-  else if(action==='delete'){if(p)delProduct(id,p.name);}
+  if(p)_prodCopyUrl(p);
 }
 
 function _prodCopyFallback(url){
@@ -1125,7 +1128,8 @@ async function _handleDiscBtn(){
   discConfirmAct(
     '即将开始自动发现',
     async ()=>{ discoverProductsBanner(); },
-    '🗂️', '启动发现',
+    'search',
+    '启动发现',
     `<div class="info-bar">
        <div class="flex items-start gap8">
          <span class="fs16 lh1">🔍</span>
@@ -1649,7 +1653,7 @@ async function confirmDiscoverResult(){
 }
 
 async function discardDiscoverResult(){
-  await confirmAct('确定丢弃当前发现结果？', async ()=>{window._pendingDiscResult=null;window._pendingDiscStale=null;window._discoverResult=null;updateNavPendingBadge();try{await api('/system/products/discover/confirm',{method:'DELETE'});}catch(e){}toast('已丢弃');}, '🗑️', '确认丢弃');
+  await confirmAct('确定丢弃当前发现结果？', async ()=>{window._pendingDiscResult=null;window._pendingDiscStale=null;window._discoverResult=null;updateNavPendingBadge();try{await api('/system/products/discover/confirm',{method:'DELETE'});}catch(e){}toast('已丢弃');}, 'trash', '确认丢弃', true, '', 'danger');
 }
 
 // 旧函数保留兼容（不再调用）
@@ -1722,7 +1726,7 @@ async function saveProductForm(id){
     closeModal('pform');
     await products(!!id);
     if(!id && r.data?.id){
-      await confirmAct('产品已添加，是否立即刷新包类型？', async ()=>{refreshPkgType(r.data.id);}, '🔄', '刷新包类型');
+      await confirmAct('产品已添加，是否立即刷新包类型？', async ()=>{refreshPkgType(r.data.id);}, 'refresh', '刷新包类型');
     }
   }else{
     toast(r.message||'保存失败','error');
@@ -1741,7 +1745,7 @@ function editProduct(id){
 // ── Settings ────────────────────────────────────────────────────────────────
 
 async function delProduct(id,name){
-  await confirmAct(`确定删除产品「${name}」？\n该操作将同时删除所有快照数据，且无法恢复。`, async ()=>{const r=await api(`/system/products/${id}`,{method:'DELETE'});if(r.code===0){toast('已删除');products(true);}else toast(r.message,'error');}, '🗑️', '确认删除', true);
+  await confirmAct(`确定删除产品「${escHtml(name)}」？\n该操作将同时删除所有快照数据，且无法恢复。`, async ()=>{const r=await api(`/system/products/${id}`,{method:'DELETE'});if(r.code===0){toast('已删除');products(true);}else toast(r.message,'error');}, 'trash', '确认删除', true, '', 'danger');
 }
 
 async function collectProduct(id,mode){

@@ -47,7 +47,7 @@ async function obsRestartService(){
   await confirmAct('确认重启服务？服务将短暂中断，仅支持由 systemd 管理的实例。', async () => {
     const r = await api('/system/restart', { method: 'POST' });
     toast(r.code === 0 ? (r.message || '重启请求已接受') : '重启失败: ' + (r.message || '未知错误'), r.code === 0 ? 'success' : 'error');
-  }, '🔄', '确认重启', true);
+  }, 'refresh', '确认重启', true, '', 'warn');
 }
 
 async function obsRefresh(manual){

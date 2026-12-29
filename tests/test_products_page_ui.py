@@ -26,7 +26,7 @@ def test_enabling_product_without_package_type_triggers_refresh():
 
 
 def test_batch_enable_warns_about_empty_package_types():
-    assert '个包类型为空，请在行末「⋯」菜单点刷新包类型' in js_source()
+    assert '个包类型为空，请在该行点「刷新包类型」' in js_source()
 
 
 def _js(name):
@@ -48,7 +48,7 @@ def test_product_page_uses_tabs_search_sort_and_contextual_batch_bar():
     assert '入口URL</th>' not in hist
 
 
-def test_product_row_uses_switch_chips_and_menu_instead_of_emoji_buttons():
+def test_product_row_uses_switch_chips_and_inline_actions():
     prod = _js('products.js')
     start = prod.index('function _renderProductRows(prods){')
     end = prod.index('function filterProducts(resetPage=true){')
@@ -56,15 +56,59 @@ def test_product_row_uses_switch_chips_and_menu_instead_of_emoji_buttons():
     assert 'role="switch"' in row and 'class="prod-switch"' in row
     assert 'aria-checked="${active}"' in row
     assert 'prod-pkg-chip' in prod and 'function _prodPkgChips' in prod
-    assert 'prod-menu-btn' in row and 'function prodMenuToggle' in prod
-    assert 'function prodMenuAction' in prod
-    for action in ("'edit'", "'refresh'", "'copy'", "'delete'"):
-        assert f"_dataArgs({action}, p.id)" in prod
+    # 操作列空间充足：编辑/刷新/复制/删除直接外露为图标按钮，不再收进 ⋯ 菜单
+    assert 'class="prod-ops"' in row and 'class="prod-act-btn' in row
+    for fn in ('editProduct', 'refreshPkgType', 'prodCopyEntry', 'delProduct'):
+        assert f'data-on-click="{fn}"' in row, fn
+    assert 'prod-menu-btn' not in prod and 'function prodMenuToggle' not in prod
+    assert 'function prodCopyEntry' in prod
     # 行内不再保留旧 emoji 图标按钮
     assert '✏️' not in row and '🔄' not in row
     # 异常行有高亮与行内重试
     assert 'prod-row-err' in row and 'class="prod-retry"' in row
     assert 'data-on-click="refreshPkgType"' in row
+
+
+def test_product_checkbox_reveals_on_hover_and_selection():
+    """复选框列常显太抢眼：默认隐藏，悬停/聚焦/已选/有选中项时才显示。"""
+    assert '.tbl-prod .prod-check-cell input{opacity:0' in CSS
+    assert '.prod-table-wrap.is-selecting .prod-check-cell input' in CSS
+    assert "@media (hover:none){.tbl-prod .prod-check-cell input,#prod-sel-all{opacity:1}}" in CSS
+    acc = _js('account.js')
+    assert "wrap.classList.toggle('is-selecting',n>0);" in acc
+
+
+def test_confirm_dialogs_use_semantic_tone_and_svg_icon():
+    core = _js('core.js')
+    assert 'tone-${toneCls}' in core and "isWarning ? 'danger' : 'primary'" in core
+    assert '/^[a-z0-9_-]+$/i.test(String(iconName' in core
+    # 启用=绿色勾、禁用=蓝色暂停；不再是红色按钮 + 错误图标
+    acc = _js('account.js')
+    assert "active?'check':'pause'" in acc and "active?'success':'primary'" in acc
+    assert '.confirm-btn-ok{background:var(--primary);color:#fff}' in CSS
+    assert '.confirm-box.tone-success .confirm-btn-ok{background:var(--success)}' in CSS
+    assert '.confirm-box.tone-danger .confirm-btn-ok{background:var(--danger)}' in CSS
+    assert '.confirm-box.tone-warn .confirm-btn-ok{background:var(--warn)}' in CSS
+
+
+def test_pkg_change_modal_explains_path_level_diff():
+    """包类型集合未变但路径变化时，必须说清差异在哪，而不是自相矛盾的一句话。"""
+    prod = _js('products.js')
+    for s in ('目录路径检测到变化', '包类型与目录检测到变化', 'pkg-diff-box',
+              'pathModified', '采集模式检测到变化', '本次采集结果与当前确认配置一致'):
+        assert s in prod, s
+
+
+def test_collect_feed_adds_download_button_and_avoids_horizontal_clip():
+    data = _js('data.js')
+    assert 'feed-act-dl' in data
+    assert "encodeURIComponent(String(r.download_id))" in data
+    assert '_drEl.scrollLeft = 0;' in data
+    # 上下文条不随表格横向滚动；列宽可收缩，不再把第一列挤出视口
+    assert '.data-right-wrap{display:flex;flex-direction:column;flex:1;min-width:0;' in CSS
+    assert 'overflow:visible}' in CSS
+    assert '.feed-c-act{flex:0 0 146px;width:146px}' in CSS
+    assert '.feed-act-dl{' in CSS
 
 
 def test_product_filters_cover_pending_and_error_states():
