@@ -757,11 +757,47 @@ def resend(sid: int):
     # For resend, we just trigger notification for all rules
     from src.notifiers.router import route_notifications
     from src.models.subscription import get_enabled_rules
-    for rule in get_enabled_rules():
+    rules = get_enabled_rules()
+    summaries = []
+    for rule in rules:
         # 手动补推不计入下一轮采集的推送汇总;汇总模式规则也必须当场发,
-        # 否则只是再入队一次(本期已发过就永远发不出去)
-        route_notifications(sid, rule['id'], accumulate=False, force_immediate=True)
-    return jsonify({'code': 0, 'message': '已重新推送'})
+        # 否则只是再入队一次(本期已发过就永远发不出去)。
+        # ignore_dedup: 手动重推是用户显式要求再发一份,不能被 delivery_log 去重拦掉。
+        res = route_notifications(sid, rule['id'], accumulate=False,
+                                  force_immediate=True, ignore_dedup=True)
+        if isinstance(res, dict):
+            summaries.append(res)
+
+    sent = sum(int(r.get('sent') or 0) for r in summaries)
+    failed = sum(int(r.get('failed') or 0) for r in summaries)
+    skipped = sum(int(r.get('skipped') or 0) for r in summaries)
+    first_error = ''
+    for r in summaries:
+        errs = r.get('errors') or []
+        if errs:
+            first_error = str(errs[0])[:100]
+            break
+
+    if sent and not failed:
+        message = f'已重新推送（成功 {sent} 条）'
+    elif sent:
+        message = f'已重新推送：成功 {sent} 条，失败 {failed} 条'
+        if first_error:
+            message += f'（{first_error}）'
+    elif failed:
+        message = f'推送失败：{failed} 条'
+        if first_error:
+            message += f'（{first_error}）'
+    elif summaries and all(r.get('no_channels') for r in summaries):
+        message = '未发送：规则没有绑定可用渠道'
+    elif not rules:
+        message = '未发送：没有启用的订阅规则'
+    else:
+        message = '未发送：没有可用渠道或规则处于维护模式'
+
+    ok = failed == 0
+    return jsonify({'code': 0 if ok else 50001, 'message': message,
+                    'data': {'sent': sent, 'failed': failed, 'skipped': skipped}})
 
 
 @bp_history.route('/<int:sid>/resend-targeted', methods=['POST'])

@@ -60,7 +60,7 @@ def _run(bindings, channels, send_results, query_rows=None, **kwargs):
     fake.send.side_effect = send_results
 
     def fake_query(sql, params=()):
-        if query_rows and 'channel_id IN' in sql:
+        if query_rows and 'delivery_log' in sql:
             return query_rows
         return []
 
@@ -148,6 +148,48 @@ def test_already_delivered_group_skips_all_members():
         bindings, channels,
         [DeliveryResult(True, 'email', 'ch11')],
         query_rows=[{'channel_id': 12}])
+
+    assert fake.send.call_count == 0
+    assert mock_log.call_count == 0
+
+
+def test_ignore_dedup_resends_previously_delivered_email_group():
+    """手动重推（ignore_dedup=True）：即使历史已有 sent 记录也要真的再发。"""
+    bindings = [_binding(11, 'a@x.com')]
+    channels = {11: _channel(11)}
+
+    fake, mock_log = _run(
+        bindings, channels,
+        [DeliveryResult(True, 'email', 'ch11')],
+        query_rows=[{'channel_id': 11}],
+        ignore_dedup=True)
+
+    assert fake.send.call_count == 1
+    assert mock_log.call_count == 1
+
+
+def test_ignore_dedup_resends_previously_delivered_non_email_channel():
+    bindings = [_binding(11, '')]
+    channels = {11: _channel(11, 'feishu')}
+
+    fake, mock_log = _run(
+        bindings, channels,
+        [DeliveryResult(True, 'feishu', 'ch11')],
+        query_rows=[{'id': 1}],
+        ignore_dedup=True)
+
+    assert fake.send.call_count == 1
+    assert mock_log.call_count == 1
+
+
+def test_non_email_duplicate_still_skipped_without_ignore_dedup():
+    bindings = [_binding(11, '')]
+    channels = {11: _channel(11, 'feishu')}
+
+    fake, mock_log = _run(
+        bindings, channels,
+        [DeliveryResult(True, 'feishu', 'ch11')],
+        query_rows=[{'id': 1}])
 
     assert fake.send.call_count == 0
     assert mock_log.call_count == 0

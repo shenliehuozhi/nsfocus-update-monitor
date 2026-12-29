@@ -119,7 +119,7 @@ def _is_maintenance_mode() -> bool:
 
 def route_notifications(snapshot_id: int, rule_id: int, is_rollback: bool = False,
                           user_chain: list | None = None, accumulate: bool = True,
-                          force_immediate: bool = False):
+                          force_immediate: bool = False, ignore_dedup: bool = False):
     """Route a snapshot through its matched channels.
 
     For delayed pushes, enqueue; for immediate (rollback or no delay), send now.
@@ -134,6 +134,9 @@ def route_notifications(snapshot_id: int, rule_id: int, is_rollback: bool = Fals
 
     force_immediate: 跳过延迟/时间窗/汇总队列,当场发送。手动重推用 ——
     汇总规则的「重推」如果只入队,本期已发过就永远发不出去。
+
+    ignore_dedup: 跳过 delivery_log 的重复投递检查,强制再发一份。仅手动
+    「重新推送」使用(配合 force_immediate=True);自动推送/队列重试绝不能传。
     """
     if _is_maintenance_mode():
         logger.info(f'Maintenance mode: suppressed notification for snapshot {snapshot_id}')
@@ -162,9 +165,8 @@ def route_notifications(snapshot_id: int, rule_id: int, is_rollback: bool = Fals
 
     # 网页「重新推送」:不走延迟/窗口/汇总队列,当场发
     if force_immediate:
-        _send_immediate(snap, rule, user_chain=user_chain,
-                        accumulate=accumulate)
-        return
+        return _send_immediate(snap, rule, user_chain=user_chain,
+                               accumulate=accumulate, ignore_dedup=ignore_dedup)
 
     # Digest mode: enqueue to digest queue instead of sending
     digest_mode = rule.get('digest_mode', '')
@@ -252,7 +254,8 @@ def _resolve_email_recipients(binding: dict, rule: dict,
 
 
 def _send_immediate(snap: dict, rule: dict, is_rollback: bool = False,
-                    user_chain: list | None = None, accumulate: bool = True) -> dict:
+                    user_chain: list | None = None, accumulate: bool = True,
+                    ignore_dedup: bool = False) -> dict:
     """Send notification immediately through all channels associated with the rule.
 
     Email 故障转移：同一订阅规则下多个 email 渠道解析出的收件人集合完全相同时
@@ -260,6 +263,9 @@ def _send_immediate(snap: dict, rule: dict, is_rollback: bool = False,
     前一个成功就不再发后面的；前一个失败才用下一个。不同收件人的渠道互不影响。
 
     accumulate=False 时不写推送汇总累加器（手动重推场景）。
+
+    ignore_dedup=True 时跳过 delivery_log 重复投递检查（仅手动重推），
+    同一收件人组的备用渠道在本次调用内的故障转移仍生效。
 
     Returns a delivery summary used by the delayed queue to decide retry:
     sent / failed / skipped / unusable / no_channels。失败被备用邮箱补发的
@@ -338,19 +344,20 @@ def _send_immediate(snap: dict, rule: dict, is_rollback: bool = False,
                             f'already delivered to {",".join(sorted(target))} by rule {rule["id"]}')
                 summary['skipped'] += 1
                 continue
-            members = sorted(target_channels[target])
-            delivered = query(
-                """SELECT channel_id FROM delivery_log
-                   WHERE snapshot_id = ? AND rule_id = ? AND chain_json = ?
-                         AND delivery_status = 'sent'
-                         AND channel_id IN ({})""".format(','.join('?' * len(members))),
-                (snap['id'], rule['id'], chain_json, *members))
-            if delivered:
-                succeeded_targets.add(target)
-                logger.info(f'Skip fallback email channel {channel_id}: snapshot {snap["id"]} '
-                            f'already delivered to {",".join(sorted(target))} by rule {rule["id"]}')
-                summary['skipped'] += 1
-                continue
+            if not ignore_dedup:
+                members = sorted(target_channels[target])
+                delivered = query(
+                    """SELECT channel_id FROM delivery_log
+                       WHERE snapshot_id = ? AND rule_id = ? AND chain_json = ?
+                             AND delivery_status = 'sent'
+                             AND channel_id IN ({})""".format(','.join('?' * len(members))),
+                    (snap['id'], rule['id'], chain_json, *members))
+                if delivered:
+                    succeeded_targets.add(target)
+                    logger.info(f'Skip fallback email channel {channel_id}: snapshot {snap["id"]} '
+                                f'already delivered to {",".join(sorted(target))} by rule {rule["id"]}')
+                    summary['skipped'] += 1
+                    continue
 
         # Deduplication: skip if THIS rule already pushed this snapshot through this
         # channel successfully for THIS chain. Multiple rules sharing the same channel
@@ -361,7 +368,7 @@ def _send_immediate(snap: dict, rule: dict, is_rollback: bool = False,
         # chain-B 仍可独立推送。同一 chain 重复才算重复。
         # (failed records don't block — rate-limit failures are transient)
         # email 有 target 时上面已按整个收件人组查过，这里不再重复查。
-        if target is None:
+        if target is None and not ignore_dedup:
             existing = query(
                 """SELECT id FROM delivery_log
                    WHERE snapshot_id = ? AND channel_id = ? AND rule_id = ?
