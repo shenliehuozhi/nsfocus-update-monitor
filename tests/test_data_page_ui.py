@@ -119,7 +119,7 @@ def test_detail_description_expands_without_scroll():
 
 
 def test_detail_copy_icons_and_lazy_load_feedback():
-    """下载/发布地址、MD5、页面哈希用图标点击复制；懒加载失败可重试，需重启总有明确文案。"""
+    """下载/发布地址、MD5、文件名、层级路径、描述可复制；页面哈希不需要复制；懒加载失败可重试，需重启总有明确文案。"""
     source = js_source()
     index = (WEB / 'templates' / 'index.html').read_text(encoding='utf-8')
     assert 'id="i-copy"' in index
@@ -127,7 +127,12 @@ def test_detail_copy_icons_and_lazy_load_feedback():
     assert "_snapCopyBtn(dlUrl, '下载链接', '复制下载链接')" in source
     assert "_snapCopyBtn(pubUrl, '发布地址', '复制发布地址')" in source
     assert "_snapCopyBtn(d.md5_hash, 'MD5', '复制 MD5')" in source
-    assert "_snapCopyBtn(d.page_hash, '页面哈希', '复制页面哈希')" in source
+    assert "_snapCopyBtn(snap.file_name, '文件名', '复制文件名')" in source
+    assert "_snapCopyBtn(chainPlain, '层级路径', '复制层级路径')" in source
+    assert 'function dataCopyDesc(snapId)' in source
+    assert 'data-on-click="dataCopyDesc"' in source
+    # 页面哈希仅展示，不再提供复制按钮
+    assert "_snapCopyBtn(d.page_hash, '页面哈希', '复制页面哈希')" not in source
     assert ">${icon('copy')}</button>" in source
     assert '>复制</button>' not in source
     assert 'function _loadSnapDetail(snapId)' in source
@@ -138,3 +143,13 @@ def test_detail_copy_icons_and_lazy_load_feedback():
     assert 'descEl.innerHTML = escHtml(d.description_raw)' in source
     assert '.detail-copy{display:inline-flex' in CSS
     assert '.detail-retry{' in CSS
+
+
+def test_feed_columns_fit_type_and_time_without_truncation():
+    """类型列够宽且超长可换行，发布时间列不再省略；窄屏按最小宽度收缩。"""
+    assert '.feed-c-type{flex:0 1 128px;width:128px;min-width:96px}' in CSS
+    assert '.feed-c-time{flex:0 0 102px;width:102px}' in CSS
+    tag_rule = CSS.split('.feed-type-tag{', 1)[1].split('}', 1)[0]
+    assert 'white-space:normal' in tag_rule and 'overflow-wrap:anywhere' in tag_rule
+    assert 'text-overflow:ellipsis' not in tag_rule
+    assert '.feed-list .min-w140{min-width:110px}' in CSS

@@ -2156,6 +2156,9 @@ if (!matchedPath && snap.source_url) {
   }
 
   const t4 = performance.now();
+  const chainPlain = (matchedPath && Array.isArray(matchedPath.chain) && matchedPath.chain.length)
+    ? matchedPath.chain.join(' › ')
+    : '';
   rowEl.classList.add('feed-expanded');
   rowEl.setAttribute('aria-expanded', 'true');
   // 2026-08-08: 类型字段用 chain 派生,不读 snap.package_type(URL 去重后
@@ -2167,10 +2170,11 @@ if (!matchedPath && snap.source_url) {
 
   const dlUrl = vendorBase() + '/update/downloads/id/' + (snap.download_id || '');
   const pubUrl = vendorBase() + (snap.source_url || '');
+  const fileNameCopyBtn = snap.file_name ? _snapCopyBtn(snap.file_name, '文件名', '复制文件名') : '';
   const detailUrgencyHtml = _urgencyHtml(snap.urgency);
   const detailHtml = `<div class="feed-detail" id="snap-detail-${snapId}">
   <div class="detail-inner">
-    <span class="data-detail-k">文件名</span><span class="fs125">${escHtml(snap.file_name || '')}</span>
+    <span class="data-detail-k">文件名</span><span class="fs125 detail-val"><span class="detail-text">${escHtml(snap.file_name || '')}</span>${fileNameCopyBtn}</span>
     <span class="data-detail-k">版本</span><span class="fs125">${escHtml(snap.package_version || (matchedPath && matchedPath.chain && matchedPath.chain.length >= 2 ? matchedPath.chain[matchedPath.chain.length - 2] : '') || '')}</span>
     <span class="data-detail-k">类型</span><span class="fs125">${MAP[matchedPathPkg] || matchedPathPkg || ''}</span>
     <span class="data-detail-k">紧急度</span><span class="fs125">${detailUrgencyHtml}</span>
@@ -2180,7 +2184,7 @@ if (!matchedPath && snap.source_url) {
     <span class="data-detail-k">最近采集</span><span class="fs125">${fmtTZ(snap.last_seen_at, true)}</span>
     ${snap.download_id ? `<span class="data-detail-k">下载地址</span><span class="fs125 detail-val"><a class="text-success" href="${escHtml(dlUrl)}" target="_blank" rel="noopener">${escHtml(dlUrl)}</a>${_snapCopyBtn(dlUrl, '下载链接', '复制下载链接')}</span>` : ''}
     <span class="data-detail-k">发布地址</span><span class="fs125 detail-val"><a class="text-primary" href="${escHtml(pubUrl)}" target="_blank" rel="noopener">${escHtml(pubUrl)}</a>${_snapCopyBtn(pubUrl, '发布地址', '复制发布地址')}</span>
-    ${chainDisplayHtml ? `<span class="data-detail-k">层级路径</span><span class="fs12 detail-val">${chainDisplayHtml}</span>` : ''}
+    ${chainDisplayHtml ? `<span class="data-detail-k">层级路径</span><span class="fs12 detail-val">${chainDisplayHtml}${chainPlain ? _snapCopyBtn(chainPlain, '层级路径', '复制层级路径') : ''}</span>` : ''}
     <span class="data-detail-k">MD5</span><span class="fs125 detail-val" id="snap-md5-${snapId}">—</span>
     <span class="data-detail-k">页面哈希</span><span class="fs125 detail-val" id="snap-ph-${snapId}">—</span>
     <span class="data-detail-k">需重启</span><span class="fs125" id="snap-rr-${snapId}">—</span>
@@ -2228,6 +2232,11 @@ function _loadSnapDetail(snapId) {
     if (descEl) {
       if (d.description_raw) {
         descEl.innerHTML = escHtml(d.description_raw);
+        const descK = document.getElementById(`snap-desc-k-${snapId}`);
+        if (descK) {
+          descK.classList.add('detail-k-copy');
+          descK.innerHTML = '描述' + `<button type="button" class="detail-copy" data-on-click="dataCopyDesc" data-args='${_dataArgs(snapId)}' data-tip="复制描述" aria-label="复制描述">${icon('copy')}</button>`;
+        }
       } else {
         descEl.classList.add('hidden');
         const descK = document.getElementById(`snap-desc-k-${snapId}`);
@@ -2243,7 +2252,7 @@ function _loadSnapDetail(snapId) {
     const phEl = document.getElementById(`snap-ph-${snapId}`);
     if (phEl) {
       phEl.innerHTML = d.page_hash
-        ? `<span class="detail-mono">${escHtml(d.page_hash)}</span>${_snapCopyBtn(d.page_hash, '页面哈希', '复制页面哈希')}`
+        ? `<span class="detail-mono">${escHtml(d.page_hash)}</span>`
         : '—';
     }
     const fsEl = document.getElementById(`snap-fs-${snapId}`);
@@ -2395,6 +2404,14 @@ function dataCopyVal(val, label) {
   } else {
     _fallbackCopy(text, ok, fail);
   }
+}
+
+// 描述文本较长且懒加载，直接读取当前详情节点文本，避免把长文本塞进 data-args
+function dataCopyDesc(snapId) {
+  const el = document.getElementById(`snap-desc-${snapId}`);
+  const text = el ? (el.textContent || '').trim() : '';
+  if (!text || text === '加载中…') { toast('没有可复制的描述', 'warn'); return; }
+  dataCopyVal(text, '描述');
 }
 
 function dataRightExpand(btn, sid, ver, pkgType) {
