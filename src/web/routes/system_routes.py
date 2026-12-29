@@ -2103,6 +2103,8 @@ def _product_safe(p: dict) -> dict:
         'is_active': bool(p.get('is_active', 1)),
         'is_manual': bool(p.get('is_manual', 1)),
         'package_type': p.get('package_type') or '',
+        # 发现到新包类型但尚未确认：产品列表「待确认」筛选/标签依赖该字段
+        'package_type_changed': int(p.get('package_type_changed') or 0),
         'force_type': p.get('force_type') or '',
         'health_status': p.get('health_status', 'unknown'),
         'last_collected_at': p.get('last_collected_at'),

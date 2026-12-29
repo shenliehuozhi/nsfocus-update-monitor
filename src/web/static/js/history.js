@@ -743,32 +743,35 @@ function _showDiscBanner(state){
   },2000);
 }
 
-async function products(){
+async function products(keepState){
   const _seq=_navSeq;
   // 检查是否有待确认的发现结果（来自temp file）
   let pendingDiscResult = null;
-  console.log('[products] checking discover status...');
   try {
     const s=await api('/system/products/discover/status');
-    console.log('[products] discover status result:', JSON.stringify(s));
     if(s.code===0 && s.data?.phase==='done' && s.data?.result && !s.data?.active){
       pendingDiscResult = s.data.result;
       window._pendingDiscResult = s.data.result;
       window._pendingDiscStale = !!s.data.is_stale;
       updateNavPendingBadge();
     }
-  } catch(e){ console.log('[products] discover status error:', e); }
+  } catch(e){ console.error('[products] discover status error:', e); }
   const r=await api('/system/products');
   const allProds=r.data?.products||[];
   window._allProducts=allProds;
-  window._prodPage=1;
+  if(!keepState){
+    window._prodPage=1;
+    window._prodFilter='all';
+    window._prodSort='default';
+    window._prodQuery='';
+  }
+  if(!window._prodFilter) window._prodFilter='all';
+  if(!window._prodSort) window._prodSort='default';
 
-  const total=allProds.length;
-  const enabled=allProds.filter(p=>p.is_active).length;
-  const disabled=allProds.filter(p=>!p.is_active).length;
-  const errors=allProds.filter(p=>p.health_status==='error').length;
+  const sortOpts=[['default','默认顺序'],['name_asc','名称 A→Z'],['name_desc','名称 Z→A'],['recent_desc','最近采集 新→旧'],['recent_asc','最近采集 旧→新']]
+    .map(([v,l])=>`<option value="${v}"${(window._prodSort||'default')===v?' selected':''}>${l}</option>`).join('');
 
-  let h=`<div class="card">
+  let h=`<div class="card prod-card">
     <div class="card-hd flex items-center justify-between">
       <div class="flex items-center gap4">
         ${icon('box')}产品管理
@@ -776,53 +779,51 @@ async function products(){
       </div>
       <div class="flex items-center gap8">
         <button class="btn btn-sm disc-btn${pendingDiscResult?' disc-btn-pending':''}" id="disc-btn" data-on-click="_handleDiscBtn">${pendingDiscResult?'⚠️ 待确认':icon('search')+' 自动发现'}</button>
-        <span class="tp" data-tip="自动扫描绿盟更新站点:\n• 用途:发现新增/下线产品 + 重新发现每个产品的包类型\n• 场景:首次接入系统 / 绿盟上线新产品 / 没找到自己想要的产品时全量扫描(\u{1F50D})或单产品刷新(\u{1F504})\n• 耗时:长任务(数分钟到十几分钟,跟现有产品数相关),可中途取消\n• 注意:后台每 4 小时自动 quick cycle,无需手动定期刷;立刻抓取绿盟站点,确认发现 Session 有效">ⓘ</span>
+        <span class="tp" data-tip="自动扫描绿盟更新站点:\n• 用途:发现新增/下线产品 + 重新发现每个产品的包类型\n• 场景:首次接入系统 / 绿盟上线新产品 / 没找到自己想要的产品时全量扫描(\u{1F50D})或在产品行「⋯」菜单点「刷新包类型」重采单个产品\n• 耗时:长任务(数分钟到十几分钟,跟现有产品数相关),可中途取消\n• 注意:后台每 4 小时自动 quick cycle,无需手动定期刷;立刻抓取绿盟站点,确认发现 Session 有效">ⓘ</span>
         <button class="btn btn-sm tag-info-soft" data-on-click="showProductForm">+ 手动添加</button>
         <span class="tp" data-tip="手动录入产品:\n• 用途:自动发现没扫到的产品(自定义/灰度/私有/内部测试)\n• 建议:绿盟标准产品 — 用「自动发现」批量加\n• 不推荐:已有同名产品(去重检查会失败)\n• 下一步:保存后弹窗问是否立即刷新包类型">ⓘ</span>
       </div>
     </div>
-    <div class="card-bd">
-      <div class="flex items-center gap8 mb10 fs13">
-        <span>共 <strong>${total}</strong> 个</span>
-        <span class="text-success-text">● 启用 <strong>${enabled}</strong></span>
-        <span class="text-disabled">○ 禁用 <strong>${disabled}</strong></span>
-        ${errors>0?'<span class="text-danger">● 异常 <strong>'+errors+'</strong></span>':''}
-        <span class="tp" data-tip="包类型采集反映上次采集包类型的结果：采集正常=成功，采集异常=失败，未采集=尚未采集">ⓘ 包类型采集</span>
-        <span class="disabled-12 ml8" id="prod-sel-count"></span>
-        <button class="btn btn-xs btn-outline" id="btn-sel-all-page" data-on-click="toggleAllProdsBtn">全选本页</button>
-        <button class="btn btn-sm btn-flat-success" id="btn-batch-enable" data-on-click="batchEnable" disabled>批量启用</button>
-        <button class="btn btn-sm btn-flat-danger" id="btn-batch-disable" data-on-click="batchDisable" disabled>批量禁用</button>
-        <div class="ml-auto flex items-center gap8">
-          <input class="input-sm" id="prod-search" placeholder="搜索产品…" data-on-input="filterProducts">
-          <select id="prod-filter" class="sel-sm dd" data-on-change="filterProducts">
-            <option value="all">全部</option>
-            <option value="enabled">仅启用</option>
-            <option value="disabled">仅禁用</option>
-          </select>
+    <div class="card-bd prod-bd">
+      <div class="prod-toolbar">
+        <div class="prod-tabs" id="prod-tabs" role="tablist" aria-label="按状态筛选产品"></div>
+        <div class="prod-toolbar-right">
+          <div class="prod-search-wrap" role="search">
+            ${icon('search')}
+            <input id="prod-search" class="prod-search" type="search" placeholder="搜索产品名或入口 URL" value="${escHtml(window._prodQuery||'')}" autocomplete="off" aria-label="搜索产品" data-on-input="filterProducts">
+            <button type="button" class="prod-search-clear" data-on-click="prodClearSearch" data-tip="清空搜索" aria-label="清空搜索">${icon('close')}</button>
+          </div>
+          <select id="prod-sort" class="sel-sm dd" data-on-change="filterProducts" aria-label="排序方式">${sortOpts}</select>
+          <button type="button" class="btn btn-xs btn-outline prod-mobile-select" id="btn-sel-all-page" data-on-click="toggleAllProdsBtn">全选本页</button>
         </div>
       </div>
-      <div class="ox-auto tbl-scroll">
+      <div class="prod-batchbar hidden" id="prod-batchbar">
+        <span class="prod-sel-count" id="prod-sel-count"></span>
+        <button type="button" class="btn btn-xs btn-outline" id="btn-batch-enable" data-on-click="batchEnable" disabled>批量启用</button>
+        <button type="button" class="btn btn-xs btn-outline prod-batch-danger" id="btn-batch-disable" data-on-click="batchDisable" disabled>批量禁用</button>
+        <button type="button" class="btn btn-xs btn-outline" data-on-click="prodClearSelection">取消选择</button>
+      </div>
+      <div class="ox-auto tbl-scroll prod-table-wrap">
       <table class="table w-full tbl-prod">
         <thead><tr>
-          <th class="w36">#</th>
-          <th class="w40"><input class="pointer" type="checkbox" id="prod-sel-all" data-on-change="toggleAllProds" data-args='${_dataArgs('$checked')}' aria-label="全选本页产品"></th>
-          <th class="w76">启用状态</th>
-          <th>产品名称</th>
-          <th>入口URL</th>
-          <th>包类型</th>
-          <th class="w94" data-tip="正常=上次采集成功，异常=上次采集失败，未采集=尚未采集">包类型采集</th>
-          <th class="w100">最近采集</th>
-          <th>操作</th>
+          <th class="prod-check-cell"><input class="pointer" type="checkbox" id="prod-sel-all" data-on-change="toggleAllProds" data-args='${_dataArgs('$checked')}' aria-label="全选本页产品"></th>
+          <th class="prod-switch-cell">启用</th>
+          <th class="prod-prod-cell">产品名称</th>
+          <th class="prod-pkg-cell">监控包类型</th>
+          <th class="prod-hlth-cell" data-tip="正常=上次采集成功；异常=上次采集失败；未采集=尚未采集">采集状态</th>
+          <th class="prod-ops-cell">操作</th>
         </tr></thead>
-        <tbody id="prod-tbody">`;
-  h+=_renderProductRows(allProds);
-  h+=`</tbody></table></div><div id="prodPager" class="prod-pager"></div></div></div>`;
+        <tbody id="prod-tbody"></tbody></table></div>
+      <div id="prodPager" class="prod-pager"></div>
+    </div>
+  </div>`;
   h+=`<div id="disc-area"></div>`;
   h+=`<div id="pform-area"></div>`;
   if(navStale(_seq))return;
   document.getElementById('app').innerHTML=h;
-  if(typeof _renderProductPager==='function') _renderProductPager(allProds.length);
-  if(typeof _updateBatchUI==='function') _updateBatchUI();
+  if(typeof _renderProdTabs==='function') _renderProdTabs();
+  if(typeof filterProducts==='function') filterProducts();
+  else if(typeof _updateBatchUI==='function') _updateBatchUI();
   _initDiscObserver();
   _checkDiscBanner(true);
 }

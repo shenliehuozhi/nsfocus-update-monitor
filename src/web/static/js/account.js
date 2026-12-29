@@ -182,23 +182,15 @@ function toggleSection(key){
   icon.textContent=open?'▸':'▾';
 }
 
-async function confirmToggleActive(id,active,rowId){
+async function confirmToggleActive(id,active){
   await confirmAct(active?'确认要启用该产品？':'确认要禁用该产品？', async ()=>{
     const r=await api(`/system/products/${id}`,{method:'PUT',body:JSON.stringify({is_active:active})});
     if(r.code!==0){toast(r.message||'操作失败','error');return;}
-    const row=document.getElementById('pr-'+id);
-    if(row){
-      row.classList.toggle('row-disabled',!active);
-      const badgeEl=row.querySelector('.active-badge');
-      if(badgeEl){badgeEl.textContent=active?'● 启用':'● 禁用';badgeEl.classList.toggle('text-success-text',active);badgeEl.classList.toggle('text-danger',!active);}
-      const cb=row.querySelector('input[type="checkbox"]');
-      if(cb)cb.checked=active;
-      row.querySelectorAll('button[data-on-click]').forEach(b=>{b.disabled=!active;b.classList.toggle('btn-disabled-look',!active);});
-    }else{
-      await products();
-    }
-    // 包类型为空时采集匹配不到任何路径，启用后自动刷新一次
     const prod=(window._allProducts||[]).find(p=>String(p.id)===String(id));
+    if(prod)prod.is_active=active;
+    if(typeof _renderProdTabs==='function')_renderProdTabs();
+    if(typeof filterProducts==='function')filterProducts(false);
+    // 包类型为空时采集匹配不到任何路径，启用后自动刷新一次
     const needPkg=active&&prod&&!fmtPkgTypes(prod.package_type);
     toast(active?(needPkg?'已启用，包类型为空，正在自动刷新…':'已启用'):'已禁用');
     if(needPkg)refreshPkgType(id);
@@ -209,15 +201,24 @@ function _updateBatchUI(){
   const checked=document.querySelectorAll('.prod-cb:checked');
   const n=checked.length;
   const cnt=document.getElementById('prod-sel-count');
-  if(cnt)cnt.textContent=n>0?`已选 ${n} 个`:'';
+  if(cnt)cnt.textContent=n>0?`已选 ${n} 项`:'';
+  const bar=document.getElementById('prod-batchbar');
+  if(bar)bar.classList.toggle('hidden',n===0);
   const be=document.getElementById('btn-batch-enable');
   const bd=document.getElementById('btn-batch-disable');
-  if(be){be.disabled=n===0;be.classList.toggle('is-dimmed',n===0);}
-  if(bd){bd.disabled=n===0;bd.classList.toggle('is-dimmed',n===0);}
+  if(be)be.disabled=n===0;
+  if(bd)bd.disabled=n===0;
   const allCb=document.getElementById('prod-sel-all');
-  if(allCb&&cbs.length>0)allCb.checked=n===cbs.length&&n>0;
+  if(allCb&&cbs.length>0){
+    allCb.checked=n===cbs.length&&n>0;
+    allCb.indeterminate=n>0&&n<cbs.length;
+  }
   const allBtn=document.getElementById('btn-sel-all-page');
   if(allBtn)allBtn.textContent=(cbs.length>0&&n===cbs.length)?'取消全选':'全选本页';
+}
+function prodClearSelection(){
+  document.querySelectorAll('.prod-cb:checked').forEach(cb=>{cb.checked=false;});
+  _updateBatchUI();
 }
 function toggleAllProds(checked){
   document.querySelectorAll('.prod-cb').forEach(cb=>cb.checked=checked);
@@ -240,8 +241,8 @@ async function batchAction(action){
     if(r.code===0){
       // 批量启用时只提示、不并发刷新，避免同时打满绿盟站点
       const empty=action==='enable'?(window._allProducts||[]).filter(p=>ids.some(id=>String(id)===String(p.id))&&!fmtPkgTypes(p.package_type)).length:0;
-      toast(empty?`已启用 ${ids.length} 个产品；其中 ${empty} 个包类型为空，请点 🔄 刷新`:`已${label} ${ids.length} 个产品`,empty?'warn':'success');
-      await products();
+      toast(empty?`已启用 ${ids.length} 个产品；其中 ${empty} 个包类型为空，请在行末「⋯」菜单点刷新包类型`:`已${label} ${ids.length} 个产品`,empty?'warn':'success');
+      await products(true);
     }
     else toast(r.message||'操作失败','error');
   }, action==='enable'?'▶️':'⏸️', label);

@@ -503,7 +503,15 @@ function editPkgType(id){
   // 如果有未确认的包类型变化 → 显示 diff 确认弹窗
   if(p.package_type_changed==1 && p.package_type_discovered){
     let disc={types:[], paths:[], modes:{}};
-    try{const r=JSON.parse(p.package_type_discovered);if(r.types){disc=r;}}catch{}
+    try{
+      // API 里 package_type_discovered 已解析为对象；兼容字符串形式
+      const raw=p.package_type_discovered;
+      const r=typeof raw==='string'?JSON.parse(raw):raw;
+      if(r&&r.types){disc=r;}
+      disc.modes=disc.modes||{};
+      disc.paths=disc.paths||[];
+      disc.types=disc.types||[];
+    }catch{}
     const currentSet=new Set(pt.types);
     const discSet=new Set(disc.types);
     const added=[...discSet].filter(x=>!currentSet.has(x));
@@ -624,7 +632,7 @@ async function savePkgType(id){
   if(r.code===0){
     toast('包类型已保存','success');
     closeModal('pkgtype');
-    await products();
+    await products(true);
   }else{
     toast(r.message||'保存失败','error');
   }
@@ -651,7 +659,7 @@ async function confirmPkgTypeChange(id, action){
     toast('已保留原包类型','success');
   }
   closeModal('pkgtype');
-  await products();
+  await products(true);
 }
 
 function _setPtMode(key,val){window._ptModes[key]=val;}
@@ -659,8 +667,8 @@ function _applyAndRefreshPkgType(id){closeModal('pkgtype');refreshPkgType(id);}
 
 async function refreshPkgType(id){
   // 触发刷新 → POST → SSE 轮询 → 圆形进度环 + 日志浮动窗口
-  const btn=document.querySelector(`[data-refresh-pkg="${id}"]`);
-  if(!btn) return;
+  const row=document.getElementById('pr-'+id);
+  const slot=row?row.querySelector('.prod-refresh-slot'):null;
 
   // 触发后台任务
   const r=await api(`/system/products/${id}/refresh-pkg-type`,{method:'POST'});
@@ -668,15 +676,21 @@ async function refreshPkgType(id){
     toast(r.message||'启动失败','error');
     return;
   }
+  if(!slot) toast('已启动包类型刷新，完成后列表将自动更新','success');
 
-  // 按钮变成进度环
+  // 行内状态列显示进度环（点环可看日志）；产品不在当前页时只跑任务不显示进度环
+  let ring=null;
   const progId=`rprog-${id}`;
-  btn.classList.add('hidden');
-  const ring=document.createElement('span');
-  ring.id=progId;
-  ring.className='refresh-ring';
-  ring.innerHTML=`<svg width="28" height="28" viewBox="0 0 28 28" data-on-click="showRefreshLog" data-args='${_dataArgs(id)}'><circle cx="14" cy="14" r="11" fill="none" stroke="var(--gray-border)" stroke-width="2.5"/><circle id="${progId}-arc" cx="14" cy="14" r="11" fill="none" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="69.1" stroke-dashoffset="69.1" stroke-linecap="round" transform="rotate(-90 14 14)"/><text id="${progId}-txt" x="14" y="19" text-anchor="middle" font-size="9" fill="#7c3aed" font-weight="700">·</text></svg>`;
-  btn.parentNode.insertBefore(ring,btn);
+  if(slot){
+    slot.querySelectorAll('.refresh-ring').forEach(x=>x.remove());
+    ring=document.createElement('span');
+    ring.id=progId;
+    ring.className='refresh-ring';
+    ring.innerHTML=`<svg width="28" height="28" viewBox="0 0 28 28" data-on-click="showRefreshLog" data-args='${_dataArgs(id)}'><circle cx="14" cy="14" r="11" fill="none" stroke="var(--gray-border)" stroke-width="2.5"/><circle id="${progId}-arc" cx="14" cy="14" r="11" fill="none" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="69.1" stroke-dashoffset="69.1" stroke-linecap="round" transform="rotate(-90 14 14)"/><text id="${progId}-txt" x="14" y="19" text-anchor="middle" font-size="9" fill="#7c3aed" font-weight="700">·</text></svg>`;
+    slot.appendChild(ring);
+  }
+  const retry=row?row.querySelector('.prod-retry'):null;
+  if(retry)retry.disabled=true;
 
   // 预建立日志窗口（隐藏）
   const logId=`rlog-${id}`;
@@ -732,18 +746,22 @@ async function refreshPkgType(id){
       // 提取最后一条错误日志做 tooltip(失败时);成功时用路径数
       const lastLog = (state.log_lines && state.log_lines.length)
         ? state.log_lines[state.log_lines.length-1] : '';
-      ring.dataset.tip = isError
-        ? `✗ 刷新失败:${lastLog||'未知错误'}`
-        : `✓ 刷新成功,点击查看日志`;
-      // 失败时显示 toast(单行简短提示)
+      if(ring){
+        ring.dataset.tip = isError
+          ? `✗ 刷新失败:${lastLog||'未知错误'}`
+          : `✓ 刷新成功,点击查看日志`;
+      }
+      // 失败时显示 toast(单行简短提示)；无行内进度环时终态也给提示
       if(isError){
         toast('包类型刷新失败:'+(lastLog||'未知错误'),'error');
+      }else if(!ring){
+        toast('包类型刷新完成','success');
       }
-      // 保留 3s 让用户看到结果,然后移除 + 刷新产品表
+      // 保留 3s 让用户看到结果,然后移除 + 刷新产品表（保留筛选/排序/页码）
       setTimeout(async()=>{
-        ring.remove();
-        btn.classList.remove('hidden');
-        await products();
+        if(ring)ring.remove();
+        if(retry)retry.disabled=false;
+        await products(true);
       },3000);
     }
   }
@@ -758,9 +776,9 @@ async function refreshPkgType(id){
   }
 
   poll(); // 立即查一次
-  pollTimer=setInterval(poll, 2000); // 每 2 秒轮询
+  pollTimer=setInterval(poll, 2000); // 每 2 秒轮询一次
   // 最多轮询 120 秒（60次 × 2s），防止无限等待
-  setTimeout(()=>{if(!done){done=true;if(pollTimer){clearInterval(pollTimer);}ring.remove();btn.classList.remove('hidden');}},120000);
+  setTimeout(()=>{if(!done){done=true;if(pollTimer){clearInterval(pollTimer);}if(ring)ring.remove();if(retry)retry.disabled=false;}},120000);
 }
 
 function showRefreshLog(id){
@@ -768,10 +786,127 @@ function showRefreshLog(id){
   if(w){ w.classList.toggle('hidden'); }
 }
 
-// 产品列表分页（2026-12-28 UX 第一批）：80+ 产品一次性全渲染导致桌面 4000px、
-// 移动 5000px 长页与 300+ 按钮；按 20/50 分页后首屏可控、移动端折成卡片行。
+// 产品列表：状态分段筛选 + 搜索 + 排序 + 分页（2026-12-29 产品管理页 UI 改版）
 window._prodPage = 1;
 window._prodPageSize = window.innerWidth <= 768 ? 10 : 20;
+window._prodFilter = 'all';
+window._prodSort = 'default';
+window._prodQuery = '';
+
+const PROD_TABS=[['all','全部'],['enabled','启用'],['disabled','禁用'],['pending','待确认'],['error','采集异常']];
+
+function _prodCounts(list){
+  const c={all:0,enabled:0,disabled:0,pending:0,error:0};
+  (list||[]).forEach(p=>{
+    c.all++;
+    if(p.is_active)c.enabled++; else c.disabled++;
+    if(p.package_type_changed)c.pending++;
+    if(p.is_active&&p.health_status==='error')c.error++;
+  });
+  return c;
+}
+
+function _renderProdTabs(){
+  const el=document.getElementById('prod-tabs');
+  if(!el)return;
+  const c=_prodCounts(window._allProducts||[]);
+  const cur=window._prodFilter||'all';
+  el.innerHTML=PROD_TABS.map(([k,label])=>{
+    const on=cur===k;
+    const cnt=c[k]|0;
+    const danger=k==='error'&&cnt>0?' is-danger':'';
+    return `<button type="button" role="tab" aria-selected="${on}" class="prod-tab${on?' is-active':''}" data-on-click="prodSetFilter" data-args='${_dataArgs(k)}'>${label}<span class="prod-tab-cnt${danger}">${cnt}</span></button>`;
+  }).join('');
+}
+
+function prodSetFilter(key){
+  if(!PROD_TABS.some(([k])=>k===key))return;
+  window._prodFilter=key;
+  window._prodPage=1;
+  _renderProdTabs();
+  filterProducts(false);
+}
+
+function prodClearSearch(){
+  const el=document.getElementById('prod-search');
+  if(el){el.value='';el.focus();}
+  window._prodQuery='';
+  filterProducts();
+}
+
+function prodResetFilters(){
+  window._prodFilter='all';
+  window._prodSort='default';
+  window._prodQuery='';
+  window._prodPage=1;
+  const s=document.getElementById('prod-search'); if(s)s.value='';
+  const so=document.getElementById('prod-sort'); if(so)so.value='default';
+  _renderProdTabs();
+  filterProducts(false);
+}
+
+function _prodMatchesFilter(p){
+  const f=window._prodFilter||'all';
+  if(f==='enabled')return !!p.is_active;
+  if(f==='disabled')return !p.is_active;
+  if(f==='pending')return !!p.package_type_changed;
+  if(f==='error')return !!p.is_active&&p.health_status==='error';
+  return true;
+}
+
+function _prodMatchesQuery(p,q){
+  if(!q)return true;
+  const hay=[p.name,p.display_name,p.entry_url,p.category||'',String(p.id)].filter(Boolean).join(' ').toLowerCase();
+  return q.split(/\s+/).every(t=>hay.indexOf(t)>=0);
+}
+
+function _prodSortList(list,sort){
+  const byName=(a,b)=>String(a.name||'').localeCompare(String(b.name||''),'zh-Hans-CN')||a.id-b.id;
+  const ts=v=>_parseServerMs(v)||0;
+  if(sort==='name_asc')list.sort(byName);
+  else if(sort==='name_desc')list.sort((a,b)=>byName(b,a));
+  else if(sort==='recent_desc')list.sort((a,b)=>ts(b.last_collected_at)-ts(a.last_collected_at)||a.id-b.id);
+  else if(sort==='recent_asc')list.sort((a,b)=>ts(a.last_collected_at)-ts(b.last_collected_at)||a.id-b.id);
+  return list;
+}
+
+function _prodRelTime(t){
+  const ms=_parseServerMs(t);
+  if(ms===null)return '—';
+  const diff=Date.now()-ms;
+  if(diff<60*1000)return '刚刚';
+  const m=Math.floor(diff/60000);
+  if(m<60)return m+' 分钟前';
+  const h=Math.floor(m/60);
+  if(h<24)return h+' 小时前';
+  const d=Math.floor(h/24);
+  if(d<30)return d+' 天前';
+  return fmtTZ(t,false);
+}
+
+function _prodPkgChips(p){
+  const full=fmtPkgTypes(p.package_type);
+  const parts=full?full.split(/,\s*/).filter(Boolean):[];
+  let h='';
+  if(!parts.length){
+    h='<span class="prod-pkg-chip is-empty">未设置</span>';
+  }else{
+    const max=2;
+    parts.slice(0,max).forEach(part=>{
+      const m=part.match(/^(.*?)\((\d+)\)$/);
+      if(m)h+=`<span class="prod-pkg-chip">${escHtml(m[1].trim())}<b>${escHtml(m[2])}</b></span>`;
+      else h+=`<span class="prod-pkg-chip">${escHtml(part.trim())}</span>`;
+    });
+    if(parts.length>max)h+=`<span class="prod-pkg-chip is-more">+${parts.length-max}</span>`;
+  }
+  if(p.package_type_changed)h+='<span class="prod-pkg-chip is-warn">待确认</span>';
+  return h;
+}
+
+function _prodPkgCell(p){
+  const full=fmtPkgTypes(p.package_type)||'未设置';
+  return `<button type="button" class="prod-pkg-btn" data-on-click="editPkgType" data-args='${_dataArgs(p.id)}' data-tip="${escHtml('点击设置包类型：'+full)}" aria-label="设置 ${escHtml(p.name)} 的包类型">${_prodPkgChips(p)}</button>`;
+}
 
 function _renderProductPager(total){
   const el=document.getElementById('prodPager');
@@ -782,7 +917,7 @@ function _renderProductPager(total){
   const page=window._prodPage;
   const from=total?(page-1)*size+1:0;
   const to=Math.min(total,page*size);
-  const btn=(dis,label,n)=>`<button class="btn btn-xs btn-outline px2-10${dis?' pager-btn-disabled':''}" ${dis?'disabled':''} data-on-click="prodSetPage" data-args='${_dataArgs(n)}'>${label}</button>`;
+  const btn=(dis,label,n)=>`<button type="button" class="btn btn-xs btn-outline px2-10${dis?' pager-btn-disabled':''}" ${dis?'disabled':''} data-on-click="prodSetPage" data-args='${_dataArgs(n)}'>${label}</button>`;
   el.innerHTML=`<span>显示 <b class="text-body">${from}–${to}</b> / 共 <b class="text-body">${total}</b> 个产品 · 第 ${page}/${pages} 页</span>
     <span class="ml-auto flex items-center gap6">
       <span class="muted-11">每页</span>
@@ -813,30 +948,48 @@ function _renderProductRows(prods){
   const size=window._prodPageSize||20;
   const pages=Math.max(1,Math.ceil(prods.length/size));
   if(window._prodPage>pages) window._prodPage=pages;
+  if(window._prodPage<1) window._prodPage=1;
   const slice=prods.slice((window._prodPage-1)*size, window._prodPage*size);
   _renderProductPager(prods.length);
-  if(!prods.length) return `<tr><td class="empty" colspan="9">暂无产品，请点击「自动发现」或「手动添加」</td></tr>`;
+  if(!prods.length){
+    const hasAny=(window._allProducts||[]).length>0;
+    if(!hasAny){
+      return `<tr><td class="empty" colspan="6">${emptyStateHtml('box','暂无产品','点击右上角「自动发现」扫描绿盟更新站点，或「手动添加」录入产品','')}</td></tr>`;
+    }
+    return `<tr><td class="empty" colspan="6">${emptyStateHtml('search','没有匹配的产品','试试调整状态筛选或搜索关键词','<button type="button" class="btn btn-xs btn-primary" data-on-click="prodResetFilters">清除筛选</button>')}</td></tr>`;
+  }
   let h='';
   for(const p of slice){
-    const last=p.last_collected_at?fmtTZ(p.last_collected_at,true):'—';
+    const active=!!p.is_active;
     const hlth=p.health_status||'unknown';
-    const hlthCls=_hlthClass(_hlthLabel(hlth));
-    const hlthText=p.is_active?({ok:'采集正常',error:'采集异常',unknown:'未采集'}[hlth]||'未采集'):'已禁用';
-    const rowCls=p.is_active?'':'row-disabled';
+    const last=fmtTZ(p.last_collected_at,true);
+    const rel=p.last_collected_at?_prodRelTime(p.last_collected_at):'—';
+    const rowCls='prod-row'+(active?'':' prod-row-off')+(active&&hlth==='error'?' prod-row-err':'');
+    const nameTip=p.name.length>16?` data-tip="${escHtml(p.name)}"`:'';
+    let statusHtml;
+    if(!active){
+      statusHtml=`<span class="prod-hlth prod-hlth-off" data-tip="${escHtml('最近采集：'+(last||'—'))}"><span class="prod-hlth-dot"></span>已禁用</span>`;
+    }else if(hlth==='error'){
+      statusHtml=`<span class="prod-hlth prod-hlth-err" data-tip="${escHtml('最近采集失败：'+(last||'—'))}"><span class="prod-hlth-dot"></span>异常<span class="prod-hlth-time">${escHtml(rel)}</span><button type="button" class="prod-retry" data-on-click="refreshPkgType" data-args='${_dataArgs(p.id)}' data-tip="重新采集该产品的包类型">重试</button></span>`;
+    }else if(hlth==='ok'){
+      statusHtml=`<span class="prod-hlth prod-hlth-ok" data-tip="${escHtml('最近采集：'+(last||'—'))}"><span class="prod-hlth-dot"></span>正常<span class="prod-hlth-time">${escHtml(rel)}</span></span>`;
+    }else{
+      statusHtml=`<span class="prod-hlth prod-hlth-unk"><span class="prod-hlth-dot"></span>未采集</span>`;
+    }
+    statusHtml+=`<span class="prod-refresh-slot" data-refresh-slot="${p.id}"></span>`;
     h+=`<tr id="pr-${p.id}" class="${rowCls}">
-      <td data-label="#">${p.id}</td>
-      <td data-label="选择"><input type="checkbox" class="prod-cb pointer" value="${p.id}" aria-label="选择产品 ${escHtml(p.name)}"></td>
-      <td data-label="启用状态">
-        <span class="active-badge ${p.is_active?'text-success-text':'text-danger'}" data-on-click="confirmToggleActive" data-args='${_dataArgs(p.id, !p.is_active, 'pr-'+p.id)}'>${p.is_active?'● 启用':'● 禁用'}</span>
+      <td class="prod-check-cell" data-label="选择"><input type="checkbox" class="prod-cb pointer" value="${p.id}" aria-label="选择产品 ${escHtml(p.name)}"></td>
+      <td class="prod-switch-cell" data-label="启用">
+        <button type="button" class="prod-switch" role="switch" aria-checked="${active}" aria-label="${active?'禁用':'启用'}产品 ${escHtml(p.name)}" data-on-click="confirmToggleActive" data-args='${_dataArgs(p.id, !active)}' data-tip="${active?'点击禁用':'点击启用'}"></button>
       </td>
-      <td data-label="产品名称"><strong>${escHtml(p.name)}</strong></td>
-      <td data-label="入口 URL"><span class="mono gray-muted-12">${escHtml(p.entry_url||'—')}</span></td>
-      <td data-label="包类型"><a class="text-purple fs12 no-underline pkg-type-link" href="#" data-prevent data-on-click="editPkgType" data-args='${_dataArgs(p.id)}' data-tip="${escHtml('点击编辑包类型：'+(fmtPkgTypes(p.package_type)||'未设置'))}">${p.package_type_changed?'⚠️ ':''}${escHtml(fmtPkgTypeBrief(p.package_type))}</a></td>
-      <td data-label="包类型采集"><span class="hlth-badge nowrap ${p.is_active?hlthCls:'text-disabled'}">● ${hlthText}</span></td>
-      <td data-label="最近采集"><span class="gray-muted-12 nowrap">${last}</span></td>
-      <td class="nowrap prod-ops" data-label="操作">
-        <button class="btn btn-sm${p.is_active?'':' btn-disabled-look'}" ${p.is_active?'':'disabled'} data-on-click="editProduct" data-args='${_dataArgs(p.id)}' data-tip="编辑">✏️</button>
-        <button class="btn btn-sm${p.is_active?'':' btn-disabled-look'}" ${p.is_active?'':'disabled'} data-refresh-pkg="${p.id}" data-on-click="refreshPkgType" data-args='${_dataArgs(p.id)}' data-tip="刷新包类型">🔄</button>
+      <td class="prod-prod-cell" data-label="产品">
+        <div class="prod-name"${nameTip}>${escHtml(p.name)}</div>
+        <div class="prod-url" data-tip="${escHtml(p.entry_url||'')}">${escHtml(p.entry_url||'—')}</div>
+      </td>
+      <td class="prod-pkg-cell" data-label="监控包类型">${_prodPkgCell(p)}</td>
+      <td class="prod-hlth-cell" data-label="采集状态">${statusHtml}</td>
+      <td class="prod-ops-cell" data-label="操作">
+        <button type="button" class="prod-menu-btn" data-prod-menu-btn data-on-click="prodMenuToggle" data-args='${_dataArgs('$el', p.id)}' aria-haspopup="menu" aria-expanded="false" aria-label="更多操作：${escHtml(p.name)}" data-tip="更多操作">${icon('more')}</button>
       </td>
     </tr>`;
   }
@@ -844,17 +997,110 @@ function _renderProductRows(prods){
 }
 
 function filterProducts(resetPage=true){
-  const search=(document.getElementById('prod-search')?.value||'').toLowerCase();
-  const filter=document.getElementById('prod-filter')?.value||'all';
-  const all=window._allProducts||[];
+  const qEl=document.getElementById('prod-search');
+  if(qEl) window._prodQuery=qEl.value||'';
+  const sortEl=document.getElementById('prod-sort');
+  if(sortEl) window._prodSort=sortEl.value||'default';
   if(resetPage!==false) window._prodPage=1;
-  const filtered=all.filter(p=>{
-    const matchSearch=!search || p.name.toLowerCase().includes(search) || (p.display_name||'').toLowerCase().includes(search) || (p.entry_url||'').toLowerCase().includes(search);
-    const matchFilter=(filter==='all')||(filter==='enabled'&&p.is_active)||(filter==='disabled'&&!p.is_active);
-    return matchSearch&&matchFilter;
-  });
-  document.getElementById('prod-tbody').innerHTML=_renderProductRows(filtered);
+  const q=(window._prodQuery||'').trim().toLowerCase();
+  const all=window._allProducts||[];
+  let list=all.filter(p=>_prodMatchesFilter(p)&&_prodMatchesQuery(p,q));
+  list=_prodSortList(list.slice(), window._prodSort);
+  const tbody=document.getElementById('prod-tbody');
+  if(!tbody)return;
+  tbody.innerHTML=_renderProductRows(list);
   if(typeof _updateBatchUI==='function') _updateBatchUI();
+}
+
+function _prodFind(id){
+  return (window._allProducts||[]).find(x=>String(x.id)===String(id));
+}
+
+function _prodCloseMenu(){
+  const m=document.getElementById('prod-menu');
+  if(m)m.remove();
+  if(window._prodMenuBtn){
+    window._prodMenuBtn.setAttribute('aria-expanded','false');
+    window._prodMenuBtn=null;
+  }
+}
+
+function prodMenuToggle(btn,id){
+  const p=_prodFind(id);
+  if(!p)return;
+  const cur=document.getElementById('prod-menu');
+  if(cur&&cur.dataset.prodId===String(id)){_prodCloseMenu();return;}
+  _prodCloseMenu();
+  const manual=!!p.is_manual;
+  const canRefresh=!!p.is_active;
+  const canCopy=!!p.entry_url;
+  const menu=document.createElement('div');
+  menu.id='prod-menu';
+  menu.className='prod-menu';
+  menu.setAttribute('role','menu');
+  menu.dataset.prodId=String(id);
+  menu.innerHTML=`
+    <button type="button" class="prod-menu-item" role="menuitem" data-on-click="prodMenuAction" data-args='${_dataArgs('edit', p.id)}'>${icon(manual?'edit':'info')}${manual?'编辑产品':'查看详情'}</button>
+    <button type="button" class="prod-menu-item" role="menuitem" data-on-click="prodMenuAction" data-args='${_dataArgs('refresh', p.id)}'${canRefresh?'':' disabled'}>${icon('refresh')}刷新包类型</button>
+    <button type="button" class="prod-menu-item" role="menuitem" data-on-click="prodMenuAction" data-args='${_dataArgs('copy', p.id)}'${canCopy?'':' disabled'}>${icon('copy')}复制入口地址</button>
+    <div class="prod-menu-sep"></div>
+    <button type="button" class="prod-menu-item is-danger" role="menuitem" data-on-click="prodMenuAction" data-args='${_dataArgs('delete', p.id)}'>${icon('trash')}删除产品</button>`;
+  document.body.appendChild(menu);
+  const r=btn.getBoundingClientRect();
+  const mw=menu.offsetWidth||170;
+  const mh=menu.offsetHeight||170;
+  let left=Math.min(r.right-mw, window.innerWidth-mw-8);
+  if(left<8)left=8;
+  let top=r.bottom+4;
+  if(top+mh>window.innerHeight-8)top=Math.max(8, r.top-mh-4);
+  menu.style.left=left+'px';
+  menu.style.top=top+'px';
+  btn.setAttribute('aria-expanded','true');
+  window._prodMenuBtn=btn;
+  if(!window._prodMenuCloseBound){
+    window._prodMenuCloseBound=true;
+    document.addEventListener('click',e=>{
+      const m=document.getElementById('prod-menu');
+      if(!m)return;
+      if(m.contains(e.target))return;
+      if(e.target.closest&&e.target.closest('[data-prod-menu-btn]'))return;
+      _prodCloseMenu();
+    });
+    document.addEventListener('keydown',e=>{if(e.key==='Escape')_prodCloseMenu();});
+    window.addEventListener('resize',_prodCloseMenu);
+    window.addEventListener('scroll',_prodCloseMenu,true);
+  }
+}
+
+function prodMenuAction(action,id){
+  const p=_prodFind(id);
+  _prodCloseMenu();
+  if(action==='edit'){editProduct(id);}
+  else if(action==='refresh'){refreshPkgType(id);}
+  else if(action==='copy'){if(p)_prodCopyUrl(p);}
+  else if(action==='delete'){if(p)delProduct(id,p.name);}
+}
+
+function _prodCopyFallback(url){
+  const ta=document.createElement('textarea');
+  ta.className='prod-copy-tmp';
+  ta.value=url;
+  document.body.appendChild(ta);
+  ta.select();
+  let ok=false;
+  try{ok=document.execCommand('copy');}catch(e){}
+  ta.remove();
+  return ok;
+}
+
+function _prodCopyUrl(p){
+  const url=(typeof vendorBase==='function'?vendorBase():'')+(p.entry_url||'');
+  const done=ok=>toast(ok?'已复制入口地址':'复制失败，请手动复制',ok?'success':'error');
+  if(typeof navigator!=='undefined'&&navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(url).then(()=>done(true)).catch(()=>done(_prodCopyFallback(url)));
+  }else{
+    done(_prodCopyFallback(url));
+  }
 }
 
 async function _handleDiscBtn(){
@@ -1410,16 +1656,25 @@ async function discardDiscoverResult(){
 async function saveDiscoveredProducts(){ await confirmDiscoverResult(); }
 
 function showProductForm(p){
-  // p is optional: if provided, we're editing (for manual products); otherwise creating
+  // p is optional: if provided, we're editing/viewing; otherwise creating
   const isEdit=!!p;
   const id=p?.id||'';
   const name=p?.name||'';
   const url=p?.entry_url||'';
+  const ro=isEdit&&!p.is_manual; // 自动发现的产品：名称/URL 由发现流程维护，只读查看
+  const last=isEdit&&p.last_collected_at?fmtTZ(p.last_collected_at,true):'—';
 
   _showModal('pform');
   modalBody('pform',`<div class="p24">
-    <div class="fs15 fw600 mb20">${isEdit?icon('edit')+' 编辑产品':icon('box')+' 手动添加产品'}</div>
-    <div class="info-bar">
+    <div class="fs15 fw600 mb20">${isEdit?(ro?icon('info')+' 产品详情':icon('edit')+' 编辑产品'):icon('box')+' 手动添加产品'}</div>
+    ${ro?`<div class="info-bar">
+      <div class="flex items-start gap8">
+        <span class="fs16 lh1">${icon('info')}</span>
+        <div class="flex-1 lh17">
+          该产品由「自动发现」维护，名称和入口 URL 不可手动修改；监控哪些包类型可在「设置包类型」中调整。
+        </div>
+      </div>
+    </div>`:`<div class="info-bar">
       <div class="flex items-start gap8">
         <span class="fs16 lh1">💡</span>
         <div class="flex-1">
@@ -1432,19 +1687,25 @@ function showProductForm(p){
           </div>
         </div>
       </div>
+    </div>`}
+    <div class="form-group mt16"><label>产品名称 ${ro?'':'<span class="text-danger">*</span>'}</label>
+      <input class="input-lg" id="pf-name" value="${escHtml(name)}" placeholder="如: WEB应用防护系统(WAF)"${ro?' disabled':''}>
     </div>
-    <div class="form-group mt16"><label>产品名称 <span class="text-danger">*</span></label>
-      <input class="input-lg" id="pf-name" value="${escHtml(name)}" placeholder="如: WEB应用防护系统(WAF)">
-    </div>
-    <div class="form-group mt14"><label>入口URL <span class="text-danger">*</span></label>
-      <input class="input-lg" id="pf-url" value="${escHtml(url)}" placeholder="/update/wafIndex">
+    <div class="form-group mt14"><label>入口URL ${ro?'':'<span class="text-danger">*</span>'}</label>
+      <input class="input-lg" id="pf-url" value="${escHtml(url)}" placeholder="/update/wafIndex"${ro?' disabled':''}>
       <div class="disabled-11 mt4">绿盟升级站点相对路径，如 /update/wafIndex</div>
     </div>
+    ${ro?`<div class="disabled-12 mt8">产品 ID：${id} · 最近采集：${escHtml(last)}</div>`:''}
     <div class="modal-form-actions">
-      <button class="btn btn-outline" data-on-click="closeModal" data-args='${_dataArgs('pform')}'>取消</button>
-      <button class="btn btn-primary" data-on-click="saveProductForm" data-args='${_dataArgs(id)}'>保存</button>
+      <button type="button" class="btn btn-outline" data-on-click="closeModal" data-args='${_dataArgs('pform')}'>${ro?'关闭':'取消'}</button>
+      ${ro?`<button type="button" class="btn btn-soft-primary" data-on-click="closePformEditPkg" data-args='${_dataArgs(id)}'>设置包类型</button>`:`<button type="button" class="btn btn-primary" data-on-click="saveProductForm" data-args='${_dataArgs(id)}'>保存</button>`}
     </div>
   </div>`);
+}
+
+function closePformEditPkg(id){
+  closeModal('pform');
+  editPkgType(id);
 }
 
 async function saveProductForm(id){
@@ -1459,7 +1720,7 @@ async function saveProductForm(id){
   if(r.code===0){
     toast(id?'已更新':'已添加','success');
     closeModal('pform');
-    await products();
+    await products(!!id);
     if(!id && r.data?.id){
       await confirmAct('产品已添加，是否立即刷新包类型？', async ()=>{refreshPkgType(r.data.id);}, '🔄', '刷新包类型');
     }
@@ -1470,70 +1731,17 @@ async function saveProductForm(id){
 
 function cancelProductForm(){ closeModal('pform'); }
 
-// ── Inline product edit (row-level) ──────────────────────────────────────────
-let _editRowId = null; // currently editing row id
-
+// ── 编辑 / 查看产品（弹窗）───────────────────────────────────────
 function editProduct(id){
-  if(_editRowId && _editRowId !== id){
-    cancelEditRow(_editRowId);
-  }
-  const row = document.getElementById('pr-' + id);
-  if(!row) return;
-  const products = window._allProducts || [];
-  const p = products.find(x => x.id === id);
-  if(!p) return;
-
-  _editRowId = id;
-  const isManual = p.is_manual;
-
-  row.innerHTML = `<td>${p.id}</td>
-    <td><span class="active-badge ${p.is_active?'text-success-text':'text-danger'}">${p.is_active?'● 启用':'● 禁用'}</span></td>
-    <td><span class="disabled-13">${escHtml(p.name)}</span></td>
-    <td><input id="ef-url" class="ef-url-input${isManual?'':' is-readonly'}" value="${escHtml(p.entry_url||'')}" ${isManual?'':'readonly'}></td>
-    <td><span class="hlth-badge ${p.is_active?_hlthClass(_hlthLabel(p.health_status)):'text-disabled'}">${p.is_active?'● '+_hlthLabel(p.health_status):'已禁用'}</span></td>
-    <td><span class="gray-muted-12">${fmtTZ(p.last_collected_at,true)||'—'}</span></td>
-    <td>
-      <button class="btn btn-sm btn-primary" data-on-click="saveEditRow" data-args='${_dataArgs(id)}'>💾</button>
-      <button class="btn btn-sm" data-on-click="cancelEditRow" data-args='${_dataArgs(id)}'>✕</button>
-    </td>`;
-  row.dataset.editing = '1';
-}
-
-function cancelEditRow(id){
-  _editRowId = null;
-  products(); // re-render full list
-}
-
-async function saveEditRow(id){
-  const entry_url = document.getElementById('ef-url')?.value?.trim() || '';
-  if(!entry_url){ toast('URL不能为空','error'); return; }
-  if(!entry_url.startsWith('/')){ toast('URL必须以 / 开头','error'); return; }
-
-  const _prods = window._allProducts || [];
-  const _p = _prods.find(x => x.id === id);
-  const wasManual = _p?.is_manual;
-  const oldUrl = _p?.entry_url || '';
-  const urlChanged = oldUrl && oldUrl !== entry_url;
-
-  const body = {};
-  if(wasManual) body.name = _p.name;
-  body.entry_url = entry_url;
-
-  const r = await api(`/system/products/${id}`,{method:'PUT',body:JSON.stringify(body)});
-  if(r.code === 0){
-    toast('已更新','success');
-    _editRowId = null;
-    await products();
-    if(urlChanged){await confirmAct('⚠️ 入口URL已变更，是否立即刷新包类型？', async ()=>{if(urlChanged) refreshPkgType(id);}, '🔄', '刷新');}
-  } else {
-    toast(r.message || '保存失败','error');
-  }
+  const p=(window._allProducts||[]).find(x=>String(x.id)===String(id));
+  if(!p){toast('产品不存在','error');return;}
+  showProductForm(p);
 }
 
 // ── Settings ────────────────────────────────────────────────────────────────
 
 async function delProduct(id,name){
-  await confirmAct(`确定删除产品「${name}」？\n该操作将同时删除所有快照数据，且无法恢复。`, async ()=>{const r=await api(`/system/products/${id}`,{method:'DELETE'});if(r.code===0){toast('已删除');products();}else toast(r.message,'error');}, '🗑️', '确认删除', true);
+  await confirmAct(`确定删除产品「${name}」？\n该操作将同时删除所有快照数据，且无法恢复。`, async ()=>{const r=await api(`/system/products/${id}`,{method:'DELETE'});if(r.code===0){toast('已删除');products(true);}else toast(r.message,'error');}, '🗑️', '确认删除', true);
 }
 
 async function collectProduct(id,mode){
