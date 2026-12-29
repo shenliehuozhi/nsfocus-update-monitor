@@ -102,5 +102,6 @@ def test_customer_styles_and_mobile_card_layout():
     assert '.cust-ver-chip.is-more' in CSS and '.cust-ver-chip.is-empty' in CSS
     assert '@media (min-width:769px){.tbl-scroll>table.tbl-cust{min-width:900px}}' in CSS
     # 移动端首个数据行不能被 thead 隐藏规则误伤
-    assert '.rule-tbl thead,.rule-tbl tr:first-child,.tbl-cust thead{display:none}' in CSS
+    assert '.rule-tbl thead,.tbl-cust thead{display:none}' in CSS
+    assert '.rule-tbl tr:first-child' not in CSS
     assert '.tbl-cust td.cust-ops-cell{display:flex;justify-content:flex-end' in CSS

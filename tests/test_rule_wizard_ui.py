@@ -27,24 +27,25 @@ def test_first_collection_guard_blocks_rule_creation():
 
 
 def test_disabled_rules_are_visually_distinct():
-    """停用规则要和启用规则一眼区分：整行降噪 + 灰条 + 明确状态徽标。"""
+    """停用规则通过开关状态 + 浅灰背景与左侧灰条区分，正文保持可读。"""
     source = js_source()
     assert 'rule-row-off' in source
-    assert 'rule-off-chip' in source
-    assert '⏸ 已停用' in source
-    assert "badge ${r.enabled?'badge-ok':'badge-grey'}" in source
-    assert "data-tip=\"点击${r.enabled?'停用':'启用'}规则\"" in source
-    assert 'class="rule-status-cell"' in source
-    assert 'class="rule-actions-cell"' in source
-    # 状态列紧跟 ID 列
-    assert '<th class="w44">ID</th><th class="w76">状态</th>' in source
-    # 宽表放进横向滚动容器，列宽合计不再撑破卡片
-    assert '<div class="tbl-scroll"><table class="table-fixed w-full rule-tbl">' in source
-    assert '.rule-status-cell,.rule-actions-cell,.rule-status-cell .badge{white-space:nowrap}' in CSS
-    assert '<td class="muted-12-w50" data-label="ID">${r.id}</td><td class="rule-status-cell" data-label="状态">' in source
-    assert '.rule-row-off td:not(.rule-status-cell):not(.rule-actions-cell)' in CSS
+    assert 'class="rule-ops-cell"' in source and 'class="rule-status-cell"' in source
+    # 状态列改为与产品/通知渠道一致的开关，不再使用徽标 + 重复 chip
+    assert 'class="prod-switch" role="switch" aria-checked=' in source
+    assert 'data-on-click="toggleRule"' in source
+    assert 'rule-off-chip' not in source
+    assert '⏸ 已停用' not in source
+    assert "badge ${r.enabled?'badge-ok':'badge-grey'}" not in source
+    # 去掉 ID 列，状态列成为首列
+    assert '<th class="rule-status-cell">状态</th>' in source
+    assert '<th class="w44">ID</th><th class="w76">状态</th>' not in source
+    assert '<div class="tbl-scroll rule-table-wrap">' in source
+    # 停用行不再整行降透明度，只弱化背景与左侧灰条
+    assert '.rule-row-off td{background:#f8f9fb}' in CSS
+    assert '.rule-row-off td:not(.rule-status-cell):not(.rule-actions-cell)' not in CSS
     assert '.rule-row-off td:first-child' in CSS
-    assert '.rule-status-cell .badge-grey' in CSS
+    assert '.rule-status-cell .badge-grey' not in CSS
 
 
 def test_large_scope_requires_second_confirmation():
@@ -66,15 +67,19 @@ def test_large_scope_requires_second_confirmation():
 
 
 def test_rule_list_shows_push_hits_and_drills_down():
-    """订阅列表增加近 30 天命中计数，便于识别长期未命中的无效规则。"""
+    """订阅列表用命中徽标展示近 30 天命中包数与最近时间，点击进入该规则推送历史。"""
     source = js_source()
     assert "api('/subscriptions/push-summary?days=30')" in source
-    assert 'data-tip="近 30 天命中次数与最近推送时间">命中 / 最近</th>' in source
+    assert 'data-tip="近 30 天命中包数与最近命中时间' in source
     assert 'function _rulePushCell' in source
+    assert 'function _ruleMatchInfo' in source
     assert 'if(_rulePushStats===null)' in source
     assert '近30天没有匹配到推送包' in source
-    assert "data-on-click=\"_gotoRuleHistoryDays\" data-args='${_dataArgs(30,rid)}'" in source
-    assert 'colspan="11"' in source
+    assert '近30天未命中' in source
+    assert 'rule-hit-pkg' in source and 'rule-hit-none' in source
+    assert 'data-on-click="_gotoRuleHistoryDays"' in source
+    assert 'colspan="8"' in source
+    assert 'colspan="11"' not in source
 
 
 def _step_bodies() -> list[str]:

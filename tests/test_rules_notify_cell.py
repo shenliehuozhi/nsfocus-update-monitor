@@ -23,6 +23,7 @@ const document = {
 const window = {};
 const escHtml = value => String(value || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const _dataArgs = (...args) => escHtml(JSON.stringify(args));
+const icon = name => '<svg class="ico" aria-hidden="true"><use href="#i-' + name + '"></use></svg>';
 """
     script = prelude + data_js + '\n' + pages_js + '\n' + body
     with tempfile.NamedTemporaryFile('w', suffix='.js', delete=False, encoding='utf-8') as fh:
@@ -43,10 +44,12 @@ const g1 = {channel_id:5, channel_type:'email', channel_name:'绿盟科技', typ
   attachment_max_mb:40};
 const g2 = Object.assign({}, g1, {channel_id:3, channel_name:'163邮箱'});
 const html = _notifyGroupsHtml({notification_groups:[g1,g2]});
-assert.equal((html.match(/<div class="ellipsis"/g)||[]).length, 1);
-assert.ok(html.includes('主备 2 渠道'));
-assert.ok(html.includes('(40MB)'));
-assert.ok(html.includes('绿盟科技 / 163邮箱'));
+assert.equal((html.match(/rule-notify-line/g)||[]).length, 1);
+assert.ok(html.includes('主备2'));
+assert.ok(html.includes('40MB'));
+assert.ok(html.includes('绿盟科技'));
+assert.ok(html.includes('163邮箱'));
+assert.ok(html.includes('等2人'));
 assert.ok(!html.includes('附件限制过大'));
 """)
 
@@ -58,7 +61,7 @@ const g1 = {channel_id:5, channel_type:'email', channel_name:'绿盟科技', typ
   attachment_max_mb:40,
   attachment_alert:{attachment_mb:40, count:2, smtp_code:552, last_at:'2026-11-24T21:22:32Z'}};
 const html = _notifyGroupsHtml({notification_groups:[g1]});
-assert.ok(html.includes('attach-limit-warn'));
+assert.ok(html.includes('rule-notify-alert'));
 assert.ok(html.includes('附件限制过大'));
 assert.ok(html.includes('2 次'));
 assert.ok(html.includes('2026-11-25 05:22'));
@@ -72,7 +75,7 @@ const g1 = {channel_id:5, channel_type:'email', channel_name:'绿盟科技', typ
   customer_id:1004, customer_name:'广期所', recipients:['a@x.com'], attachment_max_mb:40};
 const g2 = Object.assign({}, g1, {channel_id:3, recipients:['b@x.com']});
 const html = _notifyGroupsHtml({notification_groups:[g1,g2]});
-assert.equal((html.match(/<div class="ellipsis"/g)||[]).length, 2);
+assert.equal((html.match(/rule-notify-line/g)||[]).length, 2);
 assert.ok(!html.includes('主备'));
 assert.ok(_notifyGroupsHtml({}).includes('<span class="text-muted">—</span>'));
 """)
@@ -101,7 +104,9 @@ def test_new_rule_prefills_all_email_senders():
 def test_rules_table_uses_notify_groups_helper():
     from tests.frontend_source import js_source
     source = js_source()
+    assert 'function _ruleNotifyMerged' in source
     assert 'function _notifyGroupsHtml' in source
-    assert '<td class="fs11 lh15" data-label="通知对象">${_notifyGroupsHtml(r)}</td>' in source
+    assert '<td class="rule-notify-cell" data-label="通知对象">${_notifyGroupsHtml(r)}</td>' in source
     css = (WEB / 'static/css/app.css').read_text(encoding='utf-8')
-    assert '.attach-limit-warn{' in css
+    assert '.rule-notify-line{' in css
+    assert '.rule-notify-alert{' in css

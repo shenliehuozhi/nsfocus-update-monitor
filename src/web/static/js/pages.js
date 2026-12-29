@@ -1106,15 +1106,29 @@ function renderRuleTemplateSummary(r,channels){
   const rows=(r.channels||[]).filter(ch=>typeof ch==='object'?ch&&ch.channel_id:ch);
   if(!rows.length){
     const tpl=(typeof r.template==='string'&&r.template)?r.template:'';
-    return tpl?tplBadgeHtml(TPL_META[tpl]?tpl:'full'):'<span class="text-muted">—</span>';
+    return tpl?`<div class="rule-tpl-lines"><div class="rule-tpl-line">${tplBadgeHtml(TPL_META[tpl]?tpl:'full')}</div></div>`:'<span class="text-muted">—</span>';
   }
-  return rows.map(ch=>{
+  const lines=rows.map(ch=>{
     const cid=typeof ch==='object'&&ch?ch.channel_id:ch;
     const channel=_channelByIdFromList(channels,cid);
     const info=templateForRuleChannel(r,ch,channels);
-    const title=escHtml(`${channel.name||'渠道'} #${cid}`);
-    return `<div class="my1" data-tip="${title}">${info.html}</div>`;
-  }).join('');
+    const chType=info.type||channel.type||ch.channel_type||'';
+    const chName=channel.name||`渠道 #${cid}`;
+    const chip=chType?chTypeChip(chType):'';
+    const tplHtml=chType==='email'?'':`<span class="rule-tpl-name">${info.html}</span>`;
+    return `<div class="rule-tpl-line" data-tip="${escHtml(chName)} · ${escHtml(chTypeName(chType))}">${chip}${tplHtml}</div>`;
+  });
+  const max=2;
+  let html=lines.slice(0,max).join('');
+  if(lines.length>max){
+    const tip=rows.slice(max).map(ch=>{
+      const cid=typeof ch==='object'&&ch?ch.channel_id:ch;
+      const c=_channelByIdFromList(channels,cid);
+      return c.name||`渠道 #${cid}`;
+    }).join('\n');
+    html+=`<div class="rule-tpl-more" data-tip="${escHtml(tip)}">+${lines.length-max} 个渠道</div>`;
+  }
+  return `<div class="rule-tpl-lines">${html}</div>`;
 }
 function getChannelById(cid){
   return (window._chData||[]).find(c=>String(c.id)===String(cid))||null;
@@ -1154,7 +1168,7 @@ function emailPlaceholder(){
 }
 // 收件人邮箱也用 B 模式,value 永远空 → router per-customer fallback 生效
 function emailDefaultValue(){ return ''; }
-async function subscriptions(){
+async function subscriptions(keepState){
   const _seq=_navSeq;
   // Build the minimal data needed for isChainStale() — sid→vendor paths only.
   // Calling dataPage() here would reset the right-side feed state and trigger
@@ -1182,20 +1196,229 @@ async function subscriptions(){
   if(_rulePushStats)((pushR.data.items)||[]).forEach(it=>{_rulePushStats[String(it.id)]=it;});
   PROD=(oR.data||[]);if(!PROD.length)PROD=['WEB应用防护系统(WAF)','网络入侵防护系统(IPS)','网络入侵检测系统(IDS)','远程安全评估系统(RSAS)','下一代防火墙(NF/SG)','绿盟综合威胁探针(UTS)'];
   let chOpts=channels.map(c=>`<option value="${c.id}">${escHtml(c.name)} (${escHtml(chTypeName(c.type))})</option>`).join('');
-
-let rows=rules.map(r=>{let f=r.filter_conditions||{};let digestLabel={'weekly':'每周','monthly':'每月','quarterly':'每季'}[r.digest_mode]||'即时';let rb=r.notify_rollback!==0?'📢':'';let chains=f.chains||[];let isAll=!chains.length&&!(f.products||[]).length&&!(f.versions||[]).length&&!(f.package_types||[]).length;let condHtml=isAll?'<span class="text-primary fw600">📡 全部产品</span>':(chains.length>0?chains.map(c=>{let pathStr=c.chain.join(' › ');let isLeaf=c.match!=='subtree';let staleBadge=isChainStale(c.chain, c.match)?chainWarnBadge(c.chain, c.match):'';return `<span class="pill-tip" data-tip="${escHtml(pathStr)}\n匹配方式: ${isLeaf ? '精确到该节点' : '含子节点'}">${staleBadge}<span class="cond-pill tree-tag"><span class="tree-label">${escHtml(pathStr)}</span><span class="match-badge-sm ${isLeaf?'match-leaf':'match-sub'}">${isLeaf?'精确':'含子级'}</span></span></span>`;}).join(''):`<span class="text-muted">—</span>`);let cust=list.find(c=>c.id==r.customer_id);let custName=cust?escHtml(cust.name):'<span class="text-muted">—</span>';let custEmail=cust&&cust.email?'<span class="muted-11 d-block ellipsis" data-tip="'+escHtml(cust.email)+'">'+escHtml(cust.email)+'</span>':'<span class="muted-11">—</span>';return `<tr class="${r.enabled?'':'rule-row-off'}"><td class="muted-12-w50" data-label="ID">${r.id}</td><td class="rule-status-cell" data-label="状态"><span class="badge ${r.enabled?'badge-ok':'badge-grey'} pointer" data-on-click="toggleRule" data-args='${_dataArgs(r.id)}' data-tip="点击${r.enabled?'停用':'启用'}规则">${r.enabled?'● 启用':'⏸ 已停用'}</span></td><td class="ellipsis" data-label="名称">${r.enabled?'':'<span class="rule-off-chip">已停用</span>'}${rb} ${escHtml(r.name)}</td><td class="max-w130 ellipsis fs11" data-label="客户"><div class="ellipsis" data-tip="${custName}">${custName}</div>${custEmail}</td><td class="fs11 lh15" data-label="通知对象">${_notifyGroupsHtml(r)}</td><td class="fs11 rule-cond-cell" data-label="订阅条件">${condHtml}</td><td class="nowrap-11" data-label="命中/最近">${_rulePushCell(r.id)}</td><td class="nowrap-11" data-label="推送">${digestLabel}</td><td class="nowrap-11" data-label="模板">${renderRuleTemplateSummary(r,channels)}</td><td class="nowrap-11" data-label="有效期">${escHtml(r.valid_until||'—')}</td><td class="rule-actions-cell" data-label=""><button class="btn btn-xs btn-outline" data-on-click="openRModal" data-args='${_dataArgs(r.id)}'>编辑</button> <button class="btn btn-danger btn-xs" data-on-click="delRule" data-args='${_dataArgs(r.id)}'>删除</button></td></tr>`;}).join('');
+  window._ruleAll=rules;
+  window._ruleChannels=channels;
+  window._ruleCustomers=list;
+  if(!keepState){
+    window._ruleFilter='all';
+    window._ruleSort='default';
+    window._ruleQuery='';
+  }
+  if(!window._ruleFilter)window._ruleFilter='all';
+  if(!window._ruleSort)window._ruleSort='default';
+  // 首次进入时同步/计数用: 规则本身字段在 _ruleAll
+  const sortOpts=[['default','默认排序'],['hits_desc','命中包数 多→少'],['recent_desc','最近命中 新→旧'],['name_asc','名称 A→Z']]
+    .map(([v,l])=>`<option value="${v}"${(window._ruleSort||'default')===v?' selected':''}>${l}</option>`).join('');
   if(navStale(_seq))return;
   const firstCollectBanner=_subsNeedFirstCollect
     ? `<div class="warn-banner"><span class="fs16">⚠️</span><div class="flex-1">${_subsCollectRunning
         ? '首次采集正在进行中：请等本轮采集完成后再创建订阅规则，否则会把全部存量包当作新增批量推送。'
         : '尚未完成首次采集：现在创建订阅规则，会把首轮采集到的全部存量包当作新增一次性推送。请先执行一次全量采集，等待完成后再创建规则。'}</div><button class="btn btn-xs btn-outline shrink0" data-on-click="showPage" data-args='${_dataArgs('data')}'>前往采集数据</button></div>`
     : '';
-  document.getElementById('app').innerHTML=`${firstCollectBanner}<div class="card"><div class="card-hd">${icon('list')}订阅规则 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openRModal">+ 创建规则</button></div><div class="card-bd"><div class="tbl-scroll"><table class="table-fixed w-full rule-tbl"><thead><tr><th class="w44">ID</th><th class="w76">状态</th><th class="w130">名称</th><th class="w120">客户 / 收件人</th><th class="w226">通知对象</th><th>订阅条件</th><th class="w94" data-tip="近 30 天命中次数与最近推送时间">命中 / 最近</th><th class="w52">推送</th><th class="w96">通知模板</th><th class="w86">有效期</th><th class="w96">操作</th></tr></thead><tbody>${rows||`<tr><td colspan="11" class="empty">${emptyStateHtml('list','暂无订阅规则','创建订阅规则，把客户关注的产品/包类型与通知渠道关联起来','<button class="btn btn-xs btn-primary" data-on-click="openRModal">+ 创建规则</button>')}</td></tr>`}</tbody></table></div></div>`;
-
-  window._custs=list;window._chOpts=chOpts;window._chData=channels;}
+  document.getElementById('app').innerHTML=`${firstCollectBanner}<div class="card rule-card"><div class="card-hd">${icon('list')}订阅规则 <button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openRModal">+ 创建规则</button></div><div class="card-bd rule-bd">
+    <div class="prod-toolbar">
+      <div class="prod-tabs" id="rule-tabs" role="tablist" aria-label="按状态筛选订阅规则"></div>
+      <div class="prod-toolbar-right">
+        <div class="prod-search-wrap" role="search">${icon('search')}<input id="rule-search" class="prod-search" type="search" placeholder="搜索规则、客户、邮箱、产品或渠道" value="${escHtml(window._ruleQuery||'')}" autocomplete="off" aria-label="搜索订阅规则" data-on-input="filterRules"><button type="button" class="prod-search-clear" data-on-click="ruleClearSearch" data-tip="清空搜索" aria-label="清空搜索">${icon('close')}</button></div>
+        <select id="rule-sort" class="sel-sm dd" data-on-change="filterRules" aria-label="排序方式">${sortOpts}</select>
+      </div>
+    </div>
+    <div class="tbl-scroll rule-table-wrap"><table class="table-fixed w-full rule-tbl"><thead><tr>
+      <th class="rule-status-cell">状态</th>
+      <th class="rule-name-cell">规则</th>
+      <th class="rule-cust-cell">客户 / 邮箱</th>
+      <th class="rule-notify-cell">通知对象</th>
+      <th class="rule-cond-cell">订阅条件</th>
+      <th class="rule-hit-cell" data-tip="近 30 天命中包数与最近命中时间\n点击可查看该规则的推送历史">命中 / 最近</th>
+      <th class="rule-pushset-cell" data-tip="推送频率、有效期与通知渠道模板">推送与模板</th>
+      <th class="rule-ops-cell">操作</th>
+    </tr></thead><tbody id="rule-tbody"></tbody></table></div>
+  </div></div>`;
+  window._custs=list;window._chOpts=chOpts;window._chData=channels;
+  _renderRuleTabs();
+  filterRules();
+}
 
 // 订阅规则命中统计：长期未命中通常意味着条件失效 / 客户已不再采购该产品
 let _rulePushStats=null;
+window._ruleFilter='all';
+window._ruleSort='default';
+window._ruleQuery='';
+window._ruleAll=[];
+window._ruleChannels=[];
+window._ruleCustomers=[];
+const RULE_TABS=[['all','全部'],['enabled','启用'],['disabled','已停用'],['nomatch','未命中']];
+
+function _ruleMatchInfo(rid){
+  const p=_rulePushStats&&_rulePushStats[String(rid)];
+  if(!p||!p.packages)return null;
+  return {p,packages:p.packages||0,deliveries:p.deliveries||0,sent:p.sent||0,failed:p.failed||0,lastAt:p.last_at||''};
+}
+function _ruleCounts(list){
+  const c={all:0,enabled:0,disabled:0,nomatch:0};
+  (list||[]).forEach(r=>{
+    c.all++;
+    if(r.enabled)c.enabled++;else c.disabled++;
+    if(r.enabled&&_rulePushStats!==null&&!_ruleMatchInfo(r.id))c.nomatch++;
+  });
+  return c;
+}
+function _renderRuleTabs(){
+  const el=document.getElementById('rule-tabs');
+  if(!el)return;
+  const c=_ruleCounts(window._ruleAll||[]);
+  const cur=window._ruleFilter||'all';
+  el.innerHTML=RULE_TABS.map(([k,label])=>{
+    const on=cur===k,cnt=c[k]|0;
+    const danger=k==='nomatch'&&cnt>0?' is-danger':'';
+    return `<button type="button" role="tab" aria-selected="${on}" class="prod-tab${on?' is-active':''}" data-on-click="ruleSetFilter" data-args='${_dataArgs(k)}'>${label}<span class="prod-tab-cnt${danger}">${cnt}</span></button>`;
+  }).join('');
+}
+function ruleSetFilter(key){
+  if(!RULE_TABS.some(([k])=>k===key))return;
+  window._ruleFilter=key;
+  _renderRuleTabs();
+  filterRules();
+}
+function ruleClearSearch(){
+  const el=document.getElementById('rule-search');
+  if(el){el.value='';el.focus();}
+  window._ruleQuery='';
+  filterRules();
+}
+function ruleResetFilters(){
+  window._ruleFilter='all';
+  window._ruleSort='default';
+  window._ruleQuery='';
+  const s=document.getElementById('rule-search');if(s)s.value='';
+  const so=document.getElementById('rule-sort');if(so)so.value='default';
+  _renderRuleTabs();
+  filterRules();
+}
+function _ruleMatchesFilter(r){
+  const f=window._ruleFilter||'all';
+  if(f==='enabled')return !!r.enabled;
+  if(f==='disabled')return !r.enabled;
+  if(f==='nomatch')return !!r.enabled&&_rulePushStats!==null&&!_ruleMatchInfo(r.id);
+  return true;
+}
+function _ruleSearchHay(r){
+  const f=r.filter_conditions||{};
+  const cust=(window._ruleCustomers||[]).find(c=>c.id==r.customer_id);
+  const chains=(f.chains||[]).map(c=>(c.chain||[]).join(' ')).join(' ');
+  const legacy=[...(f.products||[]),...(f.versions||[]),...(f.package_types||[])].join(' ');
+  const groups=(r.notification_groups||[]).map(g=>[
+    g.channel_name||'',g.type_label||'',g.customer_name||'',...(g.recipients||[])
+  ].join(' ')).join(' ');
+  const chNames=(window._ruleChannels||[]).filter(ch=>(r.channels||[]).some(rc=>String(typeof rc==='object'&&rc?rc.channel_id:rc)===String(ch.id))).map(ch=>ch.name||'').join(' ');
+  return [r.name||'',String(r.id),cust&&cust.name,cust&&cust.email,chains,legacy,groups,chNames].filter(Boolean).join(' ').toLowerCase();
+}
+function _ruleMatchesQuery(r,q){
+  if(!q)return true;
+  const hay=_ruleSearchHay(r);
+  return q.split(/\s+/).every(t=>hay.indexOf(t)>=0);
+}
+function _ruleSortList(list,sort){
+  const byName=(a,b)=>String(a.name||'').localeCompare(String(b.name||''),'zh-Hans-CN')||a.id-b.id;
+  const hit=x=>_ruleMatchInfo(x.id);
+  if(sort==='hits_desc')list.sort((a,b)=>{const ia=hit(a),ib=hit(b);return ((ib?ib.packages:0)-(ia?ia.packages:0))||byName(a,b);});
+  else if(sort==='recent_desc')list.sort((a,b)=>{
+    const ta=hit(a),tb=hit(b);
+    const ma=ta?_parseServerMs(ta.lastAt):null,mb=tb?_parseServerMs(tb.lastAt):null;
+    return ((mb===null?-1:mb)-(ma===null?-1:ma))||byName(a,b);
+  });
+  else if(sort==='name_asc')list.sort(byName);
+  return list;
+}
+function _ruleStatusCell(r){
+  const active=!!r.enabled;
+  return `<button type="button" class="prod-switch" role="switch" aria-checked="${active}" aria-label="规则「${escHtml(r.name||'')}」${active?'已启用，点击停用':'已停用，点击启用'}" data-tip="${active?'点击停用':'点击启用'}" data-on-click="toggleRule" data-args='${_dataArgs(r.id)}'></button>`;
+}
+function _ruleCustHtml(r){
+  const cust=(window._ruleCustomers||[]).find(c=>c.id==r.customer_id);
+  if(!cust)return '<span class="text-muted">—</span>';
+  const name=String(cust.name||'').trim()||'—';
+  const mail=String(cust.email||'').trim();
+  return `<div class="rule-cust"><div class="rule-cust-name" data-tip="${escHtml(name)}">${escHtml(name)}</div>${mail?`<div class="rule-cust-mail" data-tip="${escHtml(mail)}">${escHtml(mail)}</div>`:'<div class="rule-cust-mail is-empty">未填邮箱</div>'}</div>`;
+}
+function _ruleCondChip(c){
+  const arr=(c&&c.chain)||[];
+  const prod=arr[0]||'';
+  const node=arr.length>1?arr[arr.length-1]:'';
+  const isLeaf=(c&&c.match)!=='subtree';
+  const stale=isChainStale(arr,c?c.match:'leaf');
+  const tip=[arr.join(' › '),`匹配方式: ${isLeaf?'精确到该节点':'含子节点'}`,stale?_diagnoseChainStale(arr,c?c.match:'leaf'):''].filter(Boolean).join('\n');
+  return `<span class="rule-cond-chip${stale?' is-stale':''}" data-tip="${escHtml(tip)}">${stale?`<span class="rule-cond-warn">${icon('alert')}</span>`:''}<span class="rule-cond-prod">${escHtml(prod)}</span>${node?`<span class="rule-cond-arrow">›</span><span class="rule-cond-node">${escHtml(node)}</span>`:''}<span class="match-badge-sm ${isLeaf?'match-leaf':'match-sub'}">${isLeaf?'精确':'含子级'}</span></span>`;
+}
+function _ruleCondHtml(r){
+  const f=r.filter_conditions||{};
+  const chains=f.chains||[];
+  if(chains.length){
+    const max=2;
+    let h=chains.slice(0,max).map(_ruleCondChip).join('');
+    if(chains.length>max){
+      const rest=chains.slice(max).map(c=>(c.chain||[]).join(' › ')).join('\n');
+      h+=`<span class="rule-cond-chip is-more" data-tip="${escHtml(rest)}">+${chains.length-max}</span>`;
+    }
+    return `<div class="rule-cond-list">${h}</div>`;
+  }
+  const legacy=[...(f.products||[]),...(f.versions||[]),...(f.package_types||[])].filter(Boolean);
+  if(legacy.length){
+    let h=legacy.slice(0,2).map(x=>`<span class="rule-cond-chip"><span class="rule-cond-node">${escHtml(x)}</span></span>`).join('');
+    if(legacy.length>2)h+=`<span class="rule-cond-chip is-more" data-tip="${escHtml(legacy.join('\n'))}">+${legacy.length-2}</span>`;
+    return `<div class="rule-cond-list">${h}</div>`;
+  }
+  return `<div class="rule-cond-list"><span class="rule-cond-all">${icon('box')}全部产品</span></div>`;
+}
+function _ruleValidHtml(r){
+  const v=String(r.valid_until||'').trim();
+  if(!v)return '<span class="rule-valid-empty">长期</span>';
+  const today=new Date(Date.now()+8*3600*1000).toISOString().slice(0,10);
+  if(v.slice(0,10)<today)return `<span class="rule-valid is-expired" data-tip="有效期至 ${escHtml(v)}，已过期">已过期</span>`;
+  return `<span class="rule-valid" data-tip="有效期至 ${escHtml(v)}">至 ${escHtml(v)}</span>`;
+}
+function _rulePushSetCell(r,channels){
+  const digest={'weekly':'每周','monthly':'每月','quarterly':'每季'}[r.digest_mode]||'即时';
+  return `<div class="rule-pushset"><div class="rule-pushset-top"><span class="rule-digest-chip">${digest}</span>${_ruleValidHtml(r)}</div>${renderRuleTemplateSummary(r,channels)}</div>`;
+}
+function _renderRuleRows(list){
+  if(!list.length){
+    const hasAny=(window._ruleAll||[]).length>0;
+    if(!hasAny){
+      return `<tr><td class="empty" colspan="8">${emptyStateHtml('list','暂无订阅规则','创建订阅规则，把客户关注的产品/包类型与通知渠道关联起来','<button type="button" class="btn btn-xs btn-primary" data-on-click="openRModal">+ 创建规则</button>')}</td></tr>`;
+    }
+    return `<tr><td class="empty" colspan="8">${emptyStateHtml('search','没有匹配的订阅规则','试试调整筛选条件或搜索关键词','<button type="button" class="btn btn-xs btn-primary" data-on-click="ruleResetFilters">清除筛选</button>')}</td></tr>`;
+  }
+  return list.map(r=>{
+    const name=String(r.name||'').trim()||`规则 #${r.id}`;
+    const rb=r.notify_rollback!==0
+      ?`<span class="rule-rb" data-tip="升级包被撤回时也会发送通知">${icon('refresh')}</span>`:'';
+    return `<tr class="${r.enabled?'':'rule-row-off'}">
+      <td class="rule-status-cell" data-label="状态">${_ruleStatusCell(r)}</td>
+      <td class="rule-name-cell" data-label="规则"><div class="rule-name-line"><span class="rule-name-txt" data-tip="${escHtml(`ID #${r.id}\n${name}`)}">${escHtml(name)}</span>${rb}</div></td>
+      <td class="rule-cust-cell" data-label="客户 / 邮箱">${_ruleCustHtml(r)}</td>
+      <td class="rule-notify-cell" data-label="通知对象">${_notifyGroupsHtml(r)}</td>
+      <td class="rule-cond-cell" data-label="订阅条件">${_ruleCondHtml(r)}</td>
+      <td class="rule-hit-cell" data-label="命中 / 最近">${_rulePushCell(r.id)}</td>
+      <td class="rule-pushset-cell" data-label="推送与模板">${_rulePushSetCell(r,window._ruleChannels||[])}</td>
+      <td class="rule-ops-cell" data-label="操作"><div class="prod-ops">
+        <button type="button" class="prod-act-btn" data-on-click="openRModal" data-args='${_dataArgs(r.id)}' aria-label="编辑规则 ${escHtml(name)}" data-tip="编辑">${icon('edit')}</button>
+        <button type="button" class="prod-act-btn is-danger" data-on-click="delRule" data-args='${_dataArgs(r.id, name)}' aria-label="删除规则 ${escHtml(name)}" data-tip="删除">${icon('trash')}</button>
+      </div></td>
+    </tr>`;
+  }).join('');
+}
+function filterRules(){
+  const qEl=document.getElementById('rule-search');
+  if(qEl)window._ruleQuery=qEl.value||'';
+  const sortEl=document.getElementById('rule-sort');
+  if(sortEl)window._ruleSort=sortEl.value||'default';
+  const q=(window._ruleQuery||'').trim().toLowerCase();
+  const list0=(window._ruleAll||[]).filter(r=>_ruleMatchesFilter(r)&&_ruleMatchesQuery(r,q));
+  const list=_ruleSortList(list0.slice(),window._ruleSort);
+  const tbody=document.getElementById('rule-tbody');
+  if(tbody)tbody.innerHTML=_renderRuleRows(list);
+}
 // 首采护栏状态（由 subscriptions() 从 /settings/scheduler 刷新）
 let _subsNeedFirstCollect=false;
 let _subsCollectRunning=false;
@@ -1214,9 +1437,9 @@ function _attachAlertTitle(a){
     '邮件已自动降级为仅发下载链接；建议下调该规则的附件大小限制',
   ].join('\n');
 }
-// 通知对象列：同一收件人组可能绑定多个邮箱发件渠道（主备），合并为一行展示，
-// 避免看起来像重复推送；对端拒收过超限附件时追加告警提示。
-function _notifyGroupsHtml(rule){
+// 通知对象列：同一收件人组可能绑定多个邮箱发件渠道（主备），合并为一行展示；
+// 只显示渠道类型小标 + 收件人摘要，完整渠道/收件人/客户列表放 tooltip。
+function _ruleNotifyMerged(rule){
   const groups=(rule&&rule.notification_groups&&rule.notification_groups.length)
     ? rule.notification_groups
     : [{type_label:"",recipients:[],customer_name:"",attachment_max_mb:0}];
@@ -1229,30 +1452,44 @@ function _notifyGroupsHtml(rule){
     if(g.channel_name&&m.channels.indexOf(g.channel_name)<0)m.channels.push(g.channel_name);
     if(g.attachment_alert&&!m.alert)m.alert=g.attachment_alert;
   });
+  return merged;
+}
+function _notifyGroupsHtml(rule){
+  const raw=(rule&&Array.isArray(rule.notification_groups))?rule.notification_groups:[];
+  if(!raw.length)return '<span class="text-muted">—</span>';
+  const merged=_ruleNotifyMerged(rule);
+  if(!merged.length)return '<span class="text-muted">—</span>';
   return merged.map(m=>{
     const g=m.group;
-    const rc=(g.recipients&&g.recipients.length)?g.recipients.join(", "):"";
-    const custTag=g.customer_name?` (${escHtml(g.customer_name)})`:"";
-    const mb=g.attachment_max_mb>0?` <span class="text-muted">(${g.attachment_max_mb}MB)</span>`:"";
-    const multi=m.channels.length>1
-      ?` <span class="muted-11" data-tip="${escHtml(m.channels.join(' / '))}">主备 ${m.channels.length} 渠道</span>`
-      :"";
-    const alert=m.alert
-      ?` <span class="attach-limit-warn" data-tip="${escHtml(_attachAlertTitle(m.alert))}">⚠️ 附件限制过大</span>`
-      :"";
-    const titleParts=[g.type_label,...m.channels,...(g.recipients||[]),g.customer_name].filter(Boolean).join(" | ");
-    return `<div class="ellipsis" data-tip="${escHtml(titleParts)}">${chTypeChip(g.channel_type||'').replace(/企业微信/g,'企微')}${rc?escHtml(rc):`<span class="text-muted">—</span>`}${custTag}${mb}${multi}${alert}</div>`;
-  }).join("")||`<span class="text-muted">—</span>`;
+    const recips=g.recipients||[];
+    const rcTxt=recips.length?(recips.length>1?`${recips[0]} 等${recips.length}人`:recips[0]):'';
+    const mb=g.attachment_max_mb>0?`<span class="rule-notify-mb" data-tip="附件上限 ${g.attachment_max_mb} MB">${g.attachment_max_mb}MB</span>`:'';
+    const multi=m.channels.length>1?`<span class="rule-notify-more" data-tip="${escHtml(m.channels.join('\n'))}">主备${m.channels.length}</span>`:'';
+    const alert=m.alert?`<span class="rule-notify-alert" data-tip="${escHtml('附件限制过大\n'+_attachAlertTitle(m.alert))}" aria-label="附件限制过大">${icon('alert')}</span>`:'';
+    const tip=[
+      g.type_label||chTypeName(g.channel_type||''),
+      m.channels.length?`渠道: ${m.channels.join(' / ')}`:'',
+      recips.length?`收件人: ${recips.join(', ')}`:'',
+      g.customer_name?`客户: ${g.customer_name}`:'',
+      g.attachment_max_mb>0?`附件上限: ${g.attachment_max_mb} MB`:'',
+      m.alert?_attachAlertTitle(m.alert):'',
+    ].filter(Boolean).join('\n');
+    return `<div class="rule-notify-line" data-tip="${escHtml(tip)}"><span class="rule-notify-chip">${chTypeChip(g.channel_type||'')}</span>${rcTxt?`<span class="rule-notify-rc">${escHtml(rcTxt)}</span>`:'<span class="rule-notify-rc is-empty">—</span>'}${multi}${mb}${alert}</div>`;
+  }).join('');
 }
 function _rulePushCell(rid){
   if(_rulePushStats===null)return '<span class="disabled-11">—</span>';
-  const p=_rulePushStats[String(rid)];
-  if(!p||!p.packages)return '<span class="text-warn" data-tip="近30天没有匹配到推送包，可检查订阅条件、客户产品或规则有效期">未命中</span>';
-  const tip=[`近30天匹配 ${p.packages} 个包 / 投递 ${p.deliveries} 次`,
-    `成功 ${p.sent||0} · 失败 ${p.failed||0}`,
-    p.last_at?`最近命中 ${fmtTZ(p.last_at,true)}`:'',
+  const info=_ruleMatchInfo(rid);
+  if(!info){
+    const tip=['近30天没有匹配到推送包','可检查订阅条件、客户产品或规则有效期','点击查看推送历史'].join('\n');
+    return `<button type="button" class="rule-hit-btn" data-tip="${escHtml(tip)}" data-on-click="_gotoRuleHistoryDays" data-args='${_dataArgs(30,rid)}' aria-label="近30天未命中，查看该规则的推送历史"><span class="rule-hit-none">近30天未命中</span></button>`;
+  }
+  const age=_rulePushAge(info.lastAt);
+  const tip=[`近30天匹配 ${info.packages} 个包 / 投递 ${info.deliveries} 次`,
+    `成功 ${info.sent} · 失败 ${info.failed}`,
+    info.lastAt?`最近命中 ${fmtTZ(info.lastAt,true)}`:'',
     '点击查看推送历史'].filter(Boolean).join('\n');
-  return `<span class="pointer" data-tip="${escHtml(tip)}" data-on-click="_gotoRuleHistoryDays" data-args='${_dataArgs(30,rid)}'>${p.packages} 包 · ${_rulePushAge(p.last_at)}</span>`;
+  return `<button type="button" class="rule-hit-btn" data-tip="${escHtml(tip)}" data-on-click="_gotoRuleHistoryDays" data-args='${_dataArgs(30,rid)}' aria-label="近30天命中 ${info.packages} 个包，查看推送历史"><span class="rule-hit-pkg${info.failed>0?' is-warn':''}">${info.packages} 包</span><span class="rule-hit-age">${age||'—'}</span></button>`;
 }
 function _gotoRuleHistoryDays(days,rid){
   location.hash=`history?days=${days}&rule=${rid}`;
@@ -1719,7 +1956,7 @@ function removeCondPill(idx) {
 
 async function toggleRule(id){
   const r=await api('/subscriptions/'+id+'/toggle',{method:'POST'});
-  if(r.code===0){toast(r.data?.enabled?'已启用':'已停用');subscriptions();}else toast(r.message,'error');
+  if(r.code===0){toast(r.data?.enabled?'已启用':'已停用');subscriptions(true);}else toast(r.message,'error');
 }
 
 function addCond(p,v,t){
@@ -2359,7 +2596,7 @@ async function openRModal(id){
       <div class="mb8" id="winDaysRow"><label class="mr8">周几：</label><label class="mr10"><input type="checkbox" class="win-day" value="1">周一</label><label class="mr10"><input type="checkbox" class="win-day" value="2">周二</label><label class="mr10"><input type="checkbox" class="win-day" value="3">周三</label><label class="mr10"><input type="checkbox" class="win-day" value="4">周四</label><label class="mr10"><input type="checkbox" class="win-day" value="5">周五</label><label class="mr10"><input type="checkbox" class="win-day" value="6">周六</label><label><input type="checkbox" class="win-day" value="0">周日</label></div>
       <div><label class="mr8">时间段：</label><input class="w100" id="winStart" type="time" value="00:00"> ～ <input class="w100" id="winEnd" type="time" value="23:59"></div>
     </div>
-    <div class="mt10 pt8 border-top"><label class="chip-click nowrap"><input class="m0" type="checkbox" id="rnr"> 📢 包回退通知</label><div class="muted-11 mt2">升级包被撤回时也发送通知</div></div>
+    <div class="mt10 pt8 border-top"><label class="chip-click nowrap"><input class="m0" type="checkbox" id="rnr"> ${icon('refresh')} 包回退通知</label><div class="muted-11 mt2">升级包被撤回时也发送通知</div></div>
     </div></div>
 
     <div class="rstep hidden" data-step="4"><div class="form-section">
@@ -2702,5 +2939,8 @@ function validateRuleConf(){
     return;
   }
   let r=id?await api('/subscriptions/'+id,{method:'PUT',body:JSON.stringify(d)}):await api('/subscriptions',{method:'POST',body:JSON.stringify(d)});
-  if(r.code===0){toast('已保存');document.getElementById('rModalWrap')?.remove();subscriptions();}else toast(r.message,'error');
-}async function delRule(id){await confirmAct('删除此订阅规则？', async ()=>{const r=await api('/subscriptions/'+id,{method:'DELETE'});if(r.code===0){toast('已删除');subscriptions();}else toast(r.message,'error');}, 'trash', '删除', true, '', 'danger');}
+  if(r.code===0){toast('已保存');document.getElementById('rModalWrap')?.remove();subscriptions(true);}else toast(r.message,'error');
+}async function delRule(id, name){
+  const msg=name?`删除订阅规则「${escHtml(name)}」？`:'删除此订阅规则？';
+  await confirmAct(msg, async ()=>{const r=await api('/subscriptions/'+id,{method:'DELETE'});if(r.code===0){toast('已删除');subscriptions(true);}else toast(r.message,'error');}, 'trash', '删除', true, '', 'danger');
+}
