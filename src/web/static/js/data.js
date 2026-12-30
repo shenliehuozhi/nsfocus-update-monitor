@@ -37,14 +37,14 @@ function fmtTZ(t,full){
   return _fmtCST(ms, full);
 }
 
-// 渠道类型 chip:每种类型独立品牌色 + emoji,通知渠道表 / 订阅规则通知对象列共用
-// 配色:浅背景 + 深文字 + 1px 同色淡边框,跟现有 .badge-ok/.badge-blue 同款风格
+// 渠道类型 chip:统一中性灰胶囊 + 深灰字母圆,不占用红/绿/蓝/紫等语义色
+// 红色专用于告警(已过期/失效/条件失效/投递失败),避免正常渠道看起来像报错
 const CH_TYPE_STYLE = {
-  email:    {bg:'#fef2f2', fg:'#dc2626', border:'#fecaca', icon:'M'},
-  wecom:    {bg:'#ecfdf5', fg:'#0ca678', border:'#bbf7d0', icon:'CW'},
-  dingtalk: {bg:'#e6f0ff', fg:'#1d4ed8', border:'#bfdbfe', icon:'DT'},
-  feishu:   {bg:'#f5f3ff', fg:'#5b21b6', border:'#ddd6fe', icon:'FS'},
-  apprise:  {bg:'#f8fafc', fg:'#475569', border:'#e2e7ee', icon:'AP'},
+  email:    {icon:'M'},
+  wecom:    {icon:'GW'},
+  dingtalk: {icon:'DT'},
+  feishu:   {icon:'FS'},
+  apprise:  {icon:'AP'},
 };
 const CH_TYPE_CN = {email:'邮件',wecom:'企微',dingtalk:'钉钉',feishu:'飞书',apprise:'Apprise'};
 function chTypeName(type){return CH_TYPE_CN[type]||type||'';}

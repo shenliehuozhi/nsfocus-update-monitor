@@ -107,8 +107,9 @@ def test_rule_notify_column_is_summary_only():
 def test_rule_template_and_validity_merged():
     tpl = _tpl_source()
     assert 'rule-tpl-line' in tpl and 'rule-tpl-lines' in tpl
-    assert 'chTypeChip(chType)' in tpl
-    assert "chType==='email'?'':" in tpl
+    # 推送与模板列不再重复显示渠道类型胶囊,只留模板与「邮件 HTML」等中性文字
+    assert 'chTypeChip(chType)' not in tpl
+    assert 'info.html' in tpl
     assert 'rule-tpl-more' in tpl
     src = js_source()
     assert 'function _rulePushSetCell(r,channels)' in src

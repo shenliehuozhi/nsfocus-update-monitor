@@ -1103,10 +1103,10 @@ async function applyCustomerPaths(c){
 const PKG=[['sys','系统'],['rule','规则'],['nti','威胁情报'],['av','病毒库'],['apprule','应用规则'],['url','URL分类'],['wcs','恶意站点'],['judge','研判规则'],['geo','地理库'],['interface','接口'],['special','特殊'],['other','其他'],['merge','合并'],['client','客户端'],['av_stream','流式病毒库']];
 let PROD=[];
 const TPL_META={
-  full:{key:'A',name:'完整',bg:'var(--primary-light)',fg:'#1e40af'},
-  strip:{key:'B',name:'智能裁剪',bg:'var(--warn-light)',fg:'#92400e'},
-  brief:{key:'C',name:'极简',bg:'#fef9c3',fg:'#854d0e'},
-  feishu_full:{key:'D',name:'飞书全量',bg:'#f3e8ff',fg:'#6b21a8'},
+  full:{key:'A',name:'完整'},
+  strip:{key:'B',name:'智能裁剪'},
+  brief:{key:'C',name:'极简'},
+  feishu_full:{key:'D',name:'飞书全量'},
 };
 function tplBadgeHtml(tpl){
   const m=TPL_META[tpl]||TPL_META.full;
@@ -1144,9 +1144,9 @@ function renderRuleTemplateSummary(r,channels){
     const info=templateForRuleChannel(r,ch,channels);
     const chType=info.type||channel.type||ch.channel_type||'';
     const chName=channel.name||`渠道 #${cid}`;
-    const chip=chType?chTypeChip(chType):'';
-    const tplHtml=chType==='email'?'':`<span class="rule-tpl-name">${info.html}</span>`;
-    return `<div class="rule-tpl-line" data-tip="${escHtml(chName)} · ${escHtml(chTypeName(chType))}">${chip}${tplHtml}</div>`;
+    // 「通知对象」列已显示渠道类型,此处只留模板与中性文字,避免重复彩色胶囊
+    const tplHtml=info.html||`<span class="rule-tpl-name">${escHtml(chTypeName(chType))}</span>`;
+    return `<div class="rule-tpl-line" data-tip="${escHtml(chName)} · ${escHtml(chTypeName(chType))}">${tplHtml}</div>`;
   });
   const max=2;
   let html=lines.slice(0,max).join('');
