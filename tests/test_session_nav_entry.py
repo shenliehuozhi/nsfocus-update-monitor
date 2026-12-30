@@ -15,8 +15,10 @@ def _sessions_source() -> str:
 
 
 def test_nav_renamed_and_moved_next_to_data():
-    assert 'data-page="sessions">会话凭证' in INDEX
+    assert 'data-page="sessions">Session管理' in INDEX
     assert 'data-page="sessions">Session<' not in INDEX
+    assert '会话凭证' not in INDEX
+    assert '${icon(\'key\')}Session管理 ' in _sessions_source()
     assert 'id="nav-session-badge"' in INDEX
     pages = [line.split('data-page="')[1].split('"')[0] for line in INDEX.splitlines() if 'data-page="' in line]
     assert pages.index('sessions') == pages.index('data') + 1
@@ -45,11 +47,11 @@ def test_session_nav_badge_from_pool_status():
 
 def test_obs_session_card_direct_entry():
     fn = OBS[OBS.index('function _obsSessionCard(sess){'):OBS.index('function _obsCustomersCard(){')]
-    assert '🔑 会话凭证状态' in fn
+    assert '🔑 Session管理状态' in fn
     assert 'data-on-click="showPage"' in fn
     assert "${_dataArgs('sessions')}" in fn
     assert '>去处理</button>' in fn
-    assert '「会话凭证」页处理' not in fn
+    assert '会话凭证' not in fn
 
 
 def test_session_page_inline_legend_and_heartbeat_panel():

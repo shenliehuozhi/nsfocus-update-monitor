@@ -72,7 +72,7 @@ function updateNavPendingBadge(){
   }
 }
 
-// 顶部导航栏「会话凭证」异常角标：数据源 /api/sessions 的 pool_status。
+// 顶部导航栏「Session管理」异常角标：数据源 /api/sessions 的 pool_status。
 // 异常 = 已失效(status=expired) + 标记活跃但心跳过期/污染/错误；无可用采集凭证时用「!」提示。
 function updateSessionNavBadge(pool){
   if(!pool)return;
@@ -83,7 +83,7 @@ function updateSessionNavBadge(pool){
   if(badge){
     if(_sessionAlertCount){
       badge.textContent=String(_sessionAlertCount);
-      badge.setAttribute('data-tip', alert>0?`${alert} 个会话凭证失效或心跳异常，点击查看`:'没有可用的采集会话凭证，点击查看');
+      badge.setAttribute('data-tip', alert>0?`${alert} 个 Session 失效或心跳异常，点击查看`:'没有可用的采集 Session，点击查看');
       badge.classList.add('show');
     }else{
       badge.textContent='';
@@ -136,7 +136,7 @@ async function sessions(){
   }).join('');
   if(navStale(_seq))return;
   updateSessionNavBadge(pool);
-  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">${icon('key')}会话凭证 <span class="muted-12 fw400">活跃 ${pool.active}/${pool.total}${pool.active_but_expired?` <span class="text-danger">⚠️${pool.active_but_expired}个已过期</span>`:''}</span><button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openAddSesModal">+ 添加 Session</button></div><div class="card-bd">
+  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">${icon('key')}Session管理 <span class="muted-12 fw400">活跃 ${pool.active}/${pool.total}${pool.active_but_expired?` <span class="text-danger">⚠️${pool.active_but_expired}个已过期</span>`:''}</span><button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openAddSesModal">+ 添加 Session</button></div><div class="card-bd">
   <!-- 健康度概览：零值用中性色块，避免制造虚假告警 -->
   <div class="flex gap12 mb16">
     <div class="${pool.active?'stat-card-success':'stat-card-neutral'}">

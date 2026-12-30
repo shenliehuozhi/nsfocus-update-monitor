@@ -178,7 +178,7 @@ function _obsProductsCard(updates){
 
 function _obsSessionCard(sess){
   return `<div class="card">
-    <div class="card-hd">🔑 会话凭证状态
+    <div class="card-hd">🔑 Session管理状态
       <span class="obs-muted fs115 fw400">${sess.active || 0} / ${sess.total || 0} 活跃</span>
       <button class="btn btn-xs btn-outline ml-auto" data-on-click="showPage" data-args='${_dataArgs('sessions')}'>去处理</button>
     </div>
