@@ -2176,3 +2176,12 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
   .evt-tools-bar .btn,.evt-tools-bar .sel-sm{flex:0 0 auto}
   .evt-tools-bar .ml-auto{margin-left:0!important;width:100%}
 }
+/* 会话凭证页：页内状态释义与心跳历史展开面板 */
+.ses-legend{background:var(--gray-bg);border:1px solid var(--border);border-radius:8px;padding:9px 12px;margin-bottom:14px;font-size:11.5px;line-height:1.9;color:var(--muted)}
+.ses-legend b{color:var(--text);font-weight:600}
+.ses-legend .badge{margin:0 3px;padding:0 6px;font-size:10.5px}
+.ses-hb-panel{margin-top:14px;border:1px solid var(--border);border-radius:8px;background:var(--card);overflow:hidden}
+.ses-hb-hd{display:flex;align-items:center;gap:8px;padding:9px 12px;font-weight:600;font-size:12.5px;background:var(--gray-bg);border-bottom:1px solid var(--border)}
+.ses-hb-panel table{width:100%;border-collapse:collapse;font-size:12px}
+.ses-hb-panel th,.ses-hb-panel td{padding:7px 12px;text-align:left;border-bottom:1px solid var(--border)}
+.ses-hb-panel th{color:var(--muted);font-weight:600}

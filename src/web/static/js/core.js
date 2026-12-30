@@ -496,11 +496,12 @@ function showPage(n){
       if(p&&typeof p.catch==='function')p.catch(e=>_pageRenderError(n,e));
     }catch(e){_pageRenderError(n,e);}
   }
-  // 切页全局状态探针：采集进度 banner + pending disc 角标。
+  // 切页全局状态探针：采集进度 banner + pending disc 角标 + 会话凭证异常角标。
   // 连续切页 4s 内复用上次结果,减少冗余往返；采集/发现进行中则每次都查。
   const _navProbeNow=Date.now();
   if(!window._lastNavProbe||_navProbeNow-window._lastNavProbe>4000||_collectRunning||window._pendingDiscResult){
     window._lastNavProbe=_navProbeNow;
+    if(typeof refreshSessionNavBadge==='function')refreshSessionNavBadge();
     api('/system/collect/progress').then(pr=>{
       const p = pr?.data?.progress || {};
       if (p.phase && p.active) {
@@ -518,6 +519,13 @@ function showPage(n){
         // 正在发现中(后续会再写 _pendingDiscResult),保持现有状态
       }
     }).catch(()=>{});
+  }
+  // 会话凭证异常角标：不切页时也能及时发现心跳过期/污染
+  if(!window._sessionBadgeTimer){
+    window._sessionBadgeTimer=setInterval(()=>{
+      if(_authExpired){clearInterval(window._sessionBadgeTimer);window._sessionBadgeTimer=null;return;}
+      if(typeof refreshSessionNavBadge==='function')refreshSessionNavBadge();
+    },60000);
   }
 }
 

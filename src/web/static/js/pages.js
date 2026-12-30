@@ -57,18 +57,46 @@ function formatDiscPhase(state){
 // 顶部导航栏「产品管理」右侧的待确认角标
 // 单一数据源是 window._pendingDiscResult(_checkDiscBanner / products() / confirmDiscoverResult() 写)。
 // _pendingDiscStale 只用于决定弹窗文案,不影响角标显示 — 有 pending 就有角标。
+let _sessionAlertCount=0;
 function updateNavPendingBadge(){
   const badge=document.getElementById('nav-pending-badge');
   if(badge){
     if(window._pendingDiscResult){badge.classList.add('show');}
     else{badge.classList.remove('show');}
   }
-  // 2026-08-24: 移动端汉堡按钮上同步显示红点,nav 被折叠时也可见
+  // 移动端汉堡按钮同步红点：待确认发现结果或会话凭证异常任一存在即显示
   const tb=document.getElementById('nav-toggle-badge');
   if(tb){
-    if(window._pendingDiscResult){tb.classList.add('show');}
+    if(window._pendingDiscResult||_sessionAlertCount){tb.classList.add('show');}
     else{tb.classList.remove('show');}
   }
+}
+
+// 顶部导航栏「会话凭证」异常角标：数据源 /api/sessions 的 pool_status。
+// 异常 = 已失效(status=expired) + 标记活跃但心跳过期/污染/错误；无可用采集凭证时用「!」提示。
+function updateSessionNavBadge(pool){
+  if(!pool)return;
+  const alert=(pool.expired||0)+(pool.active_but_expired||0);
+  const noCollect=!pool.active_collect;
+  _sessionAlertCount=(alert>0||noCollect)?(alert>0?alert:'!'):0;
+  const badge=document.getElementById('nav-session-badge');
+  if(badge){
+    if(_sessionAlertCount){
+      badge.textContent=String(_sessionAlertCount);
+      badge.setAttribute('data-tip', alert>0?`${alert} 个会话凭证失效或心跳异常，点击查看`:'没有可用的采集会话凭证，点击查看');
+      badge.classList.add('show');
+    }else{
+      badge.textContent='';
+      badge.classList.remove('show');
+    }
+  }
+  updateNavPendingBadge();
+}
+async function refreshSessionNavBadge(){
+  try{
+    const r=await api('/sessions');
+    if(r.code===0)updateSessionNavBadge(r.data?.pool_status);
+  }catch(e){}
 }
 
 function toggleMobileNav(){
@@ -100,14 +128,15 @@ async function sessions(){
     let hbInfo='—';
     if(s.heartbeat_status){
       const hbColor=s.heartbeat_status==='正常'?'ok':s.heartbeat_status==='过期'?'err':'warn';
-      hbInfo=`<span class="badge badge-${hbColor} pointer" data-on-click="showHbHistory" data-args='${_dataArgs(s.id)}' data-tip="点击查看心跳历史">${s.heartbeat_status}</span>`;
+      hbInfo=`<span class="badge badge-${hbColor} pointer" data-on-click="showHbHistory" data-args='${_dataArgs(s.id)}' data-tip="点击在页内展开心跳历史">${s.heartbeat_status}</span>`;
     }
     let hbTime=s.last_heartbeat_at?fmtTZ(s.last_heartbeat_at,true):'—';
     const lastCollect=s.status==='active'&&s.purpose==='collect'&&pool.active_collect===1;
     return `<tr><td>${s.id}</td><td><span class="pointer" data-on-click="editSesType" data-args='${_dataArgs(s.id,s.purpose,s.collect_mode,lastCollect)}' data-tip="点击修改 Session 类型">${sesBadge(s.purpose,s.collect_mode)}</span></td><td><span class="badge badge-${s.status==='active'?'ok':s.status==='expired'?'err':'warn'}">${s.status==='active'?'活跃':s.status==='expired'?'失效':'未知'}</span></td><td>${hbInfo}</td><td>${hbTime}</td><td class="fs11">${s.heartbeat_count||0}次</td><td>${s.last_valid||'—'}</td><td>${s.expires_at||'—'}</td><td><button class="btn btn-xs btn-outline" data-on-click="validateSes" data-args='${_dataArgs(s.id)}'>验证</button> <button class="btn btn-soft-danger btn-xs" data-on-click="delSes" data-args='${_dataArgs(s.id,lastCollect)}'>删除</button></td></tr>`;
   }).join('');
   if(navStale(_seq))return;
-  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">${icon('key')}Session <span class="muted-12 fw400">活跃 ${pool.active}/${pool.total}${pool.active_but_expired?` <span class="text-danger">⚠️${pool.active_but_expired}个已过期</span>`:''}</span><button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openAddSesModal">+ 添加 Session</button></div><div class="card-bd">
+  updateSessionNavBadge(pool);
+  document.getElementById('app').innerHTML=`<div class="card"><div class="card-hd">${icon('key')}会话凭证 <span class="muted-12 fw400">活跃 ${pool.active}/${pool.total}${pool.active_but_expired?` <span class="text-danger">⚠️${pool.active_but_expired}个已过期</span>`:''}</span><button class="btn btn-primary ml-auto px5-14 fs12" data-on-click="openAddSesModal">+ 添加 Session</button></div><div class="card-bd">
   <!-- 健康度概览：零值用中性色块，避免制造虚假告警 -->
   <div class="flex gap12 mb16">
     <div class="${pool.active?'stat-card-success':'stat-card-neutral'}">
@@ -124,8 +153,10 @@ async function sessions(){
     </div>
   </div>
 
-  <div class="tbl-scroll"><table class="tbl-ses"><tr><th>ID</th><th>类型</th><th data-tip="活跃=可用且心跳正常 | 失效=已过期或被污染 | 未知=从未验证">状态 ↕</th><th data-tip="正常=心跳OK | 过期=302跳转/失效 | 污染=访问过虚拟化上传页面，上下文被Vm格式干扰 | 错误=网络问题">心跳 ↕</th><th>最近心跳</th><th>次数</th><th>最后有效</th><th>过期</th><th>操作</th></tr>${rows||`<tr><td colspan="9" class="empty">${emptyStateHtml('key','暂无 Session','Session 是访问绿盟升级站点的登录凭证，添加后才能采集升级包清单','<button class="btn btn-xs btn-primary" data-on-click="openAddSesModal">+ 添加 Session</button>')}</td></tr>`}</table></div></div></div>
-  <div id="hbModal"></div>`;}
+  <div class="ses-legend"><div><b>状态</b>：<span class="badge badge-ok">活跃</span> 可用且心跳正常 · <span class="badge badge-err">失效</span> 已过期或被污染 · <span class="badge badge-warn">未知</span> 从未验证</div><div><b>心跳</b>：<span class="badge badge-ok">正常</span> 心跳OK · <span class="badge badge-err">过期</span> 302跳转/凭证失效 · <span class="badge badge-warn">污染</span> 访问过虚拟化上传页面，上下文被Vm格式干扰 · <span class="badge badge-warn">错误</span> 网络问题</div></div>
+
+  <div class="tbl-scroll"><table class="tbl-ses"><tr><th>ID</th><th>类型</th><th>状态 ↕</th><th>心跳 ↕</th><th>最近心跳</th><th>次数</th><th>最后有效</th><th>过期</th><th>操作</th></tr>${rows||`<tr><td colspan="9" class="empty">${emptyStateHtml('key','暂无 Session','Session 是访问绿盟升级站点的登录凭证，添加后才能采集升级包清单','<button class="btn btn-xs btn-primary" data-on-click="openAddSesModal">+ 添加 Session</button>')}</td></tr>`}</table></div>
+  <div id="sesHbPanel"></div></div></div>`;}
 window._sesPurpose='collect';window._sesMode='standard';
 
 function _etPurposeChanged(el){
@@ -282,13 +313,12 @@ async function showHbHistory(sid){
     const label=labelMap[h.status]||h.status||'未知';
     return `<tr><td class="fs11">${fmtTZ(h.created_at,true)||h.created_at||''}</td><td><span class="badge badge-${stColor}">${label}</span></td><td>${h.latency_ms||0}ms</td><td class="fs11">${h.error_msg||h.error_message||'—'}</td></tr>`;
   }).join('');
-  document.getElementById('hbModal').innerHTML=`
-    <div class="overlay-998" data-on-click="_clearHtmlById" data-self data-args='${_dataArgs('hbModal')}'>
-      <div class="card modal-card-600" >
-        <div class="card-hd">💓 心跳历史 — Session #${sid} <button class="btn btn-xs btn-outline ml-auto" data-on-click="_clearHtmlById" data-args='${_dataArgs('hbModal')}'>关闭</button></div>
-        <div class="card-bd pt0"><table><tr><th>时间</th><th>状态</th><th>延迟</th><th>说明</th></tr>${rows||`<tr><td colspan="4" class="empty">${emptyStateHtml('activity','暂无心跳记录','点击 Session 列表的「验证」或执行定时心跳后，检测结果会显示在这里')}</td></tr>`}</table></div>
-      </div>
-    </div>`;
+  const panel=document.getElementById('sesHbPanel');
+  if(!panel)return;
+  panel.innerHTML=`<div class="ses-hb-panel">
+    <div class="ses-hb-hd">💓 心跳历史 — Session #${sid} <button class="btn btn-xs btn-outline ml-auto" data-on-click="_clearHtmlById" data-args='${_dataArgs('sesHbPanel')}'>收起</button></div>
+    <div class="tbl-scroll"><table><tr><th>时间</th><th>状态</th><th>延迟</th><th>说明</th></tr>${rows||`<tr><td colspan="4" class="empty">${emptyStateHtml('activity','暂无心跳记录','点击 Session 列表的「验证」或执行定时心跳后，检测结果会显示在这里')}</td></tr>`}</table></div>
+  </div>`;
 }
 
 // ── Channels ──

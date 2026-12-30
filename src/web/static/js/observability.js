@@ -178,8 +178,9 @@ function _obsProductsCard(updates){
 
 function _obsSessionCard(sess){
   return `<div class="card">
-    <div class="card-hd">🔑 Session 状态
-      <span class="obs-muted ml-auto fs115 fw400">${sess.active || 0} / ${sess.total || 0} 活跃</span>
+    <div class="card-hd">🔑 会话凭证状态
+      <span class="obs-muted fs115 fw400">${sess.active || 0} / ${sess.total || 0} 活跃</span>
+      <button class="btn btn-xs btn-outline ml-auto" data-on-click="showPage" data-args='${_dataArgs('sessions')}'>去处理</button>
     </div>
     <div class="card-bd">
       <div class="obs-kv">
@@ -189,7 +190,7 @@ function _obsSessionCard(sess){
         <span>心跳异常但仍标记活跃</span><b class="${sess.active_but_expired ? 'text-danger' : ''}">${sess.active_but_expired || 0}</b>
         <span>过期 / 未知</span><b>${sess.expired || 0} / ${sess.unknown || 0}</b>
       </div>
-      ${sess.collect_active ? '' : '<div class="obs-foot text-danger">⚠️ 没有可用的采集 Session，请到「Session」页处理。</div>'}
+      ${sess.collect_active ? '' : '<div class="obs-foot text-danger">⚠️ 没有可用的采集 Session，请点击右上角「去处理」更换或验证。</div>'}
     </div>
   </div>`;
 }
