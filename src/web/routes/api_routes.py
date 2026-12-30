@@ -74,16 +74,22 @@ def _normalize_vendor_base_payload(data: dict):
     return None
 
 
-def _normalize_api_allowlist_payload(data: dict):
-    """校验并规范化 API 访问来源白名单；保存新白名单时关闭旧版 localhost-only 开关。"""
-    if 'api_allowlist' not in data:
-        return None
-    from src.web.allowlist import parse_allowlist
-    items, err = parse_allowlist(str(data.get('api_allowlist') or ''))
-    if err:
-        return err
-    data['api_allowlist'] = ', '.join(items)
-    data['api_localhost_only'] = '0'
+def _normalize_web_allowlist_payload(data: dict):
+    """校验并规范化 Web 访问来源白名单；保存新配置时关闭旧版 API/本机开关。"""
+    if 'web_allowlist' in data or 'api_allowlist' in data:
+        from src.web.allowlist import parse_allowlist
+        raw = data.get('web_allowlist') if 'web_allowlist' in data else data.get('api_allowlist')
+        items, err = parse_allowlist(str(raw or ''))
+        if err:
+            return err
+        normalized = ', '.join(items)
+        data['web_allowlist'] = normalized
+        data['api_allowlist'] = normalized
+        data['api_localhost_only'] = '0'
+        data['api_allowlist_enabled'] = '0'
+    if 'web_allowlist_enabled' in data:
+        data['api_localhost_only'] = '0'
+        data['api_allowlist_enabled'] = '0'
     return None
 
 
@@ -1821,9 +1827,12 @@ def get_config():
     from src.models.database import query
     rows = query("SELECT key, value FROM system_settings ORDER BY key")
     config = {r['key']: r['value'] for r in rows}
-    # 兼容旧版「API 仅限本机」开关：未配置新键时按其状态展示
-    if 'api_allowlist_enabled' not in config:
-        config['api_allowlist_enabled'] = config.get('api_localhost_only', '0')
+    # 兼容旧版「API 仅限本机 / API 白名单」：未配置新键时按其状态与列表展示
+    if 'web_allowlist_enabled' not in config:
+        config['web_allowlist_enabled'] = config.get('api_allowlist_enabled', config.get('api_localhost_only', '0'))
+    if 'web_allowlist' not in config:
+        config['web_allowlist'] = config.get('api_allowlist', '')
+    config['current_remote_ip'] = request.remote_addr or ''
     # 站点域名始终返回当前生效值（未配置时展示默认域名 / 环境变量覆盖值）
     config['vendor_base_url'] = get_base_url()
     # 备份参数走钳制后的有效值，未设置时也能展示默认值；总占用按磁盘实时统计
@@ -1863,7 +1872,7 @@ def force_stop_and_save():
     err = _normalize_vendor_base_payload(data)
     if err:
         return jsonify({'code': 400, 'message': err}), 400
-    err = _normalize_api_allowlist_payload(data)
+    err = _normalize_web_allowlist_payload(data)
     if err:
         return jsonify({'code': 400, 'message': err}), 400
     old_vendor_base = get_base_url(force=True)
@@ -1919,7 +1928,7 @@ def update_config():
     err = _normalize_vendor_base_payload(data)
     if err:
         return jsonify({'code': 400, 'message': err}), 400
-    err = _normalize_api_allowlist_payload(data)
+    err = _normalize_web_allowlist_payload(data)
     if err:
         return jsonify({'code': 400, 'message': err}), 400
     old_vendor_base = get_base_url(force=True)

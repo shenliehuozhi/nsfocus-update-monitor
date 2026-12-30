@@ -184,17 +184,17 @@ function _toggleMaintenance(el){
   api('/settings/config',{method:'PUT',body:JSON.stringify({maintenance_mode:v})})
     .then(r=>toast(r.code===0?(v==='1'?'维护模式已开启':'维护模式已关闭'):'失败',r.code===0?'success':'error'));
 }
-async function _toggleApiAllowlist(el){
+async function _toggleWebAllowlist(el){
   const v=el.checked?'1':'0';
   const flag=el.closest('.cfg-flag');
-  const box=document.getElementById('api-allowlist-box');
+  const box=document.getElementById('web-allowlist-box');
   const apply=async()=>{
-    const r=await api('/settings/config',{method:'PUT',body:JSON.stringify({api_allowlist_enabled:v})});
+    const r=await api('/settings/config',{method:'PUT',body:JSON.stringify({web_allowlist_enabled:v})});
     if(r.code===0){
       el.checked=(v==='1');
       if(flag)flag.classList.toggle('is-on-danger',v==='1');
       if(box)box.classList.toggle('is-active',v==='1');
-      toast(v==='1'?'API 来源白名单已启用':'API 来源白名单已关闭');
+      toast(v==='1'?'Web 访问白名单已启用':'Web 访问白名单已关闭');
     }else{
       el.checked=(v==='0');
       toast(r.message||'保存失败','error');
@@ -202,15 +202,23 @@ async function _toggleApiAllowlist(el){
   };
   if(v==='1'){
     el.checked=false;
-    await confirmAct('确认启用「API 访问来源白名单」？\n\n仅下方列表中的 IP / CIDR 可调用 /api/*；留空则仅允许本机回环。校验 TCP 对端，请求头不可伪造。\n\n本机回环与已登录管理员的配置接口始终放行，不会自锁。', apply,'alert','确认启用',true,'','danger');
+    await confirmAct('确认启用「Web 访问来源白名单」？\n\n启用后页面、静态资源与全部接口都仅允许下方列表中的 IP / CIDR 访问；留空则仅允许本机回环。校验 TCP 对端，请求头不可伪造。\n\n本机回环（127.0.0.1 / ::1）始终放行，SSH 隧道管理通道不受影响；若误将自己排除，需从本机或白名单内 IP 进入系统配置页修改。Docker 部署请务必把网桥网关 IP 加入列表。', apply,'alert','确认启用',true,'','danger');
   }else await apply();
 }
-async function saveApiAllowlist(){
-  const el=document.getElementById('cfg-api-allowlist');
+async function saveWebAllowlist(){
+  const el=document.getElementById('cfg-web-allowlist');
   if(!el)return;
-  const r=await api('/settings/config',{method:'PUT',body:JSON.stringify({api_allowlist:el.value.trim()})});
+  const r=await api('/settings/config',{method:'PUT',body:JSON.stringify({web_allowlist:el.value.trim()})});
   if(r.code===0){el.value=el.value.trim();toast('白名单已应用');}
   else toast(r.message||'保存失败','error');
+}
+function fillCurrentRemoteIp(){
+  const ip=document.getElementById('web-allowlist-current')?.dataset.ip;
+  const el=document.getElementById('cfg-web-allowlist');
+  if(!ip||!el)return;
+  const items=el.value.split(/[,;\n]/).map(s=>s.trim()).filter(Boolean);
+  if(!items.includes(ip))items.push(ip);
+  el.value=items.join(', ');
 }
 
 async function clearAttachCache(){
@@ -271,17 +279,20 @@ async function settings(){
           <div class="cfg-flag-copy"><div class="cfg-flag-title">${icon('pause')}<span>维护模式</span></div><span class="cfg-flag-desc">开启后所有推送静默（采集照常），调试时避免误发通知</span></div>
           <label class="toggle-switch"><input type="checkbox" id="cfg-maintenance" ${cfg.maintenance_mode==='1'?'checked':''} data-on-change="_toggleMaintenance" data-args='${_dataArgs('$el')}'><span class="toggle-slider"></span></label>
         </div>
-        <div class="cfg-flag${cfg.api_allowlist_enabled==='1'?' is-on-danger':''}">
-          <div class="cfg-flag-copy"><div class="cfg-flag-title">${icon('key')}<span>API 访问来源白名单</span></div><span class="cfg-flag-desc">仅允许指定 IP / CIDR 调用 /api/*，本机回环始终放行</span></div>
-          <label class="toggle-switch"><input type="checkbox" id="cfg-apiallow" ${cfg.api_allowlist_enabled==='1'?'checked':''} data-on-change="_toggleApiAllowlist" data-args='${_dataArgs('$el')}'><span class="toggle-slider"></span></label>
+        <div class="cfg-flag${cfg.web_allowlist_enabled==='1'?' is-on-danger':''}">
+          <div class="cfg-flag-copy"><div class="cfg-flag-title">${icon('key')}<span>Web 访问来源白名单</span></div><span class="cfg-flag-desc">仅允许指定 IP / CIDR 访问页面与接口，本机回环始终放行</span></div>
+          <label class="toggle-switch"><input type="checkbox" id="cfg-weballow" ${cfg.web_allowlist_enabled==='1'?'checked':''} data-on-change="_toggleWebAllowlist" data-args='${_dataArgs('$el')}'><span class="toggle-slider"></span></label>
         </div>
       </div>
-      <div class="cfg-allowlist${cfg.api_allowlist_enabled==='1'?' is-active':''}" id="api-allowlist-box">
-        <div class="cfg-allowlist-hd">允许来源 <span class="cfg-hint">IP / CIDR，逗号或换行分隔；留空则仅本机</span></div>
-        <textarea id="cfg-api-allowlist" class="cfg-allowlist-input" rows="2" placeholder="例如：127.0.0.1, 10.0.0.0/8, 172.19.0.0/16">${escHtml(cfg.api_allowlist||'')}</textarea>
+      <div class="cfg-allowlist${cfg.web_allowlist_enabled==='1'?' is-active':''}" id="web-allowlist-box">
+        <div class="cfg-allowlist-hd">允许来源 <span class="cfg-hint">IP / CIDR，逗号或换行分隔；留空则仅本机可访问</span></div>
+        <textarea id="cfg-web-allowlist" class="cfg-allowlist-input" rows="2" placeholder="例如：10.0.0.0/8, 172.19.0.1, 203.0.113.5">${escHtml(cfg.web_allowlist||'')}</textarea>
         <div class="cfg-allowlist-ft">
-          <span class="cfg-hint">校验 TCP 对端，请求头不可伪造；本机回环与管理员配置接口始终放行</span>
-          <button class="btn btn-outline btn-xs shrink0" data-on-click="saveApiAllowlist">应用白名单</button>
+          <span class="cfg-hint" id="web-allowlist-current" data-ip="${escAttr(cfg.current_remote_ip||'')}">当前来源：${escHtml(cfg.current_remote_ip||'未知')} · 校验 TCP 对端，请求头不可伪造</span>
+          <span class="flex items-center gap8">
+            <button class="btn btn-outline btn-xs shrink0" data-on-click="fillCurrentRemoteIp">填入当前来源</button>
+            <button class="btn btn-outline btn-xs shrink0" data-on-click="saveWebAllowlist">应用白名单</button>
+          </span>
         </div>
       </div>
     </div>

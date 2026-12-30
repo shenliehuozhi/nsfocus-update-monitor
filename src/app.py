@@ -289,54 +289,56 @@ def report_local_access_error(ip: str, method: str, path: str, status: int) -> N
         pass
 
 
-def _is_admin_config_access() -> bool:
-    """校验当前请求是否来自已登录管理员，用于白名单自锁兜底。"""
-    from src.web.auth import request_token, decode_token, _csrf_ok, _SAFE_METHODS
-    token, source = request_token()
-    if not token:
-        return False
-    payload = decode_token(token)
-    if not payload:
-        return False
-    if source == 'cookie' and request.method not in _SAFE_METHODS and not _csrf_ok():
-        return False
-    from src.models.database import query
-    rows = query("SELECT is_admin FROM users WHERE id = ?", (payload.get('user_id'),))
-    return bool(rows) and bool(rows[0]['is_admin'])
+def _web_allowlist_403_html(remote: str) -> str:
+    """非白名单来源访问页面时返回自包含提示页（不依赖被拦截的静态资源）。"""
+    from html import escape
+    return (
+        '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<title>访问受限</title></head><body>'
+        '<h1>访问受限</h1>'
+        '<p>当前来源 IP 不在 Web 访问白名单内，无法访问本系统。</p>'
+        f'<p>当前来源：{escape(remote)}</p>'
+        '<p>请联系管理员在「系统配置 → Web 访问来源白名单」中添加该来源，或通过本机 / SSH 隧道访问。</p>'
+        '</body></html>'
+    )
 
 
-def api_allowlist_guard():
-    """启用 API 访问来源白名单时，仅放行 TCP 对端在白名单内的 /api/* 请求。
+def web_allowlist_guard():
+    """启用 Web 访问来源白名单时，仅放行 TCP 对端在白名单内的全部请求。
 
-    使用 request.remote_addr（TCP 连接对端），不受 Host / X-Forwarded-For 伪造影响。
-    本机回环与已登录管理员的配置接口始终放行，避免误配后把自己锁死。
+    覆盖页面 HTML、静态资源与 /api/*；使用 request.remote_addr（TCP 连接对端），
+    不受 Host / X-Forwarded-For 伪造影响。
+    本机回环始终放行，保证 systemd 本机与 SSH 隧道管理通道不会被锁死。
     """
-    if not request.path.startswith('/api/'):
-        return
     from src.models.database import query
     from src.web.allowlist import ip_allowed, is_loopback
     rows = query(
         "SELECT key, value FROM system_settings "
-        "WHERE key IN ('api_allowlist_enabled', 'api_localhost_only', 'api_allowlist')"
+        "WHERE key IN ('web_allowlist_enabled', 'api_allowlist_enabled', 'api_localhost_only', "
+        "'web_allowlist', 'api_allowlist')"
     )
     cfg = {r['key']: r['value'] for r in rows}
-    enabled = cfg.get('api_allowlist_enabled')
+    enabled = cfg.get('web_allowlist_enabled')
     if enabled is None:
-        enabled = cfg.get('api_localhost_only')  # 兼容旧版「API 仅限本机」开关
+        enabled = cfg.get('api_allowlist_enabled')
+    if enabled is None:
+        enabled = cfg.get('api_localhost_only')  # 兼容最初「API 仅限本机」开关
     if enabled != '1':
         return
     remote = request.remote_addr or ''
     if is_loopback(remote):
         return
-    # 防自锁：已登录管理员始终可访问配置接口调整白名单
-    if request.path == '/api/settings/config' and _is_admin_config_access():
+    raw = cfg.get('web_allowlist')
+    if raw is None:
+        raw = cfg.get('api_allowlist', '')
+    if ip_allowed(remote, raw):
         return
-    if not ip_allowed(remote, cfg.get('api_allowlist', '')):
+    msg = f'当前来源 {remote} 不在 Web 访问白名单内，请联系管理员添加'
+    if request.path.startswith('/api/'):
         from flask import jsonify
-        return jsonify({
-            'code': 40300,
-            'message': f'API 来源不在白名单内（当前来源 {remote}），请在系统配置中调整 API 访问来源白名单',
-        }), 403
+        return jsonify({'code': 40300, 'message': msg}), 403
+    return _web_allowlist_403_html(remote), 403, {'Content-Type': 'text/html; charset=utf-8'}
 
 
 def create_app(config_path=None):
@@ -475,7 +477,7 @@ def create_app(config_path=None):
     def _access_start():
         g._req_start = time.time()
 
-    app.before_request(api_allowlist_guard)
+    app.before_request(web_allowlist_guard)
 
     @app.after_request
     def _access_log(response):

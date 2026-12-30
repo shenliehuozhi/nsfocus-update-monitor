@@ -44,8 +44,9 @@ def test_settings_replaces_emoji_and_repeats_no_save_hint():
         assert emoji not in fn, emoji
     assert '<span class="ml-auto fw400 fs115 text-muted">保存后生效</span>' not in fn
     assert fn.count('保存后生效') <= 1
-    assert '${icon(\'key\')}<span>API 访问来源白名单</span>' in fn
+    assert '${icon(\'key\')}<span>Web 访问来源白名单</span>' in fn
     assert 'API 仅限本机' not in fn
+    assert 'API 访问来源白名单' not in fn
     assert '${icon(\'pause\')}<span>维护模式</span>' in fn
     assert '${icon(\'edit\')} 编辑' in fn
     assert 'symbol id="i-eye"' in INDEX and 'symbol id="i-expand"' in INDEX
@@ -73,17 +74,21 @@ def test_settings_hides_external_observability_section():
     assert '.obs-code' not in CSS
 
 
-def test_settings_api_allowlist_ui():
+def test_settings_web_allowlist_ui():
     fn = _settings_source()
     src = js_source()
-    assert 'id="cfg-apiallow"' in fn
-    assert 'data-on-change="_toggleApiAllowlist"' in fn
-    assert 'id="api-allowlist-box"' in fn
-    assert 'id="cfg-api-allowlist"' in fn
-    assert 'data-on-click="saveApiAllowlist"' in fn
-    assert 'async function _toggleApiAllowlist(el){' in src
-    assert 'async function saveApiAllowlist(){' in src
-    assert '_toggleApiLocal' not in src
+    assert 'id="cfg-weballow"' in fn
+    assert 'data-on-change="_toggleWebAllowlist"' in fn
+    assert 'id="web-allowlist-box"' in fn
+    assert 'id="cfg-web-allowlist"' in fn
+    assert 'data-on-click="saveWebAllowlist"' in fn
+    assert 'data-on-click="fillCurrentRemoteIp"' in fn
+    assert 'current_remote_ip' in fn
+    assert 'async function _toggleWebAllowlist(el){' in src
+    assert 'async function saveWebAllowlist(){' in src
+    assert 'function fillCurrentRemoteIp(){' in src
+    assert '_toggleApiAllowlist' not in src
     assert 'api_localhost_only:' not in src
     assert '.cfg-allowlist{' in CSS
-    assert '本机回环与管理员配置接口始终放行' in fn
+    assert '本机回环始终放行' in fn
+    assert '页面、静态资源与全部接口' in src
