@@ -362,18 +362,17 @@ function startBanCountdown(seconds){
 }
 
 async function resendTargeted(sid,cid,custid,btn){
-  await confirmAct('确认重新推送到该客户？', async ()=>{
-    // 推送期间:当前按钮变 "⏳ 推送中..." 并 disable;同 snap 其他按钮变灰色 disable
-    // 但保留 "📤 重推" 文本,避免让用户以为那几行也在被推送
+  await confirmAct('确认重新推送该投递？', async ()=>{
+    // 推送期间禁用同一包的所有重推按钮；当前按钮显示旋转进度，其余仅置灰
     // 用 [data-resend-sid] 属性选,history() 重渲染后属性消失 → finally 兜底
     const btns = document.querySelectorAll(`button[data-resend-sid="${sid}"]`);
     btns.forEach(b => {
       b.disabled = true;
       if (b === btn) {
-        b.textContent = '⏳ 推送中...';
+        b.classList.add('is-busy');
+        b.innerHTML = icon('refresh');
       } else {
         b.classList.add('btn-locked');
-        // 保留原 textContent ("📤 重推"),不改
       }
     });
     try {
@@ -385,8 +384,8 @@ async function resendTargeted(sid,cid,custid,btn){
       // history() 重渲染后原按钮对象已失效,query 重新选
       document.querySelectorAll(`button[data-resend-sid="${sid}"]`).forEach(b => {
         b.disabled = false;
-        b.textContent = '📤 重推';
-        b.classList.remove('btn-locked');
+        b.classList.remove('btn-locked','is-busy');
+        b.innerHTML = icon('refresh');
       });
     }
   }, 'send', '确认推送');

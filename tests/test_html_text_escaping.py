@@ -31,6 +31,7 @@ SAFE_WRAPPERS = (
     '_opt(', 'esc(', 'fmtTZ(', 'typeCN(', 'chTypeChip(',
     'getTplOptsForChannel(',  # 只输出静态 <option> 标记
     '_dataArgs(',  # escHtml(JSON.stringify(args))，用于 data-args 属性
+    '_histUrgencyBadge(',  # 内部已对 urgency 做 escHtml
 )
 SAFE_DERIVED = ('===', '!==', '.length')
 

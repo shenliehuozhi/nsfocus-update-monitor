@@ -2019,3 +2019,134 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
   .rule-cond-chip{max-width:100%}
   .rule-hit-btn{white-space:normal}
 }
+
+/* ── 推送历史页改版 2026-12-30：工具条统一、同包投递合并、单行截断与状态徽标 ── */
+.hist-card .card-hd{gap:8px}
+.hist-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--border)}
+.hist-tabs{display:inline-flex;align-items:center;gap:2px;padding:3px;border:1px solid var(--border);border-radius:10px;background:var(--gray-bg)}
+.hist-toolbar-right{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hist-clear-btn{color:var(--danger-text);border-color:var(--danger-border)}
+.hist-clear-btn:hover{background:var(--danger-light);border-color:var(--danger)}
+.hist-clear-btn .ico{width:13px;height:13px}
+.hist-wrap{max-height:calc(100vh - 272px);overflow:auto;border:0;border-radius:0}
+.hist-tbl{table-layout:fixed;min-width:1320px;margin:0}
+.hist-tbl thead th{white-space:nowrap;padding-left:10px;padding-right:10px}
+.hist-tbl td{vertical-align:middle;padding:8px 10px;line-height:1.5}
+.hist-tbl td[rowspan]{vertical-align:top;padding-top:10px}
+.hist-tbl .w64{width:64px}.hist-tbl .w80{width:80px}.hist-tbl .w88{width:88px}
+.hist-tbl .w96{width:96px}.hist-tbl .w132{width:132px}.hist-tbl .w152{width:152px}.hist-tbl .w160{width:160px}.hist-tbl .w178{width:178px}
+.hist-time{white-space:nowrap;font-family:monospace;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.hist-ell{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--text)}
+.hist-ell.is-empty{opacity:.55}
+.hist-file-txt{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:monospace;font-size:11.5px;color:var(--muted)}
+.hist-urg{display:inline-flex;align-items:center;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600;line-height:1.6;white-space:nowrap}
+.hist-urg.is-normal{background:var(--gray-bg);color:var(--muted)}
+.hist-urg.is-high{background:var(--warn-light);color:var(--warn-text)}
+.hist-urg.is-crit{background:var(--danger-light);color:var(--danger-text)}
+.hist-channel{display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:100%}
+.hist-channel .ch-type-chip{flex:0 0 auto;padding:0 6px 0 3px;font-size:10.5px;line-height:1.6}
+.hist-channel-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;color:var(--text)}
+.hist-rcpt-cell .hist-ell{font-size:11.5px;color:var(--muted)}
+.hist-status{display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:600;line-height:1.6;white-space:nowrap}
+.hist-status-dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex:0 0 auto}
+.hist-status.is-ok{background:var(--success-light);color:var(--success-text)}
+.hist-status.is-err{background:var(--danger-light);color:var(--danger-text)}
+.hist-status.is-muted{background:var(--gray-bg);color:var(--muted)}
+.hist-att{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;vertical-align:middle;margin-left:3px}
+.hist-att .ico{width:11px;height:11px}
+.hist-att.is-ok{background:var(--success-light);color:var(--success-text)}
+.hist-att.is-warn{background:var(--warn-light);color:var(--warn-text)}
+.hist-op-cell{text-align:center}
+.prod-act-btn.is-busy .ico{animation:histSpin .8s linear infinite}
+@keyframes histSpin{to{transform:rotate(360deg)}}
+.hist-pager{position:sticky;bottom:0;background:var(--card);z-index:2}
+
+/* ── 系统配置页改版 2026-12-30：两列顺序布局、sticky 保存条、行式开关与状态标签 ── */
+.settings-card .card-hd{gap:10px}
+.settings-hd-note{font-size:11.5px;color:var(--muted);font-weight:400}
+.card-hd.settings-hd{position:static;z-index:auto}
+.settings-save-bar{position:sticky;top:58px;z-index:25;display:flex;align-items:center;gap:10px;padding:10px 16px;background:var(--card);border-bottom:1px solid var(--border);box-shadow:0 2px 8px rgba(15,23,42,.04)}
+.settings-save-bar.is-dirty{background:var(--warn-light);border-bottom-color:var(--warn-light)}
+.settings-save-state{font-size:12px;color:var(--muted)}
+.settings-save-state.is-dirty{color:var(--warn-text);font-weight:600}
+.settings-save-state.is-saved{color:var(--success-text)}
+.settings-save-bar .btn .ico{width:14px;height:14px}
+.cfg-grid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start;column-count:auto}
+.cfg-grid>.cfg-col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.cfg-grid .cfg-section{display:block;width:auto;margin:0;padding:0 16px 14px;background:var(--card);border:1px solid var(--border);border-radius:10px;box-shadow:0 1px 3px rgba(15,23,42,.04);break-inside:auto}
+.cfg-grid .cfg-section-hd{font-size:13px;font-weight:600;color:var(--text);display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.cfg-grid .cfg-section-hd>.ico{width:15px;height:15px;color:var(--primary-text);flex:0 0 auto}
+.cfg-effect.is-muted-eff{background:var(--gray-bg);color:var(--muted);font-weight:500}
+.cfg-flag{justify-content:space-between;gap:12px}
+.cfg-flag-copy{flex:1;min-width:0}
+.cfg-flag-title{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--text)}
+.cfg-flag-title .ico{width:14px;height:14px;color:var(--muted);flex:0 0 auto}
+.cfg-flag.is-on-warn .cfg-flag-title .ico{color:var(--warn-text)}
+.cfg-flag.is-on-danger .cfg-flag-title .ico{color:var(--danger)}
+.cfg-flag-desc{display:block;font-size:11.5px;line-height:1.5;margin-top:2px}
+.cfg-flag .toggle-switch{flex:0 0 auto}
+.cfg-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:12px;grid-template-columns:none}
+.cfg-toggle-copy{flex:1;min-width:0}
+.cfg-toggle-title{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--text)}
+.cfg-toggle-row .toggle-switch{flex:0 0 auto}
+.cfg-stats{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.cfg-stat{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border:1px solid var(--border);border-radius:999px;background:var(--gray-bg);color:var(--muted);font-size:11px;line-height:1.6}
+.cfg-stat b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.cfg-stat.is-warn{background:var(--warn-light);border-color:var(--warn-light);color:var(--warn-text)}
+.cfg-stat.is-warn b{color:var(--warn-text)}
+.cfg-section-sub .ico,.cfg-hint .ico,.obs-alert .ico{width:13px;height:13px;vertical-align:-2px;margin-right:3px}
+.cfg-grid .cfg-section-hd .toggle-switch{flex:0 0 auto}
+@media (max-width:900px){.cfg-grid{grid-template-columns:1fr}}
+
+/* ── 事件与日志页改版 2026-12-30：状态/操作拆分、展开箭头、tab 与紧凑徽标 ── */
+.evt-bar{background:var(--card)}
+.evt-tabs{display:flex;align-items:center;gap:3px;padding:8px 14px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.evt-tools-bar{background:var(--gray-bg);gap:8px}
+.evt-search-wrap{width:210px}
+.evt-search-wrap .prod-search{width:168px}
+.evt-icon-btn{width:28px;padding:0;justify-content:center}
+.evt-icon-btn .ico{width:14px;height:14px}
+.evt-tools-bar .btn .ico{width:13px;height:13px;vertical-align:-2px;margin-right:3px}
+.evt-modal-title{display:inline-flex;align-items:center;gap:6px;color:var(--danger-text)}
+.evt-modal-title .ico{width:16px;height:16px}
+.evt-note[data-tip]{cursor:help;border-bottom:1px dashed var(--border)}
+.tbl-scroll>table.evt-table,.evt-table{width:100%;border-collapse:collapse;table-layout:fixed;min-width:1180px}
+.evt-table th{padding:8px 10px;white-space:nowrap;text-align:left;color:var(--muted);font-weight:600;font-size:12px;background:var(--gray-bg);border-bottom:1px solid var(--border)}
+.evt-table .ta-right{text-align:right}
+.evt-table td{padding:7px 10px;vertical-align:middle}
+.evt-row:hover td{background:var(--gray-bg)}
+.evt-row.is-open td{background:var(--gray-bg)}
+.evt-row .evt-chevron{display:inline-flex;align-items:center;color:var(--muted);margin-right:5px;vertical-align:-2px}
+.evt-row .evt-chevron .ico{width:12px;height:12px;transition:transform .12s ease}
+.evt-row.is-open .evt-chevron .ico{transform:rotate(90deg);color:var(--primary-text)}
+.evt-title-cell{min-width:0}
+.evt-title-inner{display:flex;align-items:center;gap:4px;min-width:0}
+.evt-title-txt{font-size:12px;font-weight:500;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.evt-ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.sev-pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-weight:600;font-size:11px;white-space:nowrap}
+.sev-dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex:0 0 auto}
+.evt-type-chip{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;background:var(--gray-bg);color:var(--muted);font-size:11px;line-height:1.6;white-space:nowrap}
+.evt-type-chip.is-alert{background:var(--warn-light);color:var(--warn-text)}
+.evt-state{display:inline-flex;align-items:center;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600;line-height:1.6;white-space:nowrap}
+.evt-state.is-unread{background:var(--danger-light);color:var(--danger-text)}
+.evt-state.is-acked{background:var(--gray-bg);color:var(--muted)}
+.evt-state.is-resolved{background:var(--primary-light);color:var(--primary-text)}
+.evt-op-cell{text-align:right;white-space:nowrap}
+.evt-op-cell .prod-ops{justify-content:flex-end}
+.evt-detail-row td,
+.detail-row.evt-detail-row td{background:var(--gray-bg)!important;border-left:3px solid var(--primary-light);padding:12px 16px!important;font-size:12px;line-height:1.6;border-bottom:1px solid var(--border)}
+.evt-detail-row .log-panel-tall{background:var(--card);border:1px solid var(--border)}
+.evt-confirm-ico{display:inline-flex;align-items:center;color:var(--success-text)}
+.evt-confirm-ico .ico{width:18px;height:18px}
+.evt-err-ico{display:inline-flex;color:var(--danger)}
+.evt-err-ico .ico{width:13px;height:13px}
+@media (max-width:768px){
+  .hist-toolbar-right{margin-left:0;width:100%}
+  .hist-toolbar .sel-sm,.hist-toolbar-right .sel-sm{flex:1 1 140px;max-width:none}
+  .hist-wrap{max-height:62vh}
+  .tbl-scroll>table.hist-tbl{min-width:1220px}
+  .evt-search-wrap{width:100%}
+  .evt-search-wrap .prod-search{width:100%}
+  .evt-tools-bar .btn,.evt-tools-bar .sel-sm{flex:0 0 auto}
+  .evt-tools-bar .ml-auto{margin-left:0!important;width:100%}
+}

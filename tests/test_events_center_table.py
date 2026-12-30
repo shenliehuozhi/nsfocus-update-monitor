@@ -77,9 +77,11 @@ def test_events_page_and_dashboard_modal_share_filters():
 def test_state_filter_and_resolve_actions():
     source = js_source()
     assert 'id="${scope}State"' in source
-    assert '<option value="open">未读</option>' in source
-    assert '<option value="acked">已读未解决</option>' in source
-    assert '<option value="resolved">已解决</option>' in source
+    # 状态筛选改为与产品/客户一致的 tab，隐藏 select 保留供原有逻辑同步
+    assert "['open', '未读'" in source
+    assert "['acked', '已读未解决'" in source
+    assert "['resolved', '已解决'" in source
+    assert 'id="${scope}Tabs"' in source
     assert 'stateFilter' in source
     assert 'function eventsResolveCurrent(scope)' in source
     assert '/system/events/resolve-all' in source

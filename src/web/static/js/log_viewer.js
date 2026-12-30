@@ -536,7 +536,7 @@ function _syncLogToolbar(){
     const formattable = _logSupportsFormat(_logFile);
     viewBtn.classList.toggle('hidden', !(structured || formattable));
     if(structured){
-      viewBtn.textContent = _logViewMode === 'text' ? '📄 文本视图' : '⊞ 表格视图';
+      viewBtn.innerHTML = icon(_logViewMode === 'text' ? 'file' : 'list') + (_logViewMode === 'text' ? ' 文本视图' : ' 表格视图');
       viewBtn.title = '点击切换 文本 / 表格 视图';
     }else{
       viewBtn.textContent = _logViewMode === 'text' ? '📄 原文视图' : '✨ 格式化视图';
@@ -544,7 +544,7 @@ function _syncLogToolbar(){
     }
   }
   const wrapBtn = document.getElementById('logWrapBtn');
-  if(wrapBtn) wrapBtn.textContent = _logNoWrap ? '↩ 自动换行：关' : '↩ 自动换行：开';
+  if(wrapBtn) wrapBtn.innerHTML = icon('refresh') + (_logNoWrap ? ' 自动换行：关' : ' 自动换行：开');
 }
 function _logLastTsOf(lines){
   for(let i = (lines || []).length - 1; i >= 0; i--){
@@ -601,7 +601,7 @@ async function logs(){
     <div class="card">
       <div class="card-hd">${icon('file')}事件与日志
         <span class="ml8 muted-11-400" id="eventsPageCount"></span>
-        <span class="muted-12 fw400" id="logsEventsNote">未读口径：CRITICAL / ERROR / WARNING</span>
+        <span class="muted-12 fw400 evt-note" id="logsEventsNote" data-tip="未读指未确认且未解决的事件；CRITICAL / ERROR / WARNING 会显示左侧色条提醒">未读 = 未确认且未解决</span>
         <div class="seg ml-auto" role="tablist">
           <button class="seg-btn-active" id="logsTabEvents" data-on-click="logsSwitchTab" data-args='${_dataArgs("events")}'>事件与告警</button>
           <button class="tab-flat" id="logsTabSys" data-on-click="logsSwitchTab" data-args='${_dataArgs("syslog")}'>系统日志</button>
@@ -611,24 +611,21 @@ async function logs(){
       <div id="logsPaneSys" class="hidden">
         <div class="log-view-panel" id="logsSysPanel">
           <div class="evt-tools-bar log-toolbar-main">
-            <span class="text-muted">文件</span>
-            <select id="logFile" class="sel-sm dd" data-on-change="logFileChanged">${fOpts}</select>
-            <span class="text-muted">级别</span>
-            <select id="logLevel" class="sel-sm dd" data-on-change="logFilterChanged"><option value="" selected>全部</option><option value="DEBUG">DEBUG</option><option value="INFO">INFO</option><option value="WARNING">WARNING</option><option value="ERROR">ERROR</option></select>
-            <span class="text-muted">行数</span>
-            <select id="logLines" class="sel-sm dd" data-on-change="logFilterChanged"><option value="100">100</option><option value="200" selected>200</option><option value="500">500</option><option value="1000">1000</option><option value="2000">2000</option></select>
+            <select id="logFile" class="sel-sm dd" data-on-change="logFileChanged" data-tip="日志文件" aria-label="日志文件">${fOpts}</select>
+            <select id="logLevel" class="sel-sm dd" data-on-change="logFilterChanged" data-tip="日志级别" aria-label="日志级别"><option value="" selected>全部级别</option><option value="DEBUG">DEBUG</option><option value="INFO">INFO</option><option value="WARNING">WARNING</option><option value="ERROR">ERROR</option></select>
+            <select id="logLines" class="sel-sm dd" data-on-change="logFilterChanged" data-tip="显示行数" aria-label="显示行数"><option value="100">100 行</option><option value="200" selected>200 行</option><option value="500">500 行</option><option value="1000">1000 行</option><option value="2000">2000 行</option></select>
             <input id="logSearch" class="input-sm log-search-input" placeholder="搜索关键字..." data-on-keydown="logSearchNow" data-key="Enter">
             <input id="logExclude" class="input-sm log-search-input" placeholder="排除词..." data-on-keydown="logSearchNow" data-key="Enter">
             <button class="btn btn-xs btn-primary" data-on-click="logSearchNow">查询</button>
             <button class="btn btn-xs btn-outline" id="logAutoBtn" data-on-click="toggleAutoRefresh">自动刷新</button>
           </div>
           <div class="log-subbar">
-            <button id="logViewBtn" class="btn btn-xs btn-outline" data-on-click="logToggleView">⊞ 表格视图</button>
-            <button class="btn btn-xs btn-outline" data-on-click="logDownload" data-args='[1]' data-tip="下载当前筛选条件下的日志（自动脱敏）">⬇ 下载当前视图</button>
-            <button class="btn btn-xs btn-outline" data-on-click="logDownload" data-args='[0]' data-tip="下载完整日志文件（自动脱敏）">⬇ 下载完整文件</button>
-            <button class="btn btn-xs btn-outline" data-on-click="logCopyView">📋 复制当前视图</button>
-            <button id="logFsBtn" class="btn btn-xs btn-outline" data-on-click="logToggleFullscreen">⛶ 全屏</button>
-            <button id="logWrapBtn" class="btn btn-xs btn-outline" data-on-click="logToggleWrap">↩ 自动换行：开</button>
+            <button id="logViewBtn" class="btn btn-xs btn-outline" data-on-click="logToggleView">${icon('list')} 表格视图</button>
+            <button class="btn btn-xs btn-outline" data-on-click="logDownload" data-args='[1]' data-tip="下载当前筛选条件下的日志（自动脱敏）">${icon('download')} 当前视图</button>
+            <button class="btn btn-xs btn-outline" data-on-click="logDownload" data-args='[0]' data-tip="下载完整日志文件（自动脱敏）">${icon('download')} 完整文件</button>
+            <button class="btn btn-xs btn-outline" data-on-click="logCopyView">${icon('copy')} 复制视图</button>
+            <button id="logFsBtn" class="btn btn-xs btn-outline" data-on-click="logToggleFullscreen">${icon('expand')} 全屏</button>
+            <button id="logWrapBtn" class="btn btn-xs btn-outline" data-on-click="logToggleWrap">${icon('refresh')} 自动换行：开</button>
             <button class="btn btn-xs btn-outline" data-on-click="logFont" data-args='[-1]' data-tip="减小字号">A-</button>
             <button class="btn btn-xs btn-outline" data-on-click="logFont" data-args='[1]' data-tip="增大字号">A+</button>
             <span class="ml-auto muted-12 fw400 log-debug-state">当前级别: <span class="badge badge-${curLevel === 'DEBUG' ? 'warn' : 'ok'}" id="logLevelBadge">${curLevel}</span>
