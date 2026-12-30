@@ -17,6 +17,7 @@ def register_routes(app: Flask):
     )
     from src.web.routes.system_routes import bp as bp_system
     from src.web.routes.diff_routes import bp_diff
+    from src.web.routes.rsas_routes import bp_rsas
     from src.web.routes.metrics_routes import bp as bp_metrics
     from src.web.routes.cve_routes import bp as bp_cve
 
@@ -33,6 +34,7 @@ def register_routes(app: Flask):
     app.register_blueprint(bp_snap)
     app.register_blueprint(bp_system)
     app.register_blueprint(bp_diff)
+    app.register_blueprint(bp_rsas)
     app.register_blueprint(bp_metrics)
     app.register_blueprint(bp_cve)
 

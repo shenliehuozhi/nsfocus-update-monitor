@@ -28,6 +28,13 @@ async function toolsPage(){
             <span class="tool-tag">CVE · 防护规则库</span>
             <div class="tool-cta">进入工具 ${icon('arrow')}</div>
           </div>
+          <div class="tool-card" data-on-click="toolRsasDownloadOpen">
+            <div class="tool-ico">${icon('download')}</div>
+            <div class="tool-title">RSAS 漏洞库下载</div>
+            <div class="tool-desc">选择 RSAS 产品路径 (系统插件 / Web 插件 / 系统升级包等), 一次获取该路径全部升级包的下载链接, 自动标明合集包与增量包, 支持勾选后批量下载或导出 CSV。</div>
+            <span class="tool-tag">RSAS · 升级包下载</span>
+            <div class="tool-cta">进入工具 ${icon('arrow')}</div>
+          </div>
         </div>
       </div>
     </div>
@@ -103,8 +110,8 @@ async function _toolDiffOpenImpl(title, placeholder, expectedKind){
       </div>
       <div class="card-bd">
         <div class="rd-toolbar">
-          <button class="btn btn-outline" id="rdPickerBtn" data-on-click="toolDiffOpenPicker" data-args='${_dataArgs(expectedKind)}' data-tip="从已有产品目录选择路径, 自动填 URL">${icon('folder')} 选择产品路径</button>
           <input type="text" id="rdUrl" placeholder="${placeholder}" data-tip="可手动编辑 URL,或点「选择产品路径」自动填充">
+          <button class="btn btn-outline" id="rdPickerBtn" data-on-click="toolDiffOpenPicker" data-args='${_dataArgs(expectedKind)}' data-tip="从已有产品目录选择路径, 自动填 URL">${icon('folder')} 选择产品路径</button>
           <button class="btn btn-primary" id="rdFetchBtn" data-on-click="rdFetch" data-args='${_dataArgs(false)}'>${icon('zap')} 提取规则信息</button>
           <button class="btn btn-outline btn-sm" id="rdForceBtn" data-on-click="rdFetch" data-args='${_dataArgs(true)}' data-tip="跳过本地缓存, 重新从 vendor portal 拉取">${icon('refresh')} 强制刷新</button>
           <span class="rd-status" id="rdStatus"></span>
@@ -1384,4 +1391,446 @@ function tcsExportCsv(){
   document.body.appendChild(a); a.click(); a.remove();
   URL.revokeObjectURL(a.href);
   rdToast('已导出 CSV', 'success', 2500);
+}
+
+// ── RSAS 漏洞库下载：按产品路径批量获取全部升级包下载链接 ──
+const _RSAS_WHITELIST = new Set(['远程安全评估系统(RSAS)', '绿盟远程安全评估管理系统(RSASM)']);
+const _RSAS_KIND_META = {
+  bundle: {label: '合集包', cls: 'rsas-kind-bundle'},
+  incremental: {label: '增量包', cls: 'rsas-kind-inc'},
+  full: {label: '全量包', cls: 'rsas-kind-full'},
+  other: {label: '未标注', cls: 'rsas-kind-other'},
+};
+const _rsas = { data: null, filter: 'all', kw: '', sel: new Set(), downloading: false, chain: '', lastUrl: '', pendingChain: '' };
+
+async function toolRsasDownloadOpen(){
+  _rsas.data = null; _rsas.filter = 'all'; _rsas.kw = ''; _rsas.sel = new Set();
+  _rsas.chain = ''; _rsas.pendingChain = '';
+  const app = document.getElementById('app');
+  const last = localStorage.getItem('rsas_last_url') || '';
+  app.innerHTML = `
+    <div class="card">
+      <div class="card-hd">
+        ${icon('download')}RSAS 漏洞库下载
+        <button class="btn btn-outline btn-sm ml-auto" data-on-click="toolsPage">← 返回工具列表</button>
+      </div>
+      <div class="card-bd">
+        <div class="rd-toolbar">
+          <input type="text" id="rsasUrl" placeholder="https://update.nsfocus.com/update/listRsasDetail/v/vulsys2" data-tip="可手动编辑 URL，或点「选择产品路径」从 RSAS 产品目录选取">
+          <button class="btn btn-outline" id="rsasPickerBtn" data-on-click="rsasOpenPicker" data-tip="从 RSAS 产品目录选择系统插件 / Web 插件 / 系统升级包等路径">${icon('folder')} 选择产品路径</button>
+          <button class="btn btn-primary" id="rsasFetchBtn" data-on-click="rsasFetch" data-args='${_dataArgs(false)}'>${icon('download')} 获取升级包</button>
+          <button class="btn btn-outline btn-sm" id="rsasRefreshBtn" data-on-click="rsasFetch" data-args='${_dataArgs(true)}' data-tip="忽略缓存，重新从升级站点拉取当前路径">${icon('refresh')} 强制刷新</button>
+          <span class="rd-status" id="rsasStatus"></span>
+        </div>
+        <div class="info-bar mt12"><b>💡 一次获取整条路径的全部升级包下载地址</b>：选择系统插件 / Web 插件 / 系统升级包等 RSAS 产品路径后，列出页面上全部历史升级包（不受本地采集保留数量限制），自动标明「合集包 / 增量包 / 全量包」，勾选后可一键触发批量下载或复制全部下载链接。</div>
+        <div id="rsasBody"></div>
+      </div>
+    </div>
+  `;
+  const input = document.getElementById('rsasUrl');
+  if (input) input.value = last;
+  rsasRenderEmpty();
+}
+
+function rsasRenderEmpty(msg){
+  const body = document.getElementById('rsasBody');
+  if (!body) return;
+  body.innerHTML = `<div class="rsas-empty">
+    <div class="rsas-empty-ico">${icon('download')}</div>
+    <div class="rsas-empty-title">${escHtml(msg || '尚未获取升级包')}</div>
+    <div class="muted-12">点击上方「选择产品路径」选择 RSAS 路径，或粘贴路径 URL 后点击「获取升级包」</div>
+  </div>`;
+}
+
+async function rsasFetch(refresh){
+  refresh = !!refresh;
+  const input = document.getElementById('rsasUrl');
+  const url = input ? input.value.trim() : '';
+  if (!url) { rdToast('请选择或输入 RSAS 产品路径 URL', 'error'); return; }
+  const btn = document.getElementById('rsasFetchBtn');
+  const rbtn = document.getElementById('rsasRefreshBtn');
+  const status = document.getElementById('rsasStatus');
+  if (btn) { btn.disabled = true; btn.textContent = '获取中...'; }
+  if (rbtn) rbtn.disabled = true;
+  if (status) status.textContent = '正在拉取升级包页面...';
+  if (_rsas.lastUrl !== url) { _rsas.chain = _rsas.pendingChain || ''; }
+  else if (_rsas.pendingChain) { _rsas.chain = _rsas.pendingChain; }
+  _rsas.lastUrl = url;
+  _rsas.pendingChain = '';
+  try {
+    const r = await api('/tools/rsas/packages?url=' + encodeURIComponent(url) + (refresh ? '&refresh=1' : ''));
+    if (r.code !== 0) throw new Error(r.message || '获取失败');
+    _rsas.data = r.data || {};
+    _rsas.filter = 'all'; _rsas.kw = ''; _rsas.sel = new Set();
+    localStorage.setItem('rsas_last_url', _rsas.data.url || url);
+    if (input && _rsas.data.url) input.value = _rsas.data.url;
+    rsasRender();
+    const s = _rsas.data.summary || {};
+    if (status) status.textContent = `已获取 ${s.total || 0} 个升级包`;
+    rdToast(`已获取 ${s.total || 0} 个升级包（合集包 ${s.bundle || 0} · 增量包 ${s.incremental || 0}）`, 'success', 3000);
+  } catch (e) {
+    if (status) status.textContent = '';
+    rdToast(e.message || String(e), 'error', 5000);
+    rsasRenderEmpty('获取失败：' + (e.message || String(e)));
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = `${icon('download')} 获取升级包`; }
+    if (rbtn) rbtn.disabled = false;
+  }
+}
+
+function _rsasFmtTime(iso){
+  if (!iso) return '—';
+  const dt = new Date(iso);
+  if (isNaN(dt.getTime())) return String(iso);
+  const pad = n => String(n).padStart(2, '0');
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+}
+
+function rsasRender(){
+  const d = _rsas.data;
+  const body = document.getElementById('rsasBody');
+  if (!body || !d) return;
+  const s = d.summary || {};
+  const pathLabel = _rsas.chain || (d.chains && d.chains[0]) || d.path || d.url || '';
+  const counts = [
+    ['all', '全部', s.total || 0],
+    ['bundle', '合集包', s.bundle || 0],
+    ['incremental', '增量包', s.incremental || 0],
+    ['full', '全量包', s.full || 0],
+    ['other', '未标注', s.other || 0],
+  ];
+  const chips = counts.map(([k, label, n]) =>
+    `<button class="rsas-chip${_rsas.filter === k ? ' active' : ''}" data-kind="${k}" data-on-click="rsasSetFilter" data-args='${_dataArgs(k)}'>${label}<span class="n">${n}</span></button>`
+  ).join('');
+  body.innerHTML = `
+    <div class="rsas-head">
+      <div class="rsas-path-line">
+        <span class="rsas-path">${escHtml(pathLabel)}</span>
+        <span class="muted-12">共 <b>${s.total || 0}</b> 个升级包 · 拉取时间 ${escHtml(_rsasFmtTime(d.fetched_at))}${d.cache === 'hit' ? ' · 缓存' : ''}</span>
+      </div>
+      <div class="rsas-filter-row">
+        <div class="rsas-kind-chips" id="rsasKindChips">${chips}</div>
+        <input type="search" id="rsasSearch" class="rsas-search" placeholder="筛选版本号 / 文件名 / 基线…" value="${escHtml(_rsas.kw)}" data-on-input="rsasOnSearch" data-args='${_dataArgs('$value')}'>
+      </div>
+    </div>
+    <div class="rsas-actionbar">
+      <label class="flex items-center gap8 fs12 pointer"><input type="checkbox" id="rsasSelAll" data-on-change="rsasToggleAll" data-args='${_dataArgs('$checked')}'> 全选当前筛选</label>
+      <span class="muted-12" id="rsasSelInfo"></span>
+      <span class="flex-1"></span>
+      <button class="btn btn-outline btn-sm" data-on-click="rsasCopySelectedLinks">${icon('copy')} 复制已选链接</button>
+      <button class="btn btn-outline btn-sm" data-on-click="rsasExportCsv" data-tip="导出当前筛选结果（CSV 含 BOM，Excel 可直接打开）">${icon('download')} 导出 CSV</button>
+      <button class="btn btn-primary btn-sm" id="rsasBatchBtn" data-on-click="rsasBatchDownload">${icon('download')} 批量下载已选</button>
+    </div>
+    <div class="rd-table-container rsas-table-wrap">
+      <table class="rd-table rsas-table">
+        <thead><tr>
+          <th></th><th>类型</th><th>版本号</th><th>适用基线</th>
+          <th>文件名 / MD5</th><th>大小</th><th>发布时间 (CST)</th>
+          <th>下载链接</th><th>操作</th>
+        </tr></thead>
+        <tbody id="rsasTbody"></tbody>
+      </table>
+    </div>
+    <div class="muted-12 mt8">说明：合集包已包含其覆盖范围内的增量升级，通常只需下载最新合集包 + 之后的增量包即可；浏览器首次一次下载多个文件时会弹出「允许此站点下载多个文件」提示，请选择允许（若首次被拦截，允许后再次点击「批量下载已选」即可）。</div>
+  `;
+  rsasRenderRows();
+}
+
+function _rsasFiltered(){
+  const d = _rsas.data;
+  if (!d || !Array.isArray(d.packages)) return [];
+  const kw = (_rsas.kw || '').trim().toLowerCase();
+  const out = [];
+  d.packages.forEach((p, idx) => {
+    if (_rsas.filter !== 'all' && (p.kind || 'other') !== _rsas.filter) return;
+    if (kw) {
+      const hay = [p.package_version, p.file_name, p.base_version, p.kind_label, p.package_type].join(' ').toLowerCase();
+      if (hay.indexOf(kw) < 0) return;
+    }
+    out.push({p, idx});
+  });
+  return out;
+}
+
+function rsasRenderRows(){
+  const tbody = document.getElementById('rsasTbody');
+  if (!tbody) return;
+  const rows = _rsasFiltered();
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="9" class="ta-center p30 text-muted">当前筛选条件下没有升级包</td></tr>';
+    rsasUpdateSelUI();
+    return;
+  }
+  tbody.innerHTML = rows.map(({p, idx}) => {
+    const km = _RSAS_KIND_META[p.kind] || _RSAS_KIND_META.other;
+    const checked = _rsas.sel.has(idx);
+    const dl = p.download_url || '';
+    const linkShort = dl ? dl.replace(/^https?:\/\/[^/]+/, '') : '—';
+    const descTip = escHtml((p.description_raw || p.file_name || '').replace(/\s+/g, ' ').slice(0, 160));
+    return `<tr class="${checked ? 'rsas-row-sel' : ''}" data-idx="${idx}">
+      <td><input type="checkbox" class="rsas-cb" data-idx="${idx}" ${checked ? 'checked' : ''} data-on-change="rsasToggleSel" data-args='${_dataArgs(idx, '$checked')}'></td>
+      <td><span class="rsas-kind ${km.cls}">${escHtml(p.kind_label || km.label)}</span></td>
+      <td class="font-mono fs12">${escHtml(p.package_version || '—')}</td>
+      <td class="font-mono fs12 muted-12">${escHtml(p.base_version || '—')}</td>
+      <td><div class="rsas-fn" data-tip="${descTip}">${escHtml(p.file_name)}</div><div class="rsas-md5">MD5: ${escHtml(p.md5_hash || '—')}</div></td>
+      <td class="fs12">${escHtml(p.file_size_raw || '—')}</td>
+      <td class="fs12">${escHtml(p.published_at || '—')}</td>
+      <td>${dl ? `<a class="rsas-link" href="${escHtml(dl)}" data-tip="${escHtml(dl)}">${escHtml(linkShort)}</a><button class="btn btn-xs btn-outline rsas-copy-btn" data-on-click="rsasCopyLink" data-args='${_dataArgs(dl)}' data-tip="复制下载链接">${icon('copy')}</button>` : '<span class="text-muted">—</span>'}</td>
+      <td>${dl ? `<a class="btn btn-xs btn-primary" href="${escHtml(dl)}">${icon('download')} 下载</a>` : '—'}</td>
+    </tr>`;
+  }).join('');
+  rsasUpdateSelUI();
+}
+
+function rsasUpdateSelUI(){
+  const rows = _rsasFiltered();
+  const total = (_rsas.data && _rsas.data.summary && _rsas.data.summary.total) || 0;
+  const selCount = _rsas.sel.size;
+  const info = document.getElementById('rsasSelInfo');
+  if (info) info.textContent = `已选 ${selCount} 个 · 当前筛选 ${rows.length} / 全部 ${total} 个`;
+  const all = document.getElementById('rsasSelAll');
+  if (all) {
+    const visSel = rows.filter(r => _rsas.sel.has(r.idx)).length;
+    all.checked = rows.length > 0 && visSel === rows.length;
+    all.indeterminate = visSel > 0 && visSel < rows.length;
+  }
+  const btn = document.getElementById('rsasBatchBtn');
+  if (btn && !_rsas.downloading) btn.innerHTML = `${icon('download')} 批量下载已选${selCount ? ' (' + selCount + ')' : ''}`;
+  document.querySelectorAll('#rsasKindChips .rsas-chip').forEach(ch => {
+    ch.classList.toggle('active', ch.getAttribute('data-kind') === _rsas.filter);
+  });
+}
+
+function rsasSetFilter(kind){
+  _rsas.filter = kind || 'all';
+  rsasRenderRows();
+}
+
+function rsasOnSearch(value){
+  _rsas.kw = value || '';
+  rsasRenderRows();
+}
+
+function rsasToggleSel(idx, checked){
+  const i = Number(idx);
+  if (checked) _rsas.sel.add(i); else _rsas.sel.delete(i);
+  const tr = document.querySelector(`#rsasTbody tr[data-idx="${i}"]`);
+  if (tr) tr.classList.toggle('rsas-row-sel', !!checked);
+  rsasUpdateSelUI();
+}
+
+function rsasToggleAll(checked){
+  _rsasFiltered().forEach(({idx}) => { if (checked) _rsas.sel.add(idx); else _rsas.sel.delete(idx); });
+  rsasRenderRows();
+}
+
+function _rsasSelectedPackages(){
+  const pkgs = (_rsas.data && _rsas.data.packages) || [];
+  return [..._rsas.sel].sort((a, b) => a - b).map(i => pkgs[i]).filter(Boolean);
+}
+
+function _rsasCopyText(text, okMsg){
+  const done = () => rdToast(okMsg || '已复制到剪贴板', 'success', 2200);
+  const fallback = () => {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); done(); }
+    catch (e) { rdToast('复制失败，请手动复制', 'error', 3000); }
+    finally { document.body.removeChild(ta); }
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(fallback);
+  } else {
+    fallback();
+  }
+}
+
+function rsasCopyLink(url){
+  if (!url) return;
+  _rsasCopyText(url, '下载链接已复制');
+}
+
+function rsasCopySelectedLinks(){
+  const sel = _rsasSelectedPackages();
+  if (!sel.length) { rdToast('请先勾选要复制链接的升级包', 'error', 2600); return; }
+  _rsasCopyText(sel.map(p => p.download_url).join('\n'), `已复制 ${sel.length} 条下载链接`);
+}
+
+function rsasExportCsv(){
+  const rows = _rsasFiltered();
+  if (!rows.length) { rdToast('当前没有可导出的升级包', 'error'); return; }
+  const esc = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const head = ['类型', '版本号', '适用基线', '文件名', '大小', '发布时间(CST)', 'MD5', '下载链接'];
+  const lines = [head.map(esc).join(',')];
+  rows.forEach(({p}) => {
+    lines.push([p.kind_label, p.package_version, p.base_version, p.file_name, p.file_size_raw, p.published_at, p.md5_hash, p.download_url].map(esc).join(','));
+  });
+  const d = _rsas.data || {};
+  const slug = (d.path || 'rsas').split('/').pop().replace(/[^A-Za-z0-9_-]/g, '_') || 'rsas';
+  const blob = new Blob(['\ufeff' + lines.join('\r\n')], {type: 'text/csv;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `rsas_${slug}_${_rsas.filter}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(a.href);
+  rdToast(`已导出 ${rows.length} 条升级包记录`, 'success', 2500);
+}
+
+async function rsasBatchDownload(){
+  if (_rsas.downloading) return;
+  const sel = _rsasSelectedPackages().filter(p => p.download_url);
+  if (!sel.length) { rdToast('请先勾选要下载的升级包（可用「全选当前筛选」）', 'error', 3000); return; }
+  _rsas.downloading = true;
+  const btn = document.getElementById('rsasBatchBtn');
+  const info = document.getElementById('rsasSelInfo');
+  if (btn) btn.disabled = true;
+  for (let i = 0; i < sel.length; i++) {
+    const p = sel[i];
+    if (btn) btn.textContent = `触发下载中 ${i + 1}/${sel.length}…`;
+    if (info) info.textContent = `正在触发下载 ${i + 1}/${sel.length}：${p.file_name || p.package_version}`;
+    const a = document.createElement('a');
+    a.href = p.download_url;
+    a.download = p.file_name || '';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    await new Promise(r => setTimeout(r, 500));
+  }
+  _rsas.downloading = false;
+  if (btn) btn.disabled = false;
+  rsasUpdateSelUI();
+  rdToast(`已触发 ${sel.length} 个下载任务；若浏览器提示「允许下载多个文件」请选择允许，被拦截时允许后再次点击批量下载即可`, 'success', 5500);
+}
+
+// RSAS 产品路径：优先用发现结果，老产品/手工维护的回退到 package_type.paths
+function _rsasProductPaths(p){
+  const parse = v => {
+    if (typeof v === 'string') { try { return JSON.parse(v); } catch (e) { return {}; } }
+    return v || {};
+  };
+  const disc = parse(p.package_type_discovered);
+  if (disc && Array.isArray(disc.paths) && disc.paths.length) return disc.paths;
+  const base = parse(p.package_type);
+  return (base && Array.isArray(base.paths)) ? base.paths : [];
+}
+
+async function rsasOpenPicker(){
+  const existing = document.getElementById('rsasPickerOverlay');
+  if (existing) existing.remove();
+  const overlay = document.createElement('div');
+  overlay.id = 'rsasPickerOverlay';
+  overlay.className = 'rd-picker-overlay';
+  overlay.onclick = ev => { if (ev.target === overlay) overlay.remove(); };
+  overlay.innerHTML = `
+    <div class="rd-picker-modal">
+      <div class="rd-picker-hd">
+        <span class="rd-picker-title">📂 选择产品路径 · RSAS 漏洞库下载</span>
+        <button class="btn btn-xs btn-outline" data-on-click="_removeById" data-args='${_dataArgs('rsasPickerOverlay')}'>✕ 关闭</button>
+      </div>
+      <div class="rd-picker-bd">
+        <div class="muted-11 p8x18" id="rsasPickerHint">加载 RSAS 产品目录…</div>
+        <div class="p8x18"><input type="text" id="rsasPickerFilter" class="input-sm w-full-center" placeholder="筛选产品名…"></div>
+        <div id="rsasPickerList"><div class="rd-picker-loading">加载产品目录中...</div></div>
+      </div>
+      <div class="rd-picker-hd flex items-center gap8">
+        <span class="muted-12">展开产品并点击产品路径右侧「✅ 选取」，自动获取该路径全部升级包及下载地址</span>
+        <button class="btn btn-outline btn-sm ml-auto" data-on-click="_removeById" data-args='${_dataArgs('rsasPickerOverlay')}'>关闭</button>
+      </div>
+    </div>`;
+  document.body.appendChild(overlay);
+
+  let products;
+  try {
+    const r = await api('/system/products');
+    if (r.code !== 0) throw new Error(r.message || '加载失败');
+    const dataObj = r.data || {};
+    const all = Array.isArray(dataObj) ? dataObj : (dataObj.products || []);
+    products = all.filter(p => p.is_active && _RSAS_WHITELIST.has(p.name));
+  } catch (e) {
+    const listEl = overlay.querySelector('#rsasPickerList');
+    if (listEl) listEl.innerHTML = `<div class="rd-picker-error">⚠️ 加载失败: ${escHtml(e.message || String(e))}<br><span class="muted-11">请手动输入 URL 或重试</span></div>`;
+    return;
+  }
+
+  const list = overlay.querySelector('#rsasPickerList');
+  const hint = overlay.querySelector('#rsasPickerHint');
+  if (!list) return;
+  if (!products.length) {
+    if (hint) hint.innerHTML = `仅列出已启用的 <b>RSAS</b> 产品（白名单：${escHtml([..._RSAS_WHITELIST].join(' / '))}）`;
+    list.innerHTML = `<div class="rd-picker-error">⚠️ 当前没有可用的 RSAS 产品<br><span class="muted-11">请先到「产品」页启用 RSAS 产品并完成包路径发现</span></div>`;
+    return;
+  }
+  if (hint) hint.innerHTML = `仅列出已启用的 <b>RSAS</b> 产品 <b>${products.length}</b> 个；展开产品后点击产品路径右侧「✅ 选取」即可一次获取该路径全部升级包的下载地址。`;
+
+  const rdpKind = 'rsas_p';
+  list.innerHTML = products.map((p, idx) => {
+    const allPaths = _rsasProductPaths(p);
+    const cardId = `${rdpKind}_card_${idx}`;
+    const bodyId = cardId + '_body';
+    let treeHtml;
+    if (!allPaths.length) {
+      treeHtml = '<div class="muted-12 p8x12">该产品尚未完成包路径发现，请先到「产品」页执行「发现」</div>';
+    } else {
+      treeHtml = buildDataTreeHtml({paths: allPaths}, {}, typeCN, {}, '', `${rdpKind}_${idx}`);
+    }
+    return `<div class="rd-picker-product" id="${cardId}" data-rsas-name="${escHtml(p.name)}">
+      <div class="rd-picker-prod-hd" data-on-click="toolDiffToggleProduct" data-args='${_dataArgs('$el')}'>
+        <span class="rd-picker-arrow">▶</span>
+        <span>${escHtml(p.name)}</span>
+        <span class="rd-picker-count">${allPaths.length} paths</span>
+      </div>
+      <div class="rd-picker-paths-wrap hidden" id="${bodyId}">${treeHtml}</div>
+    </div>`;
+  }).join('');
+
+  const filter = overlay.querySelector('#rsasPickerFilter');
+  if (filter) filter.addEventListener('input', () => {
+    const kw = filter.value.trim().toLowerCase();
+    list.querySelectorAll('.rd-picker-product').forEach(item => {
+      item.classList.toggle('hidden', !!kw && (item.getAttribute('data-rsas-name') || '').toLowerCase().indexOf(kw) < 0);
+    });
+  });
+
+  list.querySelectorAll('.tree-node[data-isleaf="1"]').forEach(leaf => {
+    if (leaf.querySelector('.rd-picker-select-btn')) return;
+    const url = leaf.getAttribute('data-url') || '';
+    const chainJson = leaf.getAttribute('data-chain') || '[]';
+    const btn = document.createElement('button');
+    btn.className = 'rd-picker-select-btn btn btn-xs btn-primary';
+    btn.textContent = '✅ 选取';
+    btn.onclick = ev => {
+      ev.stopPropagation();
+      let chainStr = '';
+      try { chainStr = JSON.parse(chainJson).join(' › '); } catch (e) {}
+      rsasSelectPathByUrl(url, chainStr);
+    };
+    leaf.appendChild(btn);
+  });
+
+  overlay.addEventListener('click', function(ev){
+    if (ev.target.closest('.rd-picker-select-btn')) return;
+    const leafNode = ev.target.closest('.tree-node[data-isleaf="1"]');
+    if (!leafNode) return;
+    ev.preventDefault();
+    const url = leafNode.getAttribute('data-url') || '';
+    const chainJson = leafNode.getAttribute('data-chain') || '[]';
+    let chainStr = '';
+    try { chainStr = JSON.parse(chainJson).join(' › '); } catch (e) {}
+    rsasSelectPathByUrl(url, chainStr);
+  });
+}
+
+function rsasSelectPathByUrl(url, chainStr){
+  if (!url) { rdToast('该路径没有 URL，无法获取升级包', 'error'); return; }
+  const full = url.startsWith('http') ? url : (vendorBase() + (url.startsWith('/') ? url : '/' + url));
+  const input = document.getElementById('rsasUrl');
+  if (input) input.value = full;
+  const overlay = document.getElementById('rsasPickerOverlay');
+  if (overlay) overlay.remove();
+  _rsas.pendingChain = chainStr || '';
+  return rsasFetch(false);
 }
