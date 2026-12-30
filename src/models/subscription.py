@@ -589,6 +589,7 @@ def get_history(page: int = 1, limit: int = 20, product: str = None,
                       dl.error_message, dl.sent_at, dl.channel_id, dl.customer_id,
                       dl.recipient, dl.sender, dl.chain_json,
                       dl.attachment_status, dl.attachment_size,
+                      dl.rule_id, sr.name as rule_name,
                       c.name as customer_name, c.company as customer_company,
                       CASE
                         WHEN dl.chain_json IS NOT NULL AND dl.chain_json != '[]'
@@ -598,6 +599,7 @@ def get_history(page: int = 1, limit: int = 20, product: str = None,
                FROM delivery_log dl
                JOIN snapshots s ON dl.snapshot_id = s.id
                LEFT JOIN customers c ON dl.customer_id = c.id
+               LEFT JOIN subscription_rules sr ON dl.rule_id = sr.id
                WHERE {del_cond}
                ORDER BY dl.sent_at DESC""",
             tuple(del_params)

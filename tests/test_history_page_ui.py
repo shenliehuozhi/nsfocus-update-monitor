@@ -2,6 +2,7 @@
 from tests.frontend_source import WEB, js_source
 
 CSS = (WEB / 'static' / 'css' / 'app.css').read_text(encoding='utf-8')
+MODEL = (WEB.parent / 'models' / 'subscription.py').read_text(encoding='utf-8')
 
 
 def _history_source() -> str:
@@ -44,7 +45,7 @@ def test_history_groups_deliveries_and_truncates_cells():
 
 
 def test_history_styles_and_resend_busy_state():
-    assert '.hist-tbl{table-layout:fixed;min-width:1320px' in CSS
+    assert '.hist-tbl{table-layout:fixed;min-width:1472px' in CSS
     assert '.hist-toolbar{' in CSS
     assert '.hist-status.is-ok{' in CSS and '.hist-status.is-err{' in CSS
     assert '.hist-urg.is-crit{' in CSS and '.hist-ell{' in CSS
@@ -53,3 +54,18 @@ def test_history_styles_and_resend_busy_state():
     src = js_source()
     assert "classList.add('is-busy')" in src
     assert "b.innerHTML = icon('refresh');" in src
+
+
+def test_history_shows_subscription_rule_name():
+    fn = _history_source()
+    # 后端补齐 rule_id / rule_name，前端按 id 映射兜底
+    assert 'dl.rule_id, sr.name as rule_name' in MODEL
+    assert 'LEFT JOIN subscription_rules sr ON dl.rule_id = sr.id' in MODEL
+    assert 'const ruleNameById=new Map' in fn
+    assert 'd.rule_name||(ruleId?ruleNameById.get(String(ruleId)):\'\')' in fn
+    assert '<th class="w152">订阅规则</th>' in fn
+    assert 'class="hist-rule-cell"' in fn
+    assert 'class="hist-rule-link"' in fn
+    assert 'data-on-click="histSetFilter"' in fn
+    assert 'colspan="11"' in fn
+    assert '.hist-rule-link{' in CSS

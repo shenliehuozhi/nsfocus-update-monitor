@@ -14,6 +14,8 @@ def _settings_source() -> str:
 
 def test_settings_two_column_ordered_layout():
     fn = _settings_source()
+    # 必须把模板写入 #app，否则点击「系统配置」后页面无反应
+    assert "document.getElementById('app').innerHTML=`<div class=\"card settings-card\">" in fn
     assert '<div class="cfg-grid">' in fn
     assert fn.count('<div class="cfg-col">') == 2
     assert "${icon('zap')}开关选项" in fn

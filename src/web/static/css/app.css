@@ -2029,7 +2029,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .hist-clear-btn:hover{background:var(--danger-light);border-color:var(--danger)}
 .hist-clear-btn .ico{width:13px;height:13px}
 .hist-wrap{max-height:calc(100vh - 272px);overflow:auto;border:0;border-radius:0}
-.hist-tbl{table-layout:fixed;min-width:1320px;margin:0}
+.hist-tbl{table-layout:fixed;min-width:1472px;margin:0}
 .hist-tbl thead th{white-space:nowrap;padding-left:10px;padding-right:10px}
 .hist-tbl td{vertical-align:middle;padding:8px 10px;line-height:1.5}
 .hist-tbl td[rowspan]{vertical-align:top;padding-top:10px}
@@ -2047,6 +2047,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .hist-channel .ch-type-chip{flex:0 0 auto;padding:0 6px 0 3px;font-size:10.5px;line-height:1.6}
 .hist-channel-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;color:var(--text)}
 .hist-rcpt-cell .hist-ell{font-size:11.5px;color:var(--muted)}
+.hist-rule-cell{min-width:0}
+.hist-rule-link{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;background:none;padding:0;font-size:11.5px;font-weight:500;color:var(--primary-text);cursor:pointer;text-align:left}
+.hist-rule-link:hover{text-decoration:underline}
 .hist-status{display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:600;line-height:1.6;white-space:nowrap}
 .hist-status-dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex:0 0 auto}
 .hist-status.is-ok{background:var(--success-light);color:var(--success-text)}
@@ -2144,7 +2147,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
   .hist-toolbar-right{margin-left:0;width:100%}
   .hist-toolbar .sel-sm,.hist-toolbar-right .sel-sm{flex:1 1 140px;max-width:none}
   .hist-wrap{max-height:62vh}
-  .tbl-scroll>table.hist-tbl{min-width:1220px}
+  .tbl-scroll>table.hist-tbl{min-width:1360px}
   .evt-search-wrap{width:100%}
   .evt-search-wrap .prod-search{width:100%}
   .evt-tools-bar .btn,.evt-tools-bar .sel-sm{flex:0 0 auto}

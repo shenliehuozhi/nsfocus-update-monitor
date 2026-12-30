@@ -45,6 +45,8 @@ async function history(){
     api('/subscriptions').catch(()=>({data:[]}))
   ]);
   let list=r.data?.items||[];
+  // 订阅规则 id → 名称（后端已带 rule_name,这里兜底兼容规则被改名/旧缓存）
+  const ruleNameById=new Map((ruleR.data||[]).map(x=>[String(x.id),x.name||('规则#'+x.id)]));
   // 渠道类型 → 中文标签
   const botTypes = new Set(['wecom','dingtalk','feishu','webhook']);
   const _deliveryRows=h=>status==='failed'
@@ -67,6 +69,7 @@ async function history(){
         <td class="hist-cell"><span class="hist-ell" data-tip="${escHtml(pkgTypeName)}">${escHtml(pkgTypeName)}</span></td>
         <td class="hist-file"><span class="hist-file-txt" data-tip="${escHtml(fileName)}">${escHtml(fileName||'—')}</span></td>
         <td class="hist-urg-cell">${_histUrgencyBadge(h.urgency)}</td>
+        <td class="hist-rule-cell"><span class="hist-ell is-empty">—</span></td>
         <td class="hist-cell"><span class="hist-ell">—</span></td>
         <td class="hist-cell"><span class="hist-ell">—</span></td>
         <td class="hist-status-cell"><span class="hist-status is-muted"><i class="hist-status-dot"></i>无投递</span></td>
@@ -106,7 +109,13 @@ async function history(){
         : `<span class="hist-ell" data-tip="${escHtml(recipient)}">${escHtml(recipient)}</span>`;
       // package_type: 同 chain-scoped 派生,d.derived_package_type 来自 delivery_log 的 chain_json 末项
       const ok=d.delivery_status==='sent';
+      const ruleId=d.rule_id||0;
+      const ruleName=String(d.rule_name||(ruleId?ruleNameById.get(String(ruleId)):'')||'—');
+      const ruleDisp=ruleId
+        ? `<button type="button" class="hist-rule-link" data-on-click="histSetFilter" data-args='${_dataArgs('rule', ruleId)}' data-tip="订阅规则：${escHtml(ruleName)}\n点击按此规则筛选">${escHtml(ruleName)}</button>`
+        : '<span class="hist-ell is-empty" data-tip="无关联订阅规则">—</span>';
       html += `<tr class="bg-subtle">${i===0?shared:''}
+        <td class="hist-rule-cell">${ruleDisp}</td>
         <td class="hist-channel-cell">${channelDisp}</td>
         <td class="hist-rcpt-cell">${rcptDisp}</td>
         <td class="hist-status-cell"><span class="hist-status ${ok?'is-ok':'is-err'}"><i class="hist-status-dot"></i>${ok?'成功':'失败'}</span>${_histAttachBadge(d)}</td>
@@ -134,7 +143,7 @@ async function history(){
   if(navStale(_seq))return;
   document.getElementById('app').innerHTML=`<div class="card hist-card"><div class="card-hd">${icon('history')}推送历史 <span class="ml-auto flex items-center gap6">${resetBtn}${refreshBtn}${clearBtn}</span></div><div class="card-bd pt0">
     <div class="hist-toolbar"><div class="hist-tabs" role="tablist" aria-label="按投递结果筛选">${statusTabs}</div><div class="hist-toolbar-right">${ruleSel}${custSel}${daysSel}</div></div>
-    <div class="tbl-scroll hist-wrap"><table class="hist-tbl"><thead><tr><th class="w132">时间</th><th class="w88">客户</th><th class="w152">产品</th><th class="w132">类型</th><th>文件名</th><th class="w80">紧急度</th><th class="w178">渠道</th><th class="w160">收件人</th><th class="w96">状态</th><th class="w64">操作</th></tr></thead><tbody>${html||`<tr><td colspan="10" class="empty">${emptyStateHtml('history','暂无推送记录','创建订阅规则并触发采集后，系统会把每次推送的时间、渠道与结果记录在这里','<button class="btn btn-xs btn-primary" data-on-click="subscriptions">查看订阅规则</button>')}</td></tr>`}</tbody></table></div>${pager}</div></div>`;
+    <div class="tbl-scroll hist-wrap"><table class="hist-tbl"><thead><tr><th class="w132">时间</th><th class="w88">客户</th><th class="w152">产品</th><th class="w132">类型</th><th>文件名</th><th class="w80">紧急度</th><th class="w152">订阅规则</th><th class="w178">渠道</th><th class="w160">收件人</th><th class="w96">状态</th><th class="w64">操作</th></tr></thead><tbody>${html||`<tr><td colspan="11" class="empty">${emptyStateHtml('history','暂无推送记录','创建订阅规则并触发采集后，系统会把每次推送的时间、渠道与结果记录在这里','<button class="btn btn-xs btn-primary" data-on-click="subscriptions">查看订阅规则</button>')}</td></tr>`}</tbody></table></div>${pager}</div></div>`;
 }
 
 // 翻页: 只改 page, 保留当前过滤条件
@@ -232,7 +241,7 @@ async function settings(){
   const acLowDisk=acFree>0&&acFree<acFreeMin;
 
   if(navStale(_seq))return;
-`<div class="card settings-card"><div class="card-hd settings-hd items-center">
+  document.getElementById('app').innerHTML=`<div class="card settings-card"><div class="card-hd settings-hd items-center">
     ${icon('settings')}<span>系统配置</span>
     <span class="settings-hd-note">即时生效项拨动即提交，其余修改请点击下方保存</span>
   </div>
@@ -453,7 +462,7 @@ async function settings(){
   </div></div>
 `;
   // 表单有改动时在标题旁提示，避免误以为开关类配置已自动保存
-  const body=document.querySelector('.card-bd');
+  const body=document.querySelector('.settings-card .card-bd');
   if(body){
     const markDirty=e=>{
       const t=e.target;

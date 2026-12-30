@@ -78,8 +78,10 @@ def test_rule_list_shows_push_hits_and_drills_down():
     assert '近30天未命中' in source
     assert 'rule-hit-pkg' in source and 'rule-hit-none' in source
     assert 'data-on-click="_gotoRuleHistoryDays"' in source
-    assert 'colspan="8"' in source
-    assert 'colspan="11"' not in source
+    # 只约束订阅规则表本身（8 列）；推送历史页新增订阅规则列后为 11 列
+    subs_block = source[source.index('async function subscriptions('):source.index('function _tplPvTabsHtml(')]
+    assert 'colspan="8"' in subs_block
+    assert 'colspan="11"' not in subs_block
 
 
 def _step_bodies() -> list[str]:
