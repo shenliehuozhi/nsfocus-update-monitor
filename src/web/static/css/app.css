@@ -2107,7 +2107,6 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .cfg-switch-grid .cfg-flag-desc{font-size:11px;line-height:1.45;margin-top:3px;display:block}
 .cfg-switch-grid .cfg-flag .toggle-switch{flex:0 0 auto}
 .cfg-switch-group.is-instant .cfg-switch-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
-.cfg-switch-group:not(.is-instant) .cfg-flag:last-child{grid-column:1 / -1}
 @media (max-width:1100px){.cfg-switch-group.is-instant .cfg-switch-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:900px){.cfg-switch-grid,.cfg-switch-group.is-instant .cfg-switch-grid{grid-template-columns:1fr}}
 
