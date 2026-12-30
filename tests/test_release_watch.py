@@ -286,6 +286,10 @@ def test_api_attaches_leaf_hint_to_path(db):
          real_now.strftime('%Y-%m-%d %H:%M:%S')),
     )
 
+    # 超期检测默认关闭，此用例验证开启时 API 仍会附加叶子超期提示
+    execute("INSERT OR REPLACE INTO system_settings (key, value, updated_at) "
+            "VALUES ('release_watch_enabled', '1', datetime('now'))")
+
     from src.web.auth import create_token
     app = Flask(__name__)
     app.register_blueprint(api_routes.bp_latest)

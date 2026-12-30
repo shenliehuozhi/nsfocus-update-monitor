@@ -38,6 +38,7 @@ def _settings():
         'heartbeat_enabled': '1',
         'heartbeat_interval': '30',
         'channel_health_enabled': '1',
+        'release_watch_enabled': '1',
         'site_check_interval': '5',
     }
 
@@ -89,6 +90,25 @@ def test_refresh_scheduler_jobs_use_local_wall_clock(monkeypatch):
     # 纯 cron 任务不传 next_run_time，由 APScheduler 按调度器时区自行计算
     for job_id in ('nsfocus_channel_health', 'nsfocus_cve_extract_full'):
         assert 'next_run_time' not in fake.jobs[job_id], job_id
+
+
+def test_release_watch_job_is_removed_when_disabled_or_unset(monkeypatch):
+    """升级包超期检测默认关闭：未配置或为 0 时不注册任务，并移除存量任务。"""
+    import src.core.scheduler as sched
+
+    for settings in ({}, {'release_watch_enabled': '0'}):
+        base = _settings()
+        base.pop('release_watch_enabled', None)
+        base.update(settings)
+        monkeypatch.setattr(sched, '_get_setting', lambda key, default='', _s=base: _s.get(key, default))
+        fake = _RecordingScheduler()
+        # 模拟关闭前已存在的任务
+        fake.jobs['nsfocus_release_watch'] = {'id': 'nsfocus_release_watch'}
+        monkeypatch.setattr(sched, '_scheduler', fake)
+
+        sched.refresh_scheduler_jobs()
+
+        assert 'nsfocus_release_watch' not in fake.jobs, settings
 
 
 def test_scheduler_default_timezone_matches_local_clock():

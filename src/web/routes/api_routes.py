@@ -1513,8 +1513,13 @@ def get_latest_snapshots():
     sources = list_sources('nsfocus')
     # Leaf-only icon hints (超期/疑似停更/未采到数据) keyed by (source_id, full_url).
     # Only confirmed package_type paths are rendered by the tree, so prefer that.
+    # 升级包超期检测默认关闭：关闭时不返回任何超期/停更提示，避免残留旧状态误导。
     from src.core import release_watch as _release_watch
-    _leaf_hints = _release_watch.build_leaf_hints(sources, prefer_discovered=False)
+    from src.core.scheduler import _get_setting as _scheduler_setting
+    if _scheduler_setting('release_watch_enabled', '0') == '1':
+        _leaf_hints = _release_watch.build_leaf_hints(sources, prefer_discovered=False)
+    else:
+        _leaf_hints = {}
     # Build source metadata map
     source_map = {}
     for s in sources:
@@ -1901,6 +1906,14 @@ def force_stop_and_save():
         from src.core.db_backup import sync_retention
         sync_retention()
 
+    if data.get('release_watch_enabled') == '0':
+        # 关闭超期检测时把未解决超期事件一并归档（与正常保存路径一致）
+        try:
+            from src.models.event_log import resolve_events
+            resolve_events(event_type='release_overdue', resolved_by='auto')
+        except Exception:
+            pass
+
     # Step 3: 重新调度（如果用户开了调度器）
     if data.get('scheduler_enabled') == '1':
         from src.core.scheduler import refresh_scheduler_jobs
@@ -1952,9 +1965,16 @@ def update_config():
         else:
             from src.core.scheduler import refresh_scheduler_jobs
             refresh_scheduler_jobs()
-    if 'scheduler_enabled' in data or 'channel_health_enabled' in data:
+    if 'scheduler_enabled' in data or 'channel_health_enabled' in data or 'release_watch_enabled' in data:
         from src.core.scheduler import refresh_scheduler_jobs
         refresh_scheduler_jobs()
+    if data.get('release_watch_enabled') == '0':
+        # 关闭超期检测时把仍处于未解决状态的超期事件一并归档，避免事件中心残留
+        try:
+            from src.models.event_log import resolve_events
+            resolve_events(event_type='release_overdue', resolved_by='auto')
+        except Exception:
+            pass
     if {'attachment_cache_enabled', 'attachment_cache_ttl_hours',
             'attachment_cache_max_mb'} & set(data):
         from src.notifiers import attachment_cache

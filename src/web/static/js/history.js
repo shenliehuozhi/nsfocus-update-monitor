@@ -343,6 +343,10 @@ async function settings(){
           <label class="toggle-switch"><input type="checkbox" id="cfg-channel-health" ${cfg.channel_health_enabled==='0'?'':'checked'}><span class="toggle-slider"></span></label>
         </div>
         <div class="cfg-flag">
+          <div class="cfg-flag-copy"><div class="cfg-flag-title">${icon('history')}<span>升级包超期检测</span></div><span class="cfg-flag-desc">每 6 小时按历史发包节奏检查超期路径并产生事件与日志；默认关闭，关闭后不再检查、不再写入事件</span></div>
+          <label class="toggle-switch"><input type="checkbox" id="cfg-release-watch" ${cfg.release_watch_enabled==='1'?'checked':''}><span class="toggle-slider"></span></label>
+        </div>
+        <div class="cfg-flag">
           <div class="cfg-flag-copy"><div class="cfg-flag-title">${icon('alert')}<span>启用系统事件通知</span></div><span class="cfg-flag-desc">系统异常时发送告警通知，与订阅规则推送独立；渠道与事件类型见下方「系统事件通知」</span></div>
           <label class="toggle-switch"><input id="cfg-event-enabled" type="checkbox" ${cfg.event_enabled?'checked':''} data-on-change="_setBlock" data-args='${_dataArgs('event-config-area', '$checked')}'><span class="toggle-slider"></span></label>
         </div>

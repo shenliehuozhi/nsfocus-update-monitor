@@ -120,13 +120,14 @@ def test_settings_all_switches_centralized_in_overview():
     all_ids = [
         'cfg-maintenance', 'cfg-weballow', 'cfg-scheduler-enabled',
         'cfg-attach-cache-enabled', 'cfg-quiet-enabled',
-        'cfg-heartbeat-enabled', 'cfg-channel-health', 'cfg-event-enabled',
+        'cfg-heartbeat-enabled', 'cfg-channel-health', 'cfg-release-watch',
+        'cfg-event-enabled',
     ]
-    assert len(all_ids) == 8
+    assert len(all_ids) == 9
     for sid in all_ids:
         assert f'id="{sid}"' in switches, sid
         assert f'id="{sid}"' not in params, sid
-    assert switches.count('class="toggle-switch"') == 8
+    assert switches.count('class="toggle-switch"') == 9
     assert 'class="toggle-switch"' not in params
     # 联动目标（条件参数区）仍在下方参数卡片中
     for pid in ('attach-cache-opts', 'quiet-times', 'heartbeat-interval-row', 'event-config-area'):

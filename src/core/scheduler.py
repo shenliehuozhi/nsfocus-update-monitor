@@ -1831,16 +1831,21 @@ def refresh_scheduler_jobs():
         elif _scheduler.get_job('nsfocus_channel_health'):
             _scheduler.remove_job('nsfocus_channel_health')
             logger.info('[CHANNEL-HEALTH] job REMOVED (channel_health_enabled=0)')
-        # 发布节奏守护：每 6 小时按历史发包间隔检查超期路径。
-        # 首次注册后 3 分钟先跑一次，让部署/重启后尽快看到存量超期。
-        if not _scheduler.get_job('nsfocus_release_watch'):
-            _scheduler.add_job(_run_release_watch, 'interval', hours=6,
-                               id='nsfocus_release_watch',
-                               name='Release Cadence Watch',
-                               next_run_time=datetime.now() + timedelta(minutes=3))
-            logger.info('[RELEASE-WATCH] job ADDED (every 6h)')
-        else:
-            _scheduler.reschedule_job('nsfocus_release_watch', trigger='interval', hours=6)
+        # 发布节奏守护（升级包超期检测）：默认关闭，release_watch_enabled=1 才启用。
+        # 关闭时移除任务，不检查、不写事件/日志，避免无用途的超期事件堆积。
+        release_watch_enabled = _get_setting('release_watch_enabled', '0') == '1'
+        if release_watch_enabled:
+            if not _scheduler.get_job('nsfocus_release_watch'):
+                _scheduler.add_job(_run_release_watch, 'interval', hours=6,
+                                   id='nsfocus_release_watch',
+                                   name='Release Cadence Watch',
+                                   next_run_time=datetime.now() + timedelta(minutes=3))
+                logger.info('[RELEASE-WATCH] job ADDED (every 6h)')
+            else:
+                _scheduler.reschedule_job('nsfocus_release_watch', trigger='interval', hours=6)
+        elif _scheduler.get_job('nsfocus_release_watch'):
+            _scheduler.remove_job('nsfocus_release_watch')
+            logger.info('[RELEASE-WATCH] job REMOVED (release_watch_enabled=0)')
         # nsfocus_health removed: _health_check is disabled
     else:
         for job_id in ['nsfocus_collect', 'nsfocus_heartbeat', 'nsfocus_digest',
@@ -2284,8 +2289,14 @@ def _channel_health_check():
 # ── Release cadence watch ────────────────────────────────────────────────────
 
 def _run_release_watch():
-    """按历史发包节奏检查各升级包路径是否超期，异常只记日志不打断调度。"""
+    """按历史发包节奏检查各升级包路径是否超期，异常只记日志不打断调度。
+
+    默认关闭（release_watch_enabled != '1'）；配置在运行中被关闭时也直接跳过，
+    避免定时任务移除前最后一次触发继续产生事件/日志。
+    """
     try:
+        if _get_setting('release_watch_enabled', '0') != '1':
+            return
         from src.core.release_watch import check_release_cadence
         stats = check_release_cadence()
         logger.info('[RELEASE-WATCH] paths=%d checked=%d overdue=%d recovered=%d',
