@@ -1,10 +1,11 @@
 """RSAS 漏洞库下载 API — /api/tools/rsas/*
 
   GET /api/tools/rsas/packages?url=<RSAS 产品路径 URL>[&refresh=1]
-      校验 URL 是否属于已启用的 RSAS / RSASM 产品路径 → 用采集 Session 实时拉取
-      该路径页面 → 解析页面表格得到全部历史升级包（不受快照保留窗口限制）→
-      返回每条包的版本、类型（合集包 / 增量包 / 全量包 / 未标注）、适用基线、
-      大小、发布时间、MD5 与绝对下载地址。
+      校验 URL 是否属于已启用的 RSAS 产品下的「系统插件升级包 / Web 插件升级包」
+      路径（其他产品与路径类型不处理）→ 用采集 Session 实时拉取该路径页面 →
+      解析页面表格得到全部历史升级包（不受快照保留窗口限制）→ 返回每条包的版本、
+      类型（合集包 / 增量包 / 全量包 / 未标注）、适用基线、大小、发布时间、MD5、
+      绝对下载地址，以及按基线依赖生成的升级路线图 roadmap。
 
 下载链接是升级站点公开的附件地址（/update/downloads/id/<id>），前端直接
 批量触发浏览器下载，后端不做代理转发，避免服务器重复消耗下载带宽。
@@ -24,7 +25,10 @@ from src.collectors.nsfocus import (
 )
 from src.core.logger import get_logger
 from src.core.rsas_packages import (
+    TARGET_PATH_LABELS,
+    build_roadmap,
     dedupe_packages,
+    is_target_path,
     normalize_package,
     summarize_packages,
 )
@@ -37,6 +41,9 @@ logger = get_logger('api.rsas')
 
 bp_rsas = Blueprint('rsas', __name__, url_prefix='/api/tools/rsas')
 
+# RSAS 工具只处理「远程安全评估系统(RSAS)」产品；RSASM / RSAS-AAS 等不在范围内
+_ALLOWED_PRODUCTS = ('远程安全评估系统(RSAS)',)
+
 # 页面拉取结果缓存：同一路径短时间内重复点击/刷新筛选不重复请求升级站点
 _CACHE_TTL = 180
 _CACHE_MAX = 60
@@ -44,11 +51,13 @@ _CACHE = {}
 
 
 def _known_rsas_paths() -> dict:
-    """从已启用产品目录收集 RSAS 系列产品的全部路径（含 chain）。
+    """从已启用产品目录收集 RSAS 产品下「系统插件升级包 / Web 插件升级包」路径。
 
     返回 {path: {'products': [...], 'chains': [[...]], 'types': [...]}}。
-    路径来源同时兼容 package_type（老数据/手工维护）与 package_type_discovered
-    （路径发现结果），两者任一包含即可通过校验。
+    只接受产品名在白名单（远程安全评估系统(RSAS)）且路径叶子为系统插件升级包 /
+    Web 插件升级包的路径；RSASM、RSAS-AAS、RSAS 5.0 及系统升级包 / 补丁 / 规则包
+    等其他路径一律不进入白名单。路径来源同时兼容 package_type 与
+    package_type_discovered，两者任一包含即可通过校验。
     """
     from src.models.database import query
 
@@ -59,7 +68,7 @@ def _known_rsas_paths() -> dict:
     )
     for r in rows:
         name = r.get('name') or ''
-        if 'RSAS' not in name.upper():
+        if name not in _ALLOWED_PRODUCTS:
             continue
         for col in ('package_type', 'package_type_discovered'):
             raw = r.get(col)
@@ -77,10 +86,12 @@ def _known_rsas_paths() -> dict:
                 u = (p.get('url') or '').strip().rstrip('/')
                 if not u:
                     continue
+                chain = [str(x) for x in (p.get('chain') or []) if x]
+                if not is_target_path(chain):
+                    continue
                 entry = mapping.setdefault(u, {'products': [], 'chains': [], 'types': []})
                 if name not in entry['products']:
                     entry['products'].append(name)
-                chain = [str(x) for x in (p.get('chain') or []) if x]
                 if chain and chain not in entry['chains']:
                     entry['chains'].append(chain)
                 if chain and chain[-1] not in entry['types']:
@@ -139,7 +150,10 @@ def rsas_packages():
     if not info:
         return jsonify({
             'code': 400,
-            'message': f'该路径不在 RSAS 产品目录中：{path}。请点「选择产品路径」从 RSAS 产品下选取',
+            'message': (
+                f'该路径不在 RSAS 支持范围内：{path}。仅支持 RSAS 产品下的'
+                f'「{" / ".join(TARGET_PATH_LABELS)}」路径，请点「选择产品路径」重新选取'
+            ),
         }), 400
 
     cached = _cache_get(full_url, refresh)
@@ -200,6 +214,7 @@ def rsas_packages():
         'fetched_at': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
         'cache': 'miss',
         'summary': summarize_packages(packages),
+        'roadmap': build_roadmap(packages),
         'packages': packages,
     }
     _cache_put(full_url, payload)

@@ -2215,3 +2215,44 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .rsas-link:hover{text-decoration:underline}
 .rsas-copy-btn{margin-left:6px;padding:2px 5px}
 .rsas-copy-btn .ico{width:12px;height:12px}
+.rsas-viewtabs{display:inline-flex;gap:3px;margin-left:auto;background:var(--gray-bg);padding:3px;border-radius:8px}
+.rsas-viewtab{display:inline-flex;align-items:center;gap:5px;border:0;background:transparent;padding:4px 10px;border-radius:6px;font-size:12px;color:var(--muted);cursor:pointer;white-space:nowrap}
+.rsas-viewtab:hover{color:var(--text)}
+.rsas-viewtab.active{background:var(--card);color:var(--primary);font-weight:600;box-shadow:0 1px 2px rgba(15,23,42,.08)}
+.rsas-viewtab .ico{width:13px;height:13px}
+.rsas-filter-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:8px 12px;margin-bottom:10px}
+.rsas-road-ov{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:10px}
+.rsas-road-label{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--primary)}
+.rsas-road-label .ico{width:14px;height:14px}
+.rsas-road-latest{font-size:15px;font-weight:700;color:var(--text)}
+.rsas-road-title{font-size:12px;font-weight:600;color:var(--muted);margin:4px 0 8px}
+.rsas-timeline{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 12px;scroll-behavior:smooth}
+.rsas-ms{flex:0 0 200px;display:flex}
+.rsas-ms-card{flex:1;background:var(--card);border:1px solid var(--border);border-top:3px solid var(--primary);border-radius:10px;padding:9px 11px;display:flex;flex-direction:column;gap:4px;min-height:132px}
+.rsas-ms.is-latest .rsas-ms-card{border-color:var(--primary);border-top-color:var(--primary);background:var(--primary-light)}
+.rsas-ms-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.rsas-ms-date{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.rsas-ms-ver{font-size:13px;font-weight:700;color:var(--text);word-break:break-all}
+.rsas-ms-meta{font-size:11.5px;color:var(--muted);line-height:1.4;word-break:break-all}
+.rsas-ms-meta b{color:var(--text)}
+.rsas-ms-inc{font-size:11.5px;color:var(--primary-text)}
+.rsas-ms-act{margin-top:auto;padding-top:4px}
+.rsas-route-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-top:10px}
+.rsas-route-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font-size:13px}
+.rsas-route-pick{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.rsas-route-pick label{color:var(--muted);font-weight:600}
+.rsas-route-pick select{padding:5px 9px;border:1px solid var(--border);border-radius:6px;font-size:12px;background:var(--card);color:var(--text);min-width:280px;max-width:100%}
+.rsas-route-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;padding:8px 10px;background:var(--gray-bg);border-radius:8px}
+.rsas-steps{display:flex;flex-direction:column;gap:7px}
+.rsas-step{display:flex;align-items:center;gap:10px;border:1px solid var(--border);border-radius:8px;padding:8px 10px;background:var(--card)}
+.rsas-step-no{flex:0 0 26px;height:26px;border-radius:50%;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+.rsas-step-body{flex:1;min-width:0}
+.rsas-step-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rsas-step-ver{font-size:13px;font-weight:600;color:var(--text)}
+.rsas-step-file{font-family:'SF Mono','Consolas',monospace;font-size:11px;color:var(--muted);margin-top:2px;word-break:break-all}
+.rsas-step-act{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.rsas-step-act .btn{display:inline-flex;align-items:center;gap:4px}
+.rsas-step-act .btn .ico{width:12px;height:12px}
+.rsas-route-ok{display:flex;align-items:center;gap:6px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--gray-bg);font-size:12.5px;color:var(--text)}
+.rsas-route-ok .ico{width:15px;height:15px;color:var(--primary)}
+.rsas-route-warn{padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:#fff7ed;font-size:12.5px;color:#9a3412}

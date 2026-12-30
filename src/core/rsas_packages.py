@@ -120,3 +120,148 @@ def summarize_packages(packages: list) -> dict:
             k = 'other'
         summary[k] += 1
     return summary
+
+
+# ── 升级路线图 ─────────────────────────────────────────────────
+# 合集包的基线是通配写法（如 V6.0R02F01.45*），表示可覆盖该系列下的任意版本；
+# 增量包的基线是精确版本号（如 V6.0R02F01.4717），表示必须从该版本起升级。
+
+def version_key(version: str) -> tuple:
+    """版本号自然排序键：V6.0R02F01.4718 → (6, 0, 2, 1, 4718)。"""
+    return tuple(int(x) for x in re.findall(r'\d+', version or ''))
+
+
+def base_matches(base: str, version: str) -> bool:
+    """判断适用基线是否覆盖给定版本；通配符 `*` 按前缀匹配。"""
+    base = (base or '').strip()
+    version = (version or '').strip()
+    if not base:
+        return True
+    if base.endswith('*'):
+        return version.startswith(base[:-1])
+    return base == version
+
+
+def _roadmap_node(p: dict) -> dict:
+    return {
+        'v': p.get('package_version') or '',
+        'kind': p.get('kind') or 'other',
+        'base': p.get('base_version') or '',
+        'published_at': p.get('published_at') or '',
+        'file_size': p.get('file_size_raw') or '',
+        'file_name': p.get('file_name') or '',
+        'download_url': p.get('download_url') or '',
+    }
+
+
+def build_roadmap(packages: list) -> dict:
+    """根据全量升级包构建升级路线图（按版本升序的节点、合集里程碑、可升级边）。
+
+    边定义：从版本 v 出发，可升级到「适用基线覆盖 v 且版本高于 v」的合集包 /
+    增量包 / 全量包；若同时存在多个候选（如既可升合集包也可升下一个增量包），
+    路线规划优先取版本最高的候选，从而自动跳过被合集包覆盖的中间增量包。
+    """
+    pkgs = [p for p in (packages or []) if (p.get('package_version') or '').strip()]
+    pkgs.sort(key=lambda p: (version_key(p.get('package_version')), p.get('published_at') or ''))
+    if not pkgs:
+        return {'series': '', 'latest': '', 'nodes': [], 'milestones': [], 'applicable': {}}
+
+    nodes = [_roadmap_node(p) for p in pkgs]
+    versions = [n['v'] for n in nodes]
+    latest = versions[-1]
+    series = latest.rsplit('.', 1)[0] if '.' in latest else ''
+
+    applicable = {}
+    for v in versions:
+        nxt = []
+        for n in nodes:
+            pv = n['v']
+            if pv == v or n['kind'] not in ('bundle', 'incremental', 'full'):
+                continue
+            if version_key(pv) <= version_key(v):
+                continue
+            base = n['base']
+            if n['kind'] == 'full' and not base:
+                nxt.append(pv)
+            elif base_matches(base, v):
+                nxt.append(pv)
+        applicable[v] = nxt
+
+    milestones = [
+        {
+            'v': n['v'],
+            'base': n['base'],
+            'published_at': n['published_at'],
+            'file_size': n['file_size'],
+            'file_name': n['file_name'],
+            'download_url': n['download_url'],
+        }
+        for n in nodes if n['kind'] == 'bundle'
+    ]
+    return {
+        'series': series,
+        'latest': latest,
+        'latest_published_at': nodes[-1]['published_at'],
+        'nodes': nodes,
+        'milestones': milestones,
+        'applicable': applicable,
+    }
+
+
+def plan_upgrade_route(start_version: str, packages_or_roadmap) -> list:
+    """按当前版本规划到最新版本的最短升级顺序（返回节点列表）。
+
+    输入可以是 packages 列表，也可以是 build_roadmap 的结果。无法匹配任何
+    后续包时返回空列表；已是最新版本时也返回空列表。
+    """
+    if isinstance(packages_or_roadmap, dict):
+        nodes = packages_or_roadmap.get('nodes') or []
+        latest = packages_or_roadmap.get('latest') or ''
+    else:
+        nodes = [_roadmap_node(p) for p in (packages_or_roadmap or []) if (p.get('package_version') or '').strip()]
+        nodes.sort(key=lambda n: version_key(n['v']))
+        latest = nodes[-1]['v'] if nodes else ''
+    start = (start_version or '').strip()
+    if not start or not nodes or not latest:
+        return []
+    if version_key(start) >= version_key(latest):
+        return []
+
+    route = []
+    cur = start
+    used = {start}
+    for _ in range(len(nodes) + 2):
+        if cur == latest:
+            break
+        candidates = []
+        for n in nodes:
+            v = n['v']
+            if v in used or version_key(v) <= version_key(cur):
+                continue
+            kind = n.get('kind') or 'other'
+            if kind not in ('bundle', 'incremental', 'full'):
+                continue
+            base = n.get('base') or ''
+            if kind == 'full' and not base:
+                candidates.append(n)
+            elif base_matches(base, cur):
+                candidates.append(n)
+        if not candidates:
+            break
+        nxt = max(candidates, key=lambda n: version_key(n['v']))
+        route.append(nxt)
+        used.add(nxt['v'])
+        cur = nxt['v']
+    return route if cur == latest else []
+
+
+# RSAS 工具只处理系统插件包与 Web 插件包这两类路径
+TARGET_PATH_LABELS = ('系统插件升级包', 'web插件升级包')
+
+
+def is_target_path(chain) -> bool:
+    """只放行系统插件升级包 / Web 插件升级包路径（叶子名称匹配，忽略大小写）。"""
+    if not chain:
+        return False
+    leaf = str(list(chain)[-1] or '').strip().lower()
+    return leaf in TARGET_PATH_LABELS

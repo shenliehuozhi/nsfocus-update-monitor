@@ -11,14 +11,19 @@ import json
 from pathlib import Path
 
 from src.core.rsas_packages import (
+    base_matches,
+    build_roadmap,
     classify_kind,
     dedupe_packages,
     extract_base_version,
     extract_download_id,
     extract_package_type,
+    is_target_path,
     normalize_download_url,
     normalize_package,
+    plan_upgrade_route,
     summarize_packages,
+    version_key,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -143,9 +148,30 @@ def test_rsas_download_ui_marks_kinds_and_offers_batch_actions():
     assert 'rsas-kind' in rows
     assert 'download_url' in rows and '下载' in rows
     # 批量下载顺序触发并提示允许多文件下载
-    batch = _section('async function rsasBatchDownload', '// RSAS 产品路径')
-    assert 'sel[i]' in batch and 'setTimeout' in batch
+    batch = _section('async function _rsasDownloadSequential', '// RSAS 产品路径')
+    assert 'list[i]' in batch and 'setTimeout' in batch
     assert '允许下载多个文件' in batch
+    assert 'rsasBatchDownload' in batch and 'rsasDownloadRoute' in batch
+
+
+def test_rsas_picker_only_shows_system_and_web_plugin_paths():
+    picker = _section('async function rsasOpenPicker', 'function rsasSelectPathByUrl')
+    assert "_RSAS_WHITELIST = new Set(['远程安全评估系统(RSAS)'])" in TOOLS
+    assert 'RSASM' not in _section('// ── RSAS 漏洞库下载', 'async function toolRsasDownloadOpen')
+    assert '_RSAS_PATH_LABEL_RE' in picker
+    assert 'filterPaths' in picker
+    assert '系统插件升级包 / Web 插件升级包' in picker
+
+
+def test_rsas_roadmap_ui_present():
+    rsas = _section('async function toolRsasDownloadOpen', 'function rsasSelectPathByUrl')
+    for needle in (
+        '升级路线图', 'rsasSwitchView', 'rsasRenderRoadmap',
+        'rsasRenderRoute', '_rsasPlanRoute', 'rsasDownloadRoute',
+        'rsasCopyRouteLinks', 'rsasRouteStart', 'rsasTimeline',
+        '按当前版本生成升级路线', '合集包里程碑',
+    ):
+        assert needle in rsas
 
 
 # ── 5. 后端路由注册 & RSAS 路径白名单 ─────────────────────────
@@ -160,14 +186,20 @@ def test_rsas_blueprint_registered_and_route_exists():
     assert '_resolve_collect_cookie' in route_src
 
 
-def test_known_rsas_paths_only_accepts_rsas_products(monkeypatch):
+def test_known_rsas_paths_only_accepts_system_and_web_plugin_paths(monkeypatch):
     from src.web.routes import rsas_routes
 
     rows = [
         {
             'name': '远程安全评估系统(RSAS)',
             'package_type': json.dumps({'paths': [
-                {'url': '/update/listRsasDetail/v/vulsys2', 'chain': ['远程安全评估系统(RSAS)', '系统插件升级包']},
+                {'url': '/update/listRsasDetail/v/vulsys2', 'chain': ['远程安全评估系统(RSAS)', 'V6.0R04F05', '系统插件升级包']},
+                {'url': '/update/listRsasDetail/v/vulweb2', 'chain': ['远程安全评估系统(RSAS)', 'V6.0R04F05', 'Web插件升级包']},
+                {'url': '/update/listRsasDetail/v/vulsys-arm64', 'chain': ['远程安全评估系统(RSAS)', '飞腾系列', '系统插件升级包']},
+                {'url': '/update/listRsasDetail/v/rsassys', 'chain': ['远程安全评估系统(RSAS)', 'V6.0R04F04', '系统升级包']},
+                {'url': '/update/listRsasDetail/v/vulca', 'chain': ['远程安全评估系统(RSAS)', 'V6.0R04F04', '代码审计规则包']},
+                {'url': '/update/listAas/v/v5', 'chain': ['远程安全评估系统(RSAS)', 'RSAS-AAS 5.0']},
+                {'url': '/update/listRsasScDetail/v/vulsys', 'chain': ['远程安全评估系统(RSAS)', 'RSAS-SC', '系统引擎升级包']},
             ]}),
             'package_type_discovered': '',
         },
@@ -191,6 +223,73 @@ def test_known_rsas_paths_only_accepts_rsas_products(monkeypatch):
     assert '/update/listRsasDetail/v/vulsys2' in known
     assert known['/update/listRsasDetail/v/vulsys2']['types'] == ['系统插件升级包']
     assert known['/update/listRsasDetail/v/vulsys2']['products'] == ['远程安全评估系统(RSAS)']
-    assert '/update/listRsasmDetail/v/2021101401' in known
-    # 非 RSAS 产品路径不得进入白名单
-    assert '/update/listWafV69Detail/v/rule' not in known
+    assert '/update/listRsasDetail/v/vulweb2' in known
+    assert known['/update/listRsasDetail/v/vulweb2']['types'] == ['Web插件升级包']
+    assert '/update/listRsasDetail/v/vulsys-arm64' in known
+    # 其他路径类型（系统升级包 / 规则包 / RSAS-AAS / 系统引擎包）一律不进入白名单
+    for bad in (
+        '/update/listRsasDetail/v/rsassys', '/update/listRsasDetail/v/vulca',
+        '/update/listAas/v/v5', '/update/listRsasScDetail/v/vulsys',
+        '/update/listRsasmDetail/v/2021101401', '/update/listWafV69Detail/v/rule',
+    ):
+        assert bad not in known
+
+
+def test_target_path_filter_and_version_helpers():
+    assert is_target_path(['远程安全评估系统(RSAS)', '系统插件升级包'])
+    assert is_target_path(['远程安全评估系统(RSAS)', 'Web插件升级包'])
+    assert is_target_path(['远程安全评估系统(RSAS)', 'WEB插件升级包'])
+    assert not is_target_path(['远程安全评估系统(RSAS)', '系统升级包'])
+    assert not is_target_path(['远程安全评估系统(RSAS)', 'RSAS-AAS 5.0'])
+    assert not is_target_path(['绿盟远程安全评估管理系统(RSASM)', '知识库升级包'])
+    assert not is_target_path([])
+    assert version_key('V6.0R02F01.4718') == (6, 0, 2, 1, 4718)
+    assert version_key('V6.0R02F01.4700') < version_key('V6.0R02F01.4701')
+    assert base_matches('V6.0R02F01.45*', 'V6.0R02F01.4505')
+    assert not base_matches('V6.0R02F01.45*', 'V6.0R02F01.4600')
+    assert base_matches('V6.0R02F01.4717', 'V6.0R02F01.4717')
+    assert not base_matches('V6.0R02F01.4717', 'V6.0R02F01.4718')
+    assert base_matches('', 'V6.0R02F01.4718')
+
+
+def _mk_pkg(ver, kind, base, day=1):
+    return {
+        'package_version': ver,
+        'kind': kind,
+        'kind_label': {'bundle': '合集包', 'incremental': '增量包', 'full': '全量包'}.get(kind, '未标注'),
+        'base_version': base,
+        'published_at': f'2026-01-{day:02d} 00:00:00',
+        'file_size_raw': '1.0M',
+        'file_name': f'rsas-vulsys-{ver}.dat',
+        'download_url': f'https://update.nsfocus.com/update/downloads/id/{ver[-4:]}',
+    }
+
+
+def test_build_roadmap_and_plan_upgrade_route_prefer_bundle():
+    pkgs = [
+        _mk_pkg('V6.0R02F01.4500', 'bundle', 'V6.0R02F01.44*', 1),
+        _mk_pkg('V6.0R02F01.4501', 'incremental', 'V6.0R02F01.4500', 2),
+        _mk_pkg('V6.0R02F01.4502', 'incremental', 'V6.0R02F01.4501', 3),
+        _mk_pkg('V6.0R02F01.4600', 'bundle', 'V6.0R02F01.45*', 4),
+        _mk_pkg('V6.0R02F01.4601', 'incremental', 'V6.0R02F01.4600', 5),
+        _mk_pkg('V6.0R02F01.4602', 'incremental', 'V6.0R02F01.4601', 6),
+    ]
+    road = build_roadmap(pkgs)
+    assert road['latest'] == 'V6.0R02F01.4602'
+    assert road['series'] == 'V6.0R02F01'
+    assert [m['v'] for m in road['milestones']] == ['V6.0R02F01.4500', 'V6.0R02F01.4600']
+    assert len(road['nodes']) == 6
+    # 从 4501 出发：同时可升下一个增量包 4502 和合集包 4600，优先合集包
+    assert road['applicable']['V6.0R02F01.4501'] == ['V6.0R02F01.4502', 'V6.0R02F01.4600']
+    route = plan_upgrade_route('V6.0R02F01.4501', pkgs)
+    assert [n['v'] for n in route] == ['V6.0R02F01.4600', 'V6.0R02F01.4601', 'V6.0R02F01.4602']
+    # 页面外的历史版本也可通过合集包通配基线 44* 接入路线
+    route2 = plan_upgrade_route('V6.0R02F01.4405', road)
+    assert [n['v'] for n in route2] == [
+        'V6.0R02F01.4500', 'V6.0R02F01.4600', 'V6.0R02F01.4601', 'V6.0R02F01.4602',
+    ]
+    # 已是最新 / 无匹配路径
+    assert plan_upgrade_route('V6.0R02F01.4602', pkgs) == []
+    assert plan_upgrade_route('V9.9.9.9999', pkgs) == []
+    assert plan_upgrade_route('', pkgs) == []
+    assert build_roadmap([])['latest'] == ''
