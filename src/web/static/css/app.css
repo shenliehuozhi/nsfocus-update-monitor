@@ -2106,6 +2106,24 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .cfg-grid .cfg-section-hd .toggle-switch{flex:0 0 auto}
 @media (max-width:900px){.cfg-grid{grid-template-columns:1fr}}
 
+/* ── 系统配置页重构 2026-12-30：顶部开关总览 + 下方参数分区 ── */
+.cfg-switches{display:grid;gap:14px;margin-bottom:14px}
+.cfg-switch-group{background:var(--card);border:1px solid var(--border);border-radius:10px;box-shadow:0 1px 3px rgba(0,0,0,.04);padding:0 16px 14px}
+.cfg-switch-group .cfg-section-hd{margin:0 -16px 12px;padding:12px 16px;border-bottom:1px solid var(--border);font-size:13px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--text);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cfg-switch-group .cfg-section-hd>.ico{width:15px;height:15px;color:var(--primary-text);flex:0 0 auto}
+.cfg-switch-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.cfg-switch-grid .cfg-flag{padding:10px 12px;border-radius:8px;background:var(--gray-bg);border:1px solid var(--border);border-left:3px solid var(--gray-border)}
+.cfg-switch-grid .cfg-flag.is-on{border-left-color:var(--primary)}
+.cfg-switch-grid .cfg-flag.is-on-warn{border-color:#f0dca8;border-left-color:#e5a000;background:#fffbf0}
+.cfg-switch-grid .cfg-flag.is-on-danger{border-color:#f2c8cd;border-left-color:var(--danger);background:#fff5f6}
+.cfg-switch-grid .cfg-flag-title{font-size:12.5px}
+.cfg-switch-grid .cfg-flag-desc{font-size:11px;line-height:1.45;margin-top:3px;display:block}
+.cfg-switch-grid .cfg-flag .toggle-switch{flex:0 0 auto}
+.cfg-switch-group.is-instant .cfg-switch-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.cfg-switch-group:not(.is-instant) .cfg-flag:last-child{grid-column:1 / -1}
+@media (max-width:1100px){.cfg-switch-group.is-instant .cfg-switch-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:900px){.cfg-switch-grid,.cfg-switch-group.is-instant .cfg-switch-grid{grid-template-columns:1fr}}
+
 /* ── 事件与日志页改版 2026-12-30：状态/操作拆分、展开箭头、tab 与紧凑徽标 ── */
 .evt-bar{background:var(--card)}
 .evt-tabs{display:flex;align-items:center;gap:3px;padding:8px 14px;border-bottom:1px solid var(--border);flex-wrap:wrap}

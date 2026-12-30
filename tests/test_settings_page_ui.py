@@ -1,4 +1,4 @@
-"""系统配置页 UI 回归：两列顺序布局、sticky 保存条、行式开关与状态标签。"""
+"""系统配置页 UI 回归：开关总览 + 参数分区、sticky 保存条与状态标签。"""
 from tests.frontend_source import WEB, js_source
 
 CSS = (WEB / 'static' / 'css' / 'app.css').read_text(encoding='utf-8')
@@ -18,13 +18,21 @@ def test_settings_two_column_ordered_layout():
     assert "document.getElementById('app').innerHTML=`<div class=\"card settings-card\">" in fn
     assert '<div class="cfg-grid">' in fn
     assert fn.count('<div class="cfg-col">') == 2
-    assert "${icon('zap')}开关选项" in fn
+    assert "${icon('zap')}即时生效开关" in fn
+    assert "${icon('settings')}保存后生效开关" in fn
     assert "${icon('activity')}采集设置" in fn
     assert "${icon('database')}存储与保留" in fn
-    assert "${icon('wrench')}高级选项" in fn
+    assert "${icon('refresh')}探测与预检" in fn
+    assert "${icon('pause')}静默与频率" in fn
     assert "${icon('users')}通知联系信息" in fn
+    assert '<div class="cfg-switches">' in fn
+    assert 'class="cfg-section cfg-switch-group is-instant"' in fn
+    assert 'class="cfg-switch-grid"' in fn
     assert '.cfg-col' in CSS
     assert '.cfg-grid{display:grid!important' in CSS
+    assert '.cfg-switches{' in CSS
+    assert '.cfg-switch-group{' in CSS
+    assert '.cfg-switch-grid{' in CSS
 
 
 def test_settings_sticky_save_bar_and_dirty_state():
@@ -54,11 +62,12 @@ def test_settings_replaces_emoji_and_repeats_no_save_hint():
 
 def test_settings_toggle_rows_and_status_chips():
     fn = _settings_source()
-    assert fn.count('class="cfg-row cfg-toggle-row"') >= 4
+    assert fn.count('class="cfg-flag') >= 8
+    assert 'cfg-toggle-row' not in fn
     assert 'class="cfg-flag-copy"' in fn and 'class="cfg-flag-title"' in fn
     assert 'class="cfg-stats"' in fn
     assert '上次备份' in fn and '备份占用' in fn and '磁盘剩余' in fn
-    assert '.cfg-toggle-row{' in CSS
+    assert '.cfg-switch-grid{' in CSS
     assert '.cfg-flag{justify-content:space-between' in CSS
     assert '.cfg-stats{' in CSS and '.cfg-stat{' in CSS
 
@@ -102,3 +111,31 @@ def test_settings_web_allowlist_ui():
     assert '.wl-modal-body{' in CSS
     assert '本机回环始终放行' in src
     assert '页面、静态资源与全部接口' in src
+
+
+def test_settings_all_switches_centralized_in_overview():
+    fn = _settings_source()
+    switches = fn[fn.index('<div class="cfg-switches">'):fn.index('<div class="cfg-grid">')]
+    params = fn[fn.index('<div class="cfg-grid">'):]
+    all_ids = [
+        'cfg-maintenance', 'cfg-weballow', 'cfg-scheduler-enabled',
+        'cfg-attach-cache-enabled', 'cfg-quiet-enabled',
+        'cfg-heartbeat-enabled', 'cfg-channel-health', 'cfg-event-enabled',
+    ]
+    assert len(all_ids) == 8
+    for sid in all_ids:
+        assert f'id="{sid}"' in switches, sid
+        assert f'id="{sid}"' not in params, sid
+    assert switches.count('class="toggle-switch"') == 8
+    assert 'class="toggle-switch"' not in params
+    # 联动目标（条件参数区）仍在下方参数卡片中
+    for pid in ('attach-cache-opts', 'quiet-times', 'heartbeat-interval-row', 'event-config-area'):
+        assert f'id="{pid}"' in params, pid
+
+
+def test_settings_dirty_only_for_save_switches():
+    fn = _settings_source()
+    assert "t.closest('.cfg-switch-group.is-instant')" in fn
+    assert "t.id==='cfg-scheduler-enabled'" in fn
+    # 保存后生效的开关拨动后应提示未保存
+    assert "t.closest('.cfg-flag')" not in fn

@@ -305,10 +305,10 @@ async function settings(){
   </div>
   <div class="card-bd">
     ${isCollecting?`<div class="obs-alert danger">${icon('alert')} 采集正在进行中，保存配置将同时停止采集</div>`:''}
-    <div class="cfg-grid">
-    <div class="cfg-col"><div class="cfg-section">
-      <div class="cfg-section-hd">${icon('zap')}开关选项 <span class="cfg-effect">即时生效</span></div>
-      <div class="cfg-flags">
+    <div class="cfg-switches">
+      <div class="cfg-section cfg-switch-group is-instant">
+        <div class="cfg-section-hd">${icon('zap')}即时生效开关 <span class="cfg-effect">拨动即提交</span></div>
+        <div class="cfg-switch-grid">
         <div class="cfg-flag${cfg.maintenance_mode==='1'?' is-on-warn':''}">
           <div class="cfg-flag-copy"><div class="cfg-flag-title">${icon('pause')}<span>维护模式</span></div><span class="cfg-flag-desc">开启后所有推送静默（采集照常），调试时避免误发通知</span></div>
           <label class="toggle-switch"><input type="checkbox" id="cfg-maintenance" ${cfg.maintenance_mode==='1'?'checked':''} data-on-change="_toggleMaintenance" data-args='${_dataArgs('$el')}'><span class="toggle-slider"></span></label>
@@ -317,15 +317,41 @@ async function settings(){
           <div class="cfg-flag-copy"><div class="cfg-flag-title">${icon('key')}<span>Web 访问来源白名单</span><button type="button" class="btn btn-outline btn-xs cfg-allowlist-edit" data-on-click="openWebAllowlistModal">配置</button></div><span class="cfg-flag-desc">${escHtml(_webAllowlistSummary(cfg.web_allowlist_enabled, cfg.web_allowlist))}</span></div>
           <label class="toggle-switch"><input type="checkbox" id="cfg-weballow" ${cfg.web_allowlist_enabled==='1'?'checked':''} data-on-change="_toggleWebAllowlist" data-args='${_dataArgs('$el')}'><span class="toggle-slider"></span></label>
         </div>
+        <div class="cfg-flag${cfg.scheduler_enabled!=='0'?' is-on':''}">
+          <div class="cfg-flag-copy"><div class="cfg-flag-title">${icon('activity')}<span>启用调度器</span></div><span class="cfg-flag-desc">关闭后采集和心跳任务暂停，可用于维护调试</span></div>
+          <label class="toggle-switch"><input id="cfg-scheduler-enabled" type="checkbox" ${cfg.scheduler_enabled!=='0'?'checked':''} data-on-change="handleSchedulerToggle" data-args='${_dataArgs('$el')}'><span class="toggle-slider"></span></label>
+        </div>
+        </div>
+      </div>
+      <div class="cfg-section cfg-switch-group">
+        <div class="cfg-section-hd">${icon('settings')}保存后生效开关 <span class="cfg-effect is-muted-eff">随「保存配置」提交</span></div>
+        <div class="cfg-switch-grid">
+        <div class="cfg-flag">
+          <div class="cfg-flag-copy"><div class="cfg-flag-title">${icon('database')}<span>附件本地缓存</span></div><span class="cfg-flag-desc">同一文件在有效期内发给多个客户时只下载一次，按 MD5 校验${acLowDisk?' · 磁盘剩余不足，开启后也会跳过':''}</span></div>
+          <label class="toggle-switch"><input id="cfg-attach-cache-enabled" type="checkbox" ${acEnabled?'checked':''} data-on-change="_setDisplay" data-args='${_dataArgs('attach-cache-opts','$checked')}'><span class="toggle-slider"></span></label>
+        </div>
+        <div class="cfg-flag">
+          <div class="cfg-flag-copy"><div class="cfg-flag-title">${icon('pause')}<span>静默时段</span></div><span class="cfg-flag-desc">${cfg.quiet_hours_enabled==='1'?'每日 '+escHtml(cfg.quiet_hours_start||'22:00')+' – '+escHtml(cfg.quiet_hours_end||'08:00')+' 不发送任何通知（采集照常）':'开启后指定时段内不发送邮件 / Webhook 通知（采集照常）'}</span></div>
+          <label class="toggle-switch"><input type="checkbox" id="cfg-quiet-enabled" ${cfg.quiet_hours_enabled==='1'?'checked':''} data-on-change="_setDisplay" data-args='${_dataArgs('quiet-times', '$checked')}' aria-label="启用静默时段"><span class="toggle-slider"></span></label>
+        </div>
+        <div class="cfg-flag">
+          <div class="cfg-flag-copy"><div class="cfg-flag-title">${icon('refresh')}<span>主动心跳</span></div><span class="cfg-flag-desc">开启后定时发送心跳请求维持 Session 活跃，间隔在「探测与预检」中设置</span></div>
+          <label class="toggle-switch"><input type="checkbox" id="cfg-heartbeat-enabled" ${cfg.heartbeat_enabled==='1'?'checked':''} data-on-change="_setDisplay" data-args='${_dataArgs('heartbeat-interval-row', '$checked')}'><span class="toggle-slider"></span></label>
+        </div>
+        <div class="cfg-flag">
+          <div class="cfg-flag-copy"><div class="cfg-flag-title">${icon('check')}<span>每日渠道体检</span></div><span class="cfg-flag-desc">每天 04:00 对邮件渠道只做 SMTP 连接+登录（不发信），失败产生「渠道体检失败」事件</span></div>
+          <label class="toggle-switch"><input type="checkbox" id="cfg-channel-health" ${cfg.channel_health_enabled==='0'?'':'checked'}><span class="toggle-slider"></span></label>
+        </div>
+        <div class="cfg-flag">
+          <div class="cfg-flag-copy"><div class="cfg-flag-title">${icon('alert')}<span>启用系统事件通知</span></div><span class="cfg-flag-desc">系统异常时发送告警通知，与订阅规则推送独立；渠道与事件类型见下方「系统事件通知」</span></div>
+          <label class="toggle-switch"><input id="cfg-event-enabled" type="checkbox" ${cfg.event_enabled?'checked':''} data-on-change="_setBlock" data-args='${_dataArgs('event-config-area', '$checked')}'><span class="toggle-slider"></span></label>
+        </div>
+        </div>
       </div>
     </div>
-
-    <div class="cfg-section">
-      <div class="cfg-section-hd">${icon('activity')}采集设置 <span class="cfg-effect">调度器即时生效</span></div>
-      <div class="cfg-row cfg-toggle-row">
-        <div class="cfg-toggle-copy"><div class="cfg-toggle-title">启用调度器 <span class="cfg-effect">即时生效</span></div><p class="cfg-hint">关闭后采集和心跳任务暂停，可用于维护调试</p></div>
-        <label class="toggle-switch"><input id="cfg-scheduler-enabled" type="checkbox" ${cfg.scheduler_enabled!=='0'?'checked':''} data-on-change="handleSchedulerToggle" data-args='${_dataArgs('$el')}'><span class="toggle-slider"></span></label>
-      </div>
+    <div class="cfg-grid">
+    <div class="cfg-col"><div class="cfg-section">
+      <div class="cfg-section-hd">${icon('activity')}采集设置</div>
       <div class="cfg-row">
         <div class="form-group"><label>采集间隔 <span class="cfg-unit">(小时)</span></label><input id="cfg-interval" type="number" value="${cfg.collect_interval||4}" min="1" max="24"><p class="cfg-hint">快速采集周期，建议1-4小时；过短易被封IP</p></div>
       </div>
@@ -362,16 +388,13 @@ async function settings(){
       <div class="cfg-row">
         <div class="form-group"><label>附件上限 <span class="cfg-unit">(MB)</span></label><input id="cfg-attach" type="number" value="${Math.min(100,parseInt(cfg.attachment_max_mb||10,10)||10)}" min="1" max="100"><p class="cfg-hint">1–100 MB（100 MB 为硬上限）；超过则正文只给下载地址，建议不超过 50 MB</p></div>
       </div>
-      <div class="cfg-row cfg-toggle-row">
-        <div class="cfg-toggle-copy"><div class="cfg-toggle-title">附件本地缓存</div><p class="cfg-hint">同一文件在有效期内发给多个客户时只下载一次；仅缓存不超过附件上限的包，命中后按 MD5 校验。磁盘剩余不足 ${acFreeMinText} 时自动跳过。</p>${acLowDisk?`<p class="cfg-hint text-warn fw600">${icon('alert')} 当前磁盘剩余 ${acFreeText}，已低于安全阈值，开启后也会跳过缓存</p>`:''}</div>
-        <label class="toggle-switch"><input id="cfg-attach-cache-enabled" type="checkbox" ${acEnabled?'checked':''} data-on-change="_setDisplay" data-args='${_dataArgs('attach-cache-opts','$checked')}'><span class="toggle-slider"></span></label>
-      </div>
       <div id="attach-cache-opts" class="${acEnabled?'':'hidden'}">
         <div class="cfg-row">
           <div class="form-group"><label>缓存有效期 <span class="cfg-unit">(小时)</span></label><input id="cfg-attach-cache-ttl" type="number" value="${cfg.attachment_cache_ttl_hours||24}" min="1" max="720"><p class="cfg-hint">默认 24 小时，过期后自动删除并在下次发送时重新下载</p></div>
           <div class="form-group"><label>缓存上限 <span class="cfg-unit">(MB)</span></label><input id="cfg-attach-cache-max" type="number" value="${cfg.attachment_cache_max_mb||100}" min="10" max="4096"><p class="cfg-hint">超出后按最旧优先淘汰</p></div>
         </div>
-        <p class="cfg-hint"><span class="cfg-stat">当前占用 <b>${acText}</b></span> <button type="button" class="btn btn-xs btn-outline" data-on-click="clearAttachCache">${icon('trash')} 清理</button></p>
+        <p class="cfg-hint"><span class="cfg-stat">当前占用 <b>${acText}</b> · 磁盘剩余 ${acFreeText}（安全阈值 ${acFreeMinText}）</span> <button type="button" class="btn btn-xs btn-outline" data-on-click="clearAttachCache">${icon('trash')} 清理</button></p>
+        ${acLowDisk?`<p class="cfg-hint text-warn fw600">${icon('alert')} 当前磁盘剩余 ${acFreeText}，已低于安全阈值，开启后也会跳过缓存</p>`:''}
       </div>
       <div class="cfg-row">
         <div class="form-group"><label>历史保留条数 <span class="muted-10">(每版本+包类型组合)</span></label><input id="cfg-snapshots-per-group" type="number" value="${cfg.snapshots_per_group||5}" min="1" max="10"><p class="cfg-hint">每个「版本+包类型」组合保留的快照数，超出自动删旧（存储与采集数据页共用）</p></div>
@@ -380,33 +403,23 @@ async function settings(){
         <div class="form-group"><label>自动备份间隔 <span class="cfg-unit">(天)</span></label><input id="cfg-backup-days" type="number" value="${cfg.backup_interval_days||30}" min="1" max="365"><p class="cfg-hint">每天 03:30 检查，距上次备份超 N 天生成</p></div>
         <div class="form-group"><label>保留份数</label><input id="cfg-backup-keep" type="number" value="${cfg.backup_keep_count||6}" min="1" max="24"><p class="cfg-hint">超出后自动删最旧；调小并保存会立即清理多余备份（不可恢复）</p></div>
       </div>
-      
     </div>
 
     <div class="cfg-section">
-      <div class="cfg-section-hd">
-        <span>${icon('pause')}静默时段</span>
-        <span class="ml-auto flex items-center gap6">
-          <label class="toggle-switch"><input type="checkbox" id="cfg-quiet-enabled" ${cfg.quiet_hours_enabled==='1'?'checked':''} data-on-change="_setDisplay" data-args='${_dataArgs('quiet-times', '$checked')}' data-tip="启用静默时段" aria-label="启用静默时段"><span class="toggle-slider"></span></label>
-        </span>
+      <div class="cfg-section-hd">${icon('users')}通知联系信息 <span class="cfg-effect is-muted-eff">三项全填才展示</span></div>
+      <p class="cfg-section-sub">在邮件正文与底部展示运维联系方式，降低第三方 SMTP 发件被误判为钓鱼邮件的概率；<span class="text-amber-dark">姓名、邮箱、电话三项必须全部填写</span>。</p>
+      <div class="cfg-row">
+        <div class="form-group"><label>工程师姓名</label><input id="cfg-ops-name" type="text" value="${cfg.ops_contact_name||''}" placeholder="如:张三" maxlength="50"></div>
+        <div class="form-group"><label>工程师邮箱</label><input id="cfg-ops-email" type="email" value="${cfg.ops_contact_email||''}" placeholder="如:zhangsan@company.com" maxlength="100"></div>
       </div>
-      <div id="quiet-times" class="${cfg.quiet_hours_enabled==='1'?'':'hidden'}">
-        <div class="cfg-row cfg-row-inline">
-          <div class="form-group"><label>开始时间</label><input id="cfg-quiet-start" type="time" value="${cfg.quiet_hours_start||'22:00'}"></div>
-          <span class="cfg-sep">—</span>
-          <div class="form-group"><label>结束时间</label><input id="cfg-quiet-end" type="time" value="${cfg.quiet_hours_end||'08:00'}"></div>
-        </div>
-        <p class="cfg-hint mt-neg6">此时段内不发送任何通知（邮件/Webhook），采集仍正常进行</p>
+      <div class="cfg-row">
+        <div class="form-group"><label>联系电话</label><input id="cfg-ops-phone" type="tel" value="${cfg.ops_contact_phone||''}" placeholder="如:138-0000-0000" maxlength="30"><p class="cfg-hint">邮件中会渲染为 tel: 链接,手机端可点击直接拨号</p></div>
       </div>
     </div>
 
     </div>
     <div class="cfg-col"><div class="cfg-section">
-      <div class="cfg-section-hd">${icon('wrench')}高级选项</div>
-      <div class="cfg-row cfg-toggle-row">
-        <div class="cfg-toggle-copy"><div class="cfg-toggle-title">主动心跳</div><p class="cfg-hint">开启后定时发送心跳请求维持 Session 活跃</p></div>
-        <label class="toggle-switch"><input type="checkbox" id="cfg-heartbeat-enabled" ${cfg.heartbeat_enabled==='1'?'checked':''} data-on-change="_setDisplay" data-args='${_dataArgs('heartbeat-interval-row', '$checked')}'><span class="toggle-slider"></span></label>
-      </div>
+      <div class="cfg-section-hd">${icon('refresh')}探测与预检</div>
       <div class="cfg-row${cfg.heartbeat_enabled==='1'?'':' hidden'}" id="heartbeat-interval-row">
         <div class="form-group"><label>心跳间隔 <span class="cfg-unit">(分钟)</span></label><input id="cfg-heartbeat" type="number" value="${cfg.heartbeat_interval||30}" min="5" max="120"><p class="cfg-hint">Session 保活间隔，默认30分钟</p></div>
       </div>
@@ -419,14 +432,18 @@ async function settings(){
           <p class="cfg-hint">默认 /update/listBvsV6/v/bvssys；修改会影响 Session 状态判断，需二次确认</p>
         </div>
       </div>
-      <div class="cfg-row cfg-toggle-row">
-        <div class="cfg-toggle-copy"><div class="cfg-toggle-title">每日渠道体检</div><p class="cfg-hint">每天 04:00 对邮件渠道只做 SMTP 连接+登录（不发信），探测密码/授权码是否失效；失败产生「渠道体检失败」事件</p></div>
-        <label class="toggle-switch"><input type="checkbox" id="cfg-channel-health" ${cfg.channel_health_enabled==='0'?'':'checked'}><span class="toggle-slider"></span></label>
-      </div>
     </div>
 
     <div class="cfg-section">
-      <div class="cfg-section-hd">${icon('send')}邮件频率限制</div>
+      <div class="cfg-section-hd">${icon('pause')}静默与频率</div>
+      <div id="quiet-times" class="${cfg.quiet_hours_enabled==='1'?'':'hidden'}">
+        <div class="cfg-row cfg-row-inline">
+          <div class="form-group"><label>静默开始时间</label><input id="cfg-quiet-start" type="time" value="${cfg.quiet_hours_start||'22:00'}"></div>
+          <span class="cfg-sep">—</span>
+          <div class="form-group"><label>静默结束时间</label><input id="cfg-quiet-end" type="time" value="${cfg.quiet_hours_end||'08:00'}"></div>
+        </div>
+        <p class="cfg-hint mt-neg6">此时段内不发送任何通知（邮件/Webhook），采集仍正常进行</p>
+      </div>
       <p class="cfg-section-sub">防止 Bug 导致邮件轰炸。0=不限制。</p>
       <div class="cfg-row">
         <div class="form-group"><label>全局-每小时上限</label><input id="cfg-email-global-h" type="number" value="${cfg.email_global_hourly_limit||100}" min="0" max="9999"></div>
@@ -439,25 +456,7 @@ async function settings(){
     </div>
 
     <div class="cfg-section">
-      <div class="cfg-section-hd">${icon('users')}通知联系信息 <span class="cfg-effect is-muted-eff">三项全填才展示</span></div>
-      <p class="cfg-section-sub">在邮件正文与底部展示运维联系方式，降低第三方 SMTP 发件被误判为钓鱼邮件的概率</p>
-      <p class="cfg-section-sub text-amber-dark">${icon('alert')} 姓名、邮箱、电话<strong>三项必须全部填写</strong>才会展示；任一为空则不展示。</p>
-      <div class="cfg-row">
-        <div class="form-group"><label>工程师姓名</label><input id="cfg-ops-name" type="text" value="${cfg.ops_contact_name||''}" placeholder="如:张三" maxlength="50"></div>
-        <div class="form-group"><label>工程师邮箱</label><input id="cfg-ops-email" type="email" value="${cfg.ops_contact_email||''}" placeholder="如:zhangsan@company.com" maxlength="100"></div>
-      </div>
-      <div class="cfg-row">
-        <div class="form-group"><label>联系电话</label><input id="cfg-ops-phone" type="tel" value="${cfg.ops_contact_phone||''}" placeholder="如:138-0000-0000" maxlength="30"><p class="cfg-hint">邮件中会渲染为 tel: 链接,手机端可点击直接拨号</p></div>
-      </div>
-    </div>
-
-    <div class="cfg-section">
       <div class="cfg-section-hd">${icon('alert')}系统事件通知</div>
-      
-      <div class="cfg-row cfg-toggle-row">
-        <div class="cfg-toggle-copy"><div class="cfg-toggle-title">启用系统事件通知</div><p class="cfg-hint">系统异常时发送告警通知，与订阅规则推送独立</p></div>
-        <label class="toggle-switch"><input id="cfg-event-enabled" type="checkbox" ${cfg.event_enabled?'checked':''} data-on-change="_setBlock" data-args='${_dataArgs('event-config-area', '$checked')}'><span class="toggle-slider"></span></label>
-      </div>
       <div id="event-config-area" class="${cfg.event_enabled?'':'hidden'}">
         <div class="cfg-row">
           <div class="form-group"><label>通知渠道</label>
@@ -496,7 +495,7 @@ async function settings(){
     </div>
 
     </div>
-    <p class="obs-foot mt12">仅带「即时生效」标记的开关拨动即提交；其余修改点击上方「保存配置」后生效。</p>
+    <p class="obs-foot mt12">「即时生效开关」拨动即提交；其余修改请点击上方「保存配置」。</p>
   </div></div>
 `;
   // 表单有改动时在标题旁提示，避免误以为开关类配置已自动保存
@@ -506,7 +505,7 @@ async function settings(){
       const t=e.target;
       if(!t||!t.closest) return;
       // 即时生效的开关已自行保存，不计入未保存修改
-      if(t.closest('.cfg-flag')||t.closest('.cfg-allowlist')||t.id==='cfg-scheduler-enabled') return;
+      if(t.closest('.cfg-switch-group.is-instant')||t.closest('.cfg-allowlist')||t.id==='cfg-scheduler-enabled') return;
       _settingsMarkDirty();
     };
     body.addEventListener('input',markDirty);
