@@ -289,6 +289,56 @@ def report_local_access_error(ip: str, method: str, path: str, status: int) -> N
         pass
 
 
+def _is_admin_config_access() -> bool:
+    """校验当前请求是否来自已登录管理员，用于白名单自锁兜底。"""
+    from src.web.auth import request_token, decode_token, _csrf_ok, _SAFE_METHODS
+    token, source = request_token()
+    if not token:
+        return False
+    payload = decode_token(token)
+    if not payload:
+        return False
+    if source == 'cookie' and request.method not in _SAFE_METHODS and not _csrf_ok():
+        return False
+    from src.models.database import query
+    rows = query("SELECT is_admin FROM users WHERE id = ?", (payload.get('user_id'),))
+    return bool(rows) and bool(rows[0]['is_admin'])
+
+
+def api_allowlist_guard():
+    """启用 API 访问来源白名单时，仅放行 TCP 对端在白名单内的 /api/* 请求。
+
+    使用 request.remote_addr（TCP 连接对端），不受 Host / X-Forwarded-For 伪造影响。
+    本机回环与已登录管理员的配置接口始终放行，避免误配后把自己锁死。
+    """
+    if not request.path.startswith('/api/'):
+        return
+    from src.models.database import query
+    from src.web.allowlist import ip_allowed, is_loopback
+    rows = query(
+        "SELECT key, value FROM system_settings "
+        "WHERE key IN ('api_allowlist_enabled', 'api_localhost_only', 'api_allowlist')"
+    )
+    cfg = {r['key']: r['value'] for r in rows}
+    enabled = cfg.get('api_allowlist_enabled')
+    if enabled is None:
+        enabled = cfg.get('api_localhost_only')  # 兼容旧版「API 仅限本机」开关
+    if enabled != '1':
+        return
+    remote = request.remote_addr or ''
+    if is_loopback(remote):
+        return
+    # 防自锁：已登录管理员始终可访问配置接口调整白名单
+    if request.path == '/api/settings/config' and _is_admin_config_access():
+        return
+    if not ip_allowed(remote, cfg.get('api_allowlist', '')):
+        from flask import jsonify
+        return jsonify({
+            'code': 40300,
+            'message': f'API 来源不在白名单内（当前来源 {remote}），请在系统配置中调整 API 访问来源白名单',
+        }), 403
+
+
 def create_app(config_path=None):
     app = Flask(__name__,
                 template_folder='src/web/templates',
@@ -425,23 +475,7 @@ def create_app(config_path=None):
     def _access_start():
         g._req_start = time.time()
 
-    @app.before_request
-    def _api_localhost_guard():
-        """If api_localhost_only is enabled, reject non-localhost /api/* requests.
-        
-        Uses request.remote_addr (TCP socket peer) — immune to Host/X-Forwarded-For forgery.
-        """
-        if not request.path.startswith('/api/'):
-            return
-        from src.models.database import query
-        rows = query("SELECT value FROM system_settings WHERE key = 'api_localhost_only'")
-        if not rows or rows[0]['value'] != '1':
-            return
-        # Check actual TCP peer address, not spoofable headers
-        remote = request.remote_addr
-        if remote not in ('127.0.0.1', '::1', 'localhost'):
-            from flask import jsonify
-            return jsonify({'code': 40300, 'message': 'API 仅限本地访问，当前已开启 localhost-only 模式'}), 403
+    app.before_request(api_allowlist_guard)
 
     @app.after_request
     def _access_log(response):

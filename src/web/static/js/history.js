@@ -184,23 +184,33 @@ function _toggleMaintenance(el){
   api('/settings/config',{method:'PUT',body:JSON.stringify({maintenance_mode:v})})
     .then(r=>toast(r.code===0?(v==='1'?'维护模式已开启':'维护模式已关闭'):'失败',r.code===0?'success':'error'));
 }
-async function _toggleApiLocal(el){
+async function _toggleApiAllowlist(el){
   const v=el.checked?'1':'0';
   const flag=el.closest('.cfg-flag');
+  const box=document.getElementById('api-allowlist-box');
+  const apply=async()=>{
+    const r=await api('/settings/config',{method:'PUT',body:JSON.stringify({api_allowlist_enabled:v})});
+    if(r.code===0){
+      el.checked=(v==='1');
+      if(flag)flag.classList.toggle('is-on-danger',v==='1');
+      if(box)box.classList.toggle('is-active',v==='1');
+      toast(v==='1'?'API 来源白名单已启用':'API 来源白名单已关闭');
+    }else{
+      el.checked=(v==='0');
+      toast(r.message||'保存失败','error');
+    }
+  };
   if(v==='1'){
-    await confirmAct('开启后将拒绝所有非本机(127.0.0.1)的 API 请求。\n\n你当前通过外部 IP 访问时，开启后页面将无法正常工作。', async()=>{
-      api('/settings/config',{method:'PUT',body:JSON.stringify({api_localhost_only:'1'})})
-        .then(r=>{
-          if(r.code===0&&flag)flag.classList.add('is-on-danger');
-          toast(r.code===0?'API 已锁定为 localhost':'失败',r.code===0?'success':'error');
-        });
-    },'alert','确认开启',true,'','danger');
     el.checked=false;
-  }else{
-    if(flag)flag.classList.remove('is-on-danger');
-    api('/settings/config',{method:'PUT',body:JSON.stringify({api_localhost_only:'0'})})
-      .then(r=>toast(r.code===0?'API 已开放':'失败',r.code===0?'success':'error'));
-  }
+    await confirmAct('确认启用「API 访问来源白名单」？\n\n仅下方列表中的 IP / CIDR 可调用 /api/*；留空则仅允许本机回环。校验 TCP 对端，请求头不可伪造。\n\n本机回环与已登录管理员的配置接口始终放行，不会自锁。', apply,'alert','确认启用',true,'','danger');
+  }else await apply();
+}
+async function saveApiAllowlist(){
+  const el=document.getElementById('cfg-api-allowlist');
+  if(!el)return;
+  const r=await api('/settings/config',{method:'PUT',body:JSON.stringify({api_allowlist:el.value.trim()})});
+  if(r.code===0){el.value=el.value.trim();toast('白名单已应用');}
+  else toast(r.message||'保存失败','error');
 }
 
 async function clearAttachCache(){
@@ -261,9 +271,17 @@ async function settings(){
           <div class="cfg-flag-copy"><div class="cfg-flag-title">${icon('pause')}<span>维护模式</span></div><span class="cfg-flag-desc">开启后所有推送静默（采集照常），调试时避免误发通知</span></div>
           <label class="toggle-switch"><input type="checkbox" id="cfg-maintenance" ${cfg.maintenance_mode==='1'?'checked':''} data-on-change="_toggleMaintenance" data-args='${_dataArgs('$el')}'><span class="toggle-slider"></span></label>
         </div>
-        <div class="cfg-flag${cfg.api_localhost_only==='1'?' is-on-danger':''}">
-          <div class="cfg-flag-copy"><div class="cfg-flag-title">${icon('key')}<span>API 仅限本机</span></div><span class="cfg-flag-desc">/api/* 仅允许 127.0.0.1 调用，TCP 层校验不可伪造</span></div>
-          <label class="toggle-switch"><input type="checkbox" id="cfg-apilocal" ${cfg.api_localhost_only==='1'?'checked':''} data-on-change="_toggleApiLocal" data-args='${_dataArgs('$el')}'><span class="toggle-slider"></span></label>
+        <div class="cfg-flag${cfg.api_allowlist_enabled==='1'?' is-on-danger':''}">
+          <div class="cfg-flag-copy"><div class="cfg-flag-title">${icon('key')}<span>API 访问来源白名单</span></div><span class="cfg-flag-desc">仅允许指定 IP / CIDR 调用 /api/*，本机回环始终放行</span></div>
+          <label class="toggle-switch"><input type="checkbox" id="cfg-apiallow" ${cfg.api_allowlist_enabled==='1'?'checked':''} data-on-change="_toggleApiAllowlist" data-args='${_dataArgs('$el')}'><span class="toggle-slider"></span></label>
+        </div>
+      </div>
+      <div class="cfg-allowlist${cfg.api_allowlist_enabled==='1'?' is-active':''}" id="api-allowlist-box">
+        <div class="cfg-allowlist-hd">允许来源 <span class="cfg-hint">IP / CIDR，逗号或换行分隔；留空则仅本机</span></div>
+        <textarea id="cfg-api-allowlist" class="cfg-allowlist-input" rows="2" placeholder="例如：127.0.0.1, 10.0.0.0/8, 172.19.0.0/16">${escHtml(cfg.api_allowlist||'')}</textarea>
+        <div class="cfg-allowlist-ft">
+          <span class="cfg-hint">校验 TCP 对端，请求头不可伪造；本机回环与管理员配置接口始终放行</span>
+          <button class="btn btn-outline btn-xs shrink0" data-on-click="saveApiAllowlist">应用白名单</button>
         </div>
       </div>
     </div>
@@ -454,7 +472,7 @@ async function settings(){
       const t=e.target;
       if(!t||!t.closest) return;
       // 即时生效的开关已自行保存，不计入未保存修改
-      if(t.closest('.cfg-flag')||t.id==='cfg-scheduler-enabled') return;
+      if(t.closest('.cfg-flag')||t.closest('.cfg-allowlist')||t.id==='cfg-scheduler-enabled') return;
       _settingsMarkDirty();
     };
     body.addEventListener('input',markDirty);

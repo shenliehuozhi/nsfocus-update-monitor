@@ -44,7 +44,8 @@ def test_settings_replaces_emoji_and_repeats_no_save_hint():
         assert emoji not in fn, emoji
     assert '<span class="ml-auto fw400 fs115 text-muted">保存后生效</span>' not in fn
     assert fn.count('保存后生效') <= 1
-    assert '${icon(\'key\')}<span>API 仅限本机</span>' in fn
+    assert '${icon(\'key\')}<span>API 访问来源白名单</span>' in fn
+    assert 'API 仅限本机' not in fn
     assert '${icon(\'pause\')}<span>维护模式</span>' in fn
     assert '${icon(\'edit\')} 编辑' in fn
     assert 'symbol id="i-eye"' in INDEX and 'symbol id="i-expand"' in INDEX
@@ -70,3 +71,19 @@ def test_settings_hides_external_observability_section():
     assert 'prometheusScrapeUrl' not in src
     assert 'copyPrometheusUrl' not in src
     assert '.obs-code' not in CSS
+
+
+def test_settings_api_allowlist_ui():
+    fn = _settings_source()
+    src = js_source()
+    assert 'id="cfg-apiallow"' in fn
+    assert 'data-on-change="_toggleApiAllowlist"' in fn
+    assert 'id="api-allowlist-box"' in fn
+    assert 'id="cfg-api-allowlist"' in fn
+    assert 'data-on-click="saveApiAllowlist"' in fn
+    assert 'async function _toggleApiAllowlist(el){' in src
+    assert 'async function saveApiAllowlist(){' in src
+    assert '_toggleApiLocal' not in src
+    assert 'api_localhost_only:' not in src
+    assert '.cfg-allowlist{' in CSS
+    assert '本机回环与管理员配置接口始终放行' in fn

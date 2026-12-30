@@ -74,6 +74,19 @@ def _normalize_vendor_base_payload(data: dict):
     return None
 
 
+def _normalize_api_allowlist_payload(data: dict):
+    """校验并规范化 API 访问来源白名单；保存新白名单时关闭旧版 localhost-only 开关。"""
+    if 'api_allowlist' not in data:
+        return None
+    from src.web.allowlist import parse_allowlist
+    items, err = parse_allowlist(str(data.get('api_allowlist') or ''))
+    if err:
+        return err
+    data['api_allowlist'] = ', '.join(items)
+    data['api_localhost_only'] = '0'
+    return None
+
+
 def _after_vendor_base_saved(old_base: str, data: dict):
     """站点域名保存后：失效缓存、迁移库中旧域名链接并记录审计日志。"""
     if 'vendor_base_url' not in data:
@@ -1808,6 +1821,9 @@ def get_config():
     from src.models.database import query
     rows = query("SELECT key, value FROM system_settings ORDER BY key")
     config = {r['key']: r['value'] for r in rows}
+    # 兼容旧版「API 仅限本机」开关：未配置新键时按其状态展示
+    if 'api_allowlist_enabled' not in config:
+        config['api_allowlist_enabled'] = config.get('api_localhost_only', '0')
     # 站点域名始终返回当前生效值（未配置时展示默认域名 / 环境变量覆盖值）
     config['vendor_base_url'] = get_base_url()
     # 备份参数走钳制后的有效值，未设置时也能展示默认值；总占用按磁盘实时统计
@@ -1845,6 +1861,9 @@ def force_stop_and_save():
         clamped = _clamp_attach_mb(data.get('attachment_max_mb'))
         data['attachment_max_mb'] = str(clamped or 10)
     err = _normalize_vendor_base_payload(data)
+    if err:
+        return jsonify({'code': 400, 'message': err}), 400
+    err = _normalize_api_allowlist_payload(data)
     if err:
         return jsonify({'code': 400, 'message': err}), 400
     old_vendor_base = get_base_url(force=True)
@@ -1898,6 +1917,9 @@ def update_config():
         clamped = _clamp_attach_mb(data.get('attachment_max_mb'))
         data['attachment_max_mb'] = str(clamped or 10)
     err = _normalize_vendor_base_payload(data)
+    if err:
+        return jsonify({'code': 400, 'message': err}), 400
+    err = _normalize_api_allowlist_payload(data)
     if err:
         return jsonify({'code': 400, 'message': err}), 400
     old_vendor_base = get_base_url(force=True)
