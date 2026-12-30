@@ -8,7 +8,7 @@ INDEX = (WEB / 'templates' / 'index.html').read_text(encoding='utf-8')
 def _settings_source() -> str:
     src = js_source()
     start = src.index('async function settings(){')
-    end = src.index('function prometheusScrapeUrl(){', start)
+    end = src.index('// 自动发现 banner', start)
     return src[start:end]
 
 
@@ -59,3 +59,14 @@ def test_settings_toggle_rows_and_status_chips():
     assert '.cfg-toggle-row{' in CSS
     assert '.cfg-flag{justify-content:space-between' in CSS
     assert '.cfg-stats{' in CSS and '.cfg-stat{' in CSS
+
+
+def test_settings_hides_external_observability_section():
+    fn = _settings_source()
+    src = js_source()
+    assert '外部观测接入' not in fn
+    assert 'Prometheus 抓取' not in fn
+    assert 'promScrapeUrl' not in fn
+    assert 'prometheusScrapeUrl' not in src
+    assert 'copyPrometheusUrl' not in src
+    assert '.obs-code' not in CSS

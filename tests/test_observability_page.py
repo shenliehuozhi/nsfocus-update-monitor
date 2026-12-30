@@ -58,7 +58,7 @@ def test_page_renders_observability_sections():
     # 规则名/渠道名来自数据库，渲染时必须转义
     assert '${escHtml(r.rule_name' in source
     assert '${escHtml(_obsChannel(ch.channel_type))}' in source
-    # 外部观测接入已移入系统配置；观测页只保留数据库写
+    # 外部观测接入已不再展示；观测页只保留数据库写
     assert '_obsPromCard' not in source
     assert 'obsCopyProm' not in source
     # 调度任务与站点可用性同排；Session 与存储同排；采集健康与事件同排；投递成功率与客户推送同排；队列与数据库同排

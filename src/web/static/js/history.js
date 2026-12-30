@@ -443,20 +443,6 @@ async function settings(){
       </div>
     </div>
 
-    <div class="cfg-section">
-      <div class="cfg-section-hd">${icon('activity')}外部观测接入 <span class="cfg-effect is-muted-eff">Prometheus 抓取</span></div>
-      <p class="cfg-section-sub">用于 Prometheus 长期抓取运行指标；页面不读取、不保存、不展示抓取令牌。</p>
-      <div class="cfg-row">
-        <div class="form-group"><label>抓取地址</label>
-          <div class="obs-code">
-            <code id="promScrapeUrl">${escHtml(prometheusScrapeUrl())}</code>
-            <button class="btn btn-outline btn-xs shrink0" data-on-click="copyPrometheusUrl">复制地址</button>
-          </div>
-          <p class="cfg-hint">服务端设置 <code>MONITOR_METRICS_TOKEN</code> 后，Prometheus 使用 <code>X-Metrics-Token</code> 或 <code>Authorization: Bearer &lt;token&gt;</code> 抓取；未设置时仅接受登录 JWT。</p>
-        </div>
-      </div>
-    </div>
-
     </div>
     <p class="obs-foot mt12">仅带「即时生效」标记的开关拨动即提交；其余修改点击上方「保存配置」后生效。</p>
   </div></div>
@@ -492,29 +478,6 @@ function _settingsSaved(){
     el.className='settings-save-state is-saved';
   }
   document.getElementById('settings-save-bar')?.classList.remove('is-dirty');
-}
-
-function prometheusScrapeUrl(){
-  return location.origin + '/api/metrics?format=prometheus&hours=24';
-}
-
-function copyPrometheusUrl(){
-  const text = prometheusScrapeUrl();
-  const done = () => toast('Prometheus 地址已复制');
-  const fallback = () => {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    try { document.execCommand('copy'); done(); }
-    catch (e) { toast('复制失败，请手动选择地址', 'error'); }
-    ta.remove();
-  };
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(done).catch(fallback);
-  } else fallback();
 }
 
 // 自动发现 banner — 仅在产品管理页面显示，支持手动关闭/重新打开

@@ -485,9 +485,7 @@ tr[data-sid]{cursor:pointer}
 .obs-products-scroll{max-height:360px;overflow-y:auto}
 .obs-muted{color:var(--muted)}
 .obs-foot{font-size:11px;color:var(--muted);margin-top:8px;line-height:1.5}
-.obs-foot code,.obs-code code{font-family:'SF Mono','Consolas',monospace;font-size:11.5px}
-.obs-code{display:flex;gap:8px;align-items:center;background:var(--gray-bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin:8px 0}
-.obs-code code{flex:1;word-break:break-all;color:var(--text)}
+.obs-foot code{font-family:'SF Mono','Consolas',monospace;font-size:11.5px}
 @media (max-width:900px){
   .obs-mini{grid-template-columns:repeat(2,1fr)}
   .obs-kv>b{text-align:left}
