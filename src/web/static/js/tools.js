@@ -190,11 +190,17 @@ async function toolDiffOpenPicker(expectedKind){
   overlay.innerHTML = `
     <div class="rd-picker-modal" >
       <div class="rd-picker-hd">
-        <span class="rd-picker-title">📂 选择产品路径 · ${kindLabel}</span>
+        <span class="rd-picker-title">📂 选择产品或规则库路径 · ${kindLabel} 规则库 Diff</span>
         <button class="btn btn-xs btn-outline" data-on-click="_removeById" data-args='${_dataArgs('rdPickerOverlay')}'>✕ 关闭</button>
       </div>
       <div class="rd-picker-bd">
-        <div class="rd-picker-loading">加载产品目录中...</div>
+        <div class="muted-11 p8x18" id="rdPickerHint">加载 ${kindLabel} 产品目录…</div>
+        <div class="p8x18"><input type="text" id="rdPickerFilter" class="input-sm w-full-center" placeholder="筛选产品名…"></div>
+        <div id="rdPickerList"><div class="rd-picker-loading">加载产品目录中...</div></div>
+      </div>
+      <div class="rd-picker-hd flex items-center gap8">
+        <span class="muted-12">展开产品并点击规则库路径右侧「✅ 选取」，自动填入 URL 并提取版本列表</span>
+        <button class="btn btn-outline btn-sm ml-auto" data-on-click="_removeById" data-args='${_dataArgs('rdPickerOverlay')}'>关闭</button>
       </div>
     </div>
   `;
@@ -215,30 +221,41 @@ async function toolDiffOpenPicker(expectedKind){
       _toolDiffProductsCache[expectedKind] = products;
     }
   } catch (e) {
-    const bd = overlay.querySelector('.rd-picker-bd');
-    bd.innerHTML = `<div class="rd-picker-error">⚠️ 加载失败: ${escHtml(e.message || String(e))}<br><span class="muted-11">请手动输入 URL 或重试</span></div>`;
+    const listEl = overlay.querySelector('#rdPickerList');
+    if (listEl) {
+      listEl.innerHTML = `<div class="rd-picker-error">⚠️ 加载失败: ${escHtml(e.message || String(e))}<br><span class="muted-11">请手动输入 URL 或重试</span></div>`;
+    }
     // 保留弹层,用户可手动关闭或重试
     return;
   }
 
-  const bd = overlay.querySelector('.rd-picker-bd');
+  const list = overlay.querySelector('#rdPickerList');
+  const hint = overlay.querySelector('#rdPickerHint');
+  if (!list) return;
+  const bhint = hint;
   if (products.length === 0) {
-    bd.innerHTML = `<div class="rd-picker-error">⚠️ 当前没有可用的 ${kindLabel} 产品 (白名单: ${[...whitelist].join(' / ')})<br><span class="muted-11">请先到「产品」页启用相应产品并完成包路径发现</span></div>`;
+    if (bhint) {
+      bhint.innerHTML = `仅列出已启用的 <b>${kindLabel}</b> 产品（白名单：${escHtml([...whitelist].join(' / '))}）`;
+    }
+    list.innerHTML = `<div class="rd-picker-error">⚠️ 当前没有可用的 ${kindLabel} 产品<br><span class="muted-11">请先到「产品」页启用相应产品并完成包路径发现</span></div>`;
     return;
+  }
+  if (bhint) {
+    bhint.innerHTML = `仅列出已启用的 <b>${kindLabel}</b> 产品 <b>${products.length}</b> 个；展开产品后点击规则库路径右侧「✅ 选取」即可自动填入 URL 并提取版本列表。`;
   }
 
   // 渲染:每个白名单产品一张卡片,卡片 body 用 buildDataTreeHtml 渲染规则库路径树
   // (跟采集数据左侧产品目录同款树形,只是过滤后只显示"规则升级包/规则库升级包"路径)
   const rdpKind = 'rdp_' + expectedKind;
-  bd.innerHTML = products.map((p, idx) => {
+  list.innerHTML = products.map((p, idx) => {
     let ptd = p.package_type_discovered;
     if (typeof ptd === 'string') { try { ptd = JSON.parse(ptd); } catch (e) { ptd = {}; } }
     const allPaths = (ptd && ptd.paths) || [];
-    // DIFF 工具只关心规则库对比 → 过滤 chain 任一段含"规则升级"或"规则库升级"
+    // DIFF 工具只关心规则库对比 → 过滤 chain 任一段含"规则升级/规则库升级/研判规则包/攻击识别规则包"
     // 兼容三种命名:规则升级包(标准) / 规则库升级包(IDPS) / 规则升级(信创海光,无"包"字)
     const ruleLibPaths = allPaths.filter(pth => {
       const chain = pth.chain || [];
-      return chain.some(seg => /规则(?:库)?升级(?:包)?/.test(seg));
+      return chain.some(seg => /规则(?:库)?(?:升级)?包|规则(?:库)?升级/.test(seg));
     });
     const cardId = `${rdpKind}_card_${idx}`;
     const bodyId = cardId + '_body';
@@ -252,7 +269,7 @@ async function toolDiffOpenPicker(expectedKind){
       // sid 用独立 namespace 避免跟正常采集数据页冲突; snapshotsMap 传空 (DIFF 不需要快照)
       treeHtml = buildDataTreeHtml({paths: ruleLibPaths}, {}, typeCN, {}, '', `${rdpKind}_${idx}`);
     }
-    return `<div class="rd-picker-product" id="${cardId}">
+    return `<div class="rd-picker-product" id="${cardId}" data-rd-name="${escHtml(p.name)}">
       <div class="rd-picker-prod-hd" data-on-click="toolDiffToggleProduct" data-args='${_dataArgs('$el')}'>
         <span class="rd-picker-arrow">▶</span>
         <span>${escHtml(p.name)}</span>
@@ -262,9 +279,18 @@ async function toolDiffOpenPicker(expectedKind){
     </div>`;
   }).join('');
 
+  // 产品名筛选（与 CVE 漏洞搜索选择器交互一致）
+  const filter = overlay.querySelector('#rdPickerFilter');
+  if (filter) filter.addEventListener('input', () => {
+    const kw = filter.value.trim().toLowerCase();
+    list.querySelectorAll('.rd-picker-product').forEach(item => {
+      item.classList.toggle('hidden', !!kw && (item.getAttribute('data-rd-name') || '').toLowerCase().indexOf(kw) < 0);
+    });
+  });
+
   // 给所有 tree leaf 节点追加一个明显的「✅ 选取」按钮(推到右侧)
   // buildDataTreeHtml 内置的 leaf 只有 span 文字,视觉上不可点;加按钮让选择行为明确
-  bd.querySelectorAll('.tree-node[data-isleaf="1"]').forEach(leaf => {
+  list.querySelectorAll('.tree-node[data-isleaf="1"]').forEach(leaf => {
     // 防止重复注入 (再次打开弹层时)
     if (leaf.querySelector('.rd-picker-select-btn')) return;
     const url = leaf.getAttribute('data-url') || '';
