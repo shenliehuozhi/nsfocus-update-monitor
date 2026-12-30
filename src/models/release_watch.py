@@ -29,6 +29,17 @@ CREATE TABLE IF NOT EXISTS release_watch_state (
 )
 """
 
+BASELINE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS release_publish_baseline (
+    source_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    publish_dates TEXT DEFAULT '[]',
+    package_count INTEGER DEFAULT 0,
+    updated_at TEXT DEFAULT '',
+    PRIMARY KEY(source_id, url)
+)
+"""
+
 INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_release_watch_severity "
     "ON release_watch_state(severity, last_checked_at)",
@@ -37,6 +48,7 @@ INDEXES = [
 
 def create_tables(db):
     db.execute(SCHEMA)
+    db.execute(BASELINE_SCHEMA)
     for idx in INDEXES:
         db.execute(idx)
 
@@ -78,6 +90,57 @@ def save_state(source_id: int, url: str, *, product_name: str,
     )
 
 
+def save_baseline(source_id: int, url: str, publish_dates: list,
+                  package_count: int = 0) -> None:
+    """保存某路径页面上的全量发布日期基线（去重、升序 ISO 日期）。"""
+    import json
+    from datetime import datetime, timezone
+    from src.models.database import execute
+
+    dates = sorted({str(d) for d in (publish_dates or []) if d})
+    execute(
+        """INSERT INTO release_publish_baseline
+           (source_id, url, publish_dates, package_count, updated_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(source_id, url) DO UPDATE SET
+               publish_dates = excluded.publish_dates,
+               package_count = excluded.package_count,
+               updated_at = excluded.updated_at""",
+        (int(source_id), url, json.dumps(dates),
+         int(package_count or len(dates)),
+         datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')),
+    )
+
+
+def load_baselines() -> dict:
+    """返回 {(source_id, url): [发布日期字符串]}。"""
+    import json
+    from src.models.database import query
+
+    rows = query("SELECT source_id, url, publish_dates FROM release_publish_baseline")
+    result = {}
+    for row in rows:
+        try:
+            dates = json.loads(row['publish_dates'] or '[]')
+        except (TypeError, ValueError):
+            dates = []
+        if isinstance(dates, list) and dates:
+            result[(int(row['source_id']), row['url'])] = dates
+    return result
+
+
+def update_cadence(source_id: int, url: str, cadence_days: float,
+                   sample_count: int) -> None:
+    """采集后即时刷新已存在状态的节奏值；状态行由超期检查创建。"""
+    from src.models.database import execute
+
+    execute(
+        "UPDATE release_watch_state SET cadence_days=?, sample_count=? "
+        "WHERE source_id=? AND url=?",
+        (float(cadence_days or 0), int(sample_count or 0), int(source_id), url),
+    )
+
+
 def clear_all() -> int:
     """测试 / 重置用：清空学习状态。"""
     from src.models.database import query, execute
@@ -85,4 +148,5 @@ def clear_all() -> int:
     count = rows[0]['c'] if rows else 0
     if count:
         execute("DELETE FROM release_watch_state")
+    execute("DELETE FROM release_publish_baseline")
     return count

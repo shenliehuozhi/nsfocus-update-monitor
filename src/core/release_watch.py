@@ -74,6 +74,37 @@ def learn_cadence(publish_dates) -> tuple[float | None, int]:
     return float(statistics.median(gaps[-MAX_GAPS:])), len(dates)
 
 
+def publish_dates_from_items(items) -> list[str]:
+    """从页面解析出的全量条目提取去重发布日期（升序 ISO 字符串）。"""
+    dates = set()
+    for item in items or []:
+        published = (item.get('published_at') if isinstance(item, dict)
+                     else getattr(item, 'published_at', ''))
+        d = _as_date(published)
+        if d:
+            dates.add(d.isoformat())
+    return sorted(dates)
+
+
+def record_publish_baseline(source_id: int, url: str, items, *,
+                            persist: bool = True) -> tuple[float | None, int]:
+    """采集页面后写入全量发布日期基线，并即时重算该路径发布节奏。
+
+    页面已解析出全部升级包（含滑出跟踪窗口/快照保留窗口的历史包），
+    因此这里保存的是完整日期序列，不受快照清理影响；每次采集到新包时
+    基线随页面刷新，节奏值也跟着动态调整。
+    """
+    dates = publish_dates_from_items(items)
+    if not dates:
+        return None, 0
+    cadence, sample_count = learn_cadence(dates)
+    if persist:
+        from src.models import release_watch as state_model
+        state_model.save_baseline(source_id, url, dates, len(dates))
+        state_model.update_cadence(source_id, url, cadence or 0, sample_count)
+    return cadence, sample_count
+
+
 def overdue_thresholds(expected_days: float) -> tuple[float, float]:
     expected = max(1.0, float(expected_days or 0))
     return (max(expected * 1.5, expected + 5.0),
@@ -338,6 +369,7 @@ def check_release_cadence(now: datetime = None, *, notify: bool = True) -> dict:
     sources = [s for s in list_sources('nsfocus') if s.get('is_active')]
     paths = _load_paths(sources)
     dates_by_key, last_by_key = _load_snapshot_dates()
+    baselines = state_model.load_baselines()
     newest_by_type = _newest_by_type(paths, last_by_key)
     newest_by_source = _newest_by_source(last_by_key)
     states = state_model.load_states()
@@ -375,7 +407,12 @@ def check_release_cadence(now: datetime = None, *, notify: bool = True) -> dict:
         prev_severity = state.get('severity') or ''
         prev_alert_at = _utc_or_none(state.get('last_alert_at'))
 
-        publish_dates = dates_by_key.get(key, [])
+        # 全量发布日期基线优先；没有基线（功能上线后尚未重新采集的路径）
+        # 时退回快照里保留的发布日期。两者取并集，避免基线短暂缺失丢样本。
+        base_dates = baselines.get(key) or []
+        publish_dates = sorted({d.isoformat() for d in
+                                ({_as_date(v) for v in base_dates} |
+                                 set(dates_by_key.get(key, []))) if d})
         last_published = last_by_key.get(key)
         cadence, sample_count = learn_cadence(publish_dates)
         kind = ''

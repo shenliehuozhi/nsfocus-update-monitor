@@ -6,7 +6,7 @@ import pytest
 
 from src.core.release_watch import (
     _full_url, learn_cadence, never_collected_severity, overdue_thresholds,
-    severity_for,
+    publish_dates_from_items, record_publish_baseline, severity_for,
 )
 
 NOW = datetime(2026, 11, 25, 8, 0, tzinfo=timezone.utc)
@@ -363,3 +363,83 @@ def test_never_collected_only_watches_urls_added_after_baseline(db):
     assert len(events) == 2
     assert events[1]['severity'] == 'CRITICAL'
     assert events[0]['resolved_at'] is not None
+
+
+# ── 全量发布日期基线与采集后即时调整 ──────────────────────────────────────
+
+def test_publish_dates_from_items_dedups_and_sorts_full_history():
+    class Item:
+        def __init__(self, published_at):
+            self.published_at = published_at
+
+    items = [
+        {'published_at': '2026-01-22T08:00:00'},
+        Item('2026-01-01T08:00:00'),
+        Item('2026-01-01T09:00:00'),   # 同一天多个包只算一个日期
+        {'published_at': ''},
+        {'published_at': None},
+        {'published_at': '2026-01-15'},
+    ]
+    assert publish_dates_from_items(items) == [
+        '2026-01-01', '2026-01-15', '2026-01-22']
+
+
+def test_record_baseline_persists_full_history_and_adjusts_on_new_package(db):
+    from src.models.database import execute
+    from src.models import release_watch as state_model
+
+    _seed_source(1, paths=[_path('rule')], last_collected=NOW)
+    url = _full_url('/update/test/rule')
+    # 已有状态行但还没有节奏（样本不足）
+    execute(
+        "INSERT INTO release_watch_state "
+        "(source_id, url, product_name, chain, first_seen_at, baseline) "
+        "VALUES (1, ?, '测试产品', '[]', '2026-01-01 00:00:00', 1)",
+        (url,),
+    )
+
+    items = [{'published_at': d} for d in
+             ('2026-01-01', '2026-01-08', '2026-01-15')]
+    assert record_publish_baseline(1, url, items) == (None, 3)
+    assert state_model.load_baselines()[(1, url)] == [
+        '2026-01-01', '2026-01-08', '2026-01-15']
+    row = state_model.load_states()[(1, url)]
+    assert row['sample_count'] == 3
+    assert row['cadence_days'] == 0
+
+    # 采到新包（第 4 个发布日期）后基线自动扩展，节奏即时可算
+    items.append({'published_at': '2026-01-22'})
+    assert record_publish_baseline(1, url, items) == (7.0, 4)
+    assert state_model.load_baselines()[(1, url)][-1] == '2026-01-22'
+    row = state_model.load_states()[(1, url)]
+    assert row['sample_count'] == 4
+    assert row['cadence_days'] == 7.0
+
+
+def test_check_uses_full_baseline_beyond_snapshot_retention(db):
+    from src.core.release_watch import check_release_cadence
+    from src.models import release_watch as state_model
+
+    _seed_source(1, paths=[_path('rule')], last_collected=NOW)
+    url = _full_url('/update/test/rule')
+    # 快照保留策略只剩最近 2 个日期，单独用快照无法学到节奏
+    all_dates = [_dt(d).strftime('%Y-%m-%d') for d in (-60, -50, -40, -30, -20, -10)]
+    for d in all_dates[-2:]:
+        _seed_snapshot(1, 'rule', d + ' 08:00:00')
+    record_publish_baseline(
+        1, url, [{'published_at': d} for d in all_dates])
+
+    check_release_cadence(now=NOW, notify=False)
+    row = state_model.load_states()[(1, url)]
+    assert row['sample_count'] == 6
+    assert row['cadence_days'] == 10.0
+
+    # 页面出现新包后基线追加日期，样本数随全量数据增长
+    all_dates.append(_dt(0).strftime('%Y-%m-%d'))
+    _seed_snapshot(1, 'rule', _dt(0).strftime('%Y-%m-%d %H:%M:%S'))
+    record_publish_baseline(
+        1, url, [{'published_at': d} for d in all_dates])
+    assert state_model.load_baselines()[(1, url)] == all_dates
+    row = state_model.load_states()[(1, url)]
+    assert row['sample_count'] == 7
+    assert row['cadence_days'] == 10.0

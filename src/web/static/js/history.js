@@ -343,7 +343,7 @@ async function settings(){
           <label class="toggle-switch"><input type="checkbox" id="cfg-channel-health" ${cfg.channel_health_enabled==='0'?'':'checked'}><span class="toggle-slider"></span></label>
         </div>
         <div class="cfg-flag">
-          <div class="cfg-flag-copy"><div class="cfg-flag-title">${icon('history')}<span>升级包超期检测</span></div><span class="cfg-flag-desc">每 6 小时按历史发包节奏检查超期路径并产生事件与日志；默认关闭，关闭后不再检查、不再写入事件</span></div>
+          <div class="cfg-flag-copy"><div class="cfg-flag-title">${icon('history')}<span>升级包超期检测</span></div><span class="cfg-flag-desc">每 6 小时按全量发布日期基线动态判断超期，每次采集到新包自动更新基线并调整阈值；默认关闭，关闭后不再检查、不再写入事件</span></div>
           <label class="toggle-switch"><input type="checkbox" id="cfg-release-watch" ${cfg.release_watch_enabled==='1'?'checked':''}><span class="toggle-slider"></span></label>
         </div>
         <div class="cfg-flag">

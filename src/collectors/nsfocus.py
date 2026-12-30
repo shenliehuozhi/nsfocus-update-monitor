@@ -588,6 +588,15 @@ class NsfocusCollector(BaseCollector):
                         html, source_id, product_name, ver, pkg,
                         page_url=full_url, current_chain=chain)
 
+                    # 升级包超期检测：用页面全量包的发布日期刷新基线并即时
+                    # 重算节奏（全量窗口，不受 pkg_track_limit 截断影响）。
+                    if table_items:
+                        try:
+                            from src.core.release_watch import record_publish_baseline
+                            record_publish_baseline(source_id, full_url, table_items)
+                        except Exception as rw_err:
+                            logger.warning(f'  [release_watch] baseline update failed: {rw_err}')
+
                     # 全量解析 → 只跟踪最新 N 个。撤回/取代检测仍然用全量 key，
                     # 否则滑出窗口的老包会被误判成"从页面消失"。
                     track_limit = _get_track_limit()
