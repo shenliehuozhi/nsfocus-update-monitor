@@ -77,18 +77,28 @@ def test_settings_hides_external_observability_section():
 def test_settings_web_allowlist_ui():
     fn = _settings_source()
     src = js_source()
+    # 白名单配置收进弹窗，主页面只保留一行紧凑开关 + 状态摘要
+    assert 'id="cfg-weballow-row"' in fn
+    assert 'data-list="${escAttr(cfg.web_allowlist||\'\')}"' in fn
     assert 'id="cfg-weballow"' in fn
     assert 'data-on-change="_toggleWebAllowlist"' in fn
-    assert 'id="web-allowlist-box"' in fn
-    assert 'id="cfg-web-allowlist"' in fn
-    assert 'data-on-click="saveWebAllowlist"' in fn
-    assert 'data-on-click="fillCurrentRemoteIp"' in fn
-    assert 'current_remote_ip' in fn
+    assert 'data-on-click="openWebAllowlistModal"' in fn
+    assert '_webAllowlistSummary(cfg.web_allowlist_enabled, cfg.web_allowlist)' in fn
+    assert 'id="web-allowlist-box"' not in fn
+    assert 'id="cfg-web-allowlist"' not in fn
     assert 'async function _toggleWebAllowlist(el){' in src
-    assert 'async function saveWebAllowlist(){' in src
+    assert 'async function openWebAllowlistModal(){' in src
+    assert 'function _webAllowlistSummary(' in src
     assert 'function fillCurrentRemoteIp(){' in src
+    assert 'id="cfg-web-allowlist"' in src
+    assert 'data-on-click="fillCurrentRemoteIp"' in src
+    assert 'current_remote_ip' in src
+    assert 'window._webAllowlistDraft' in src
+    assert 'window._webAllowlistDraft=el.value' in src
     assert '_toggleApiAllowlist' not in src
+    assert 'saveWebAllowlist' not in src
     assert 'api_localhost_only:' not in src
-    assert '.cfg-allowlist{' in CSS
-    assert '本机回环始终放行' in fn
+    assert '.cfg-allowlist-edit{' in CSS
+    assert '.wl-modal-body{' in CSS
+    assert '本机回环始终放行' in src
     assert '页面、静态资源与全部接口' in src
