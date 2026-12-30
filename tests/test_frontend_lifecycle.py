@@ -165,3 +165,16 @@ def test_progress_banners_terminal_and_disc_guard():
     assert "'is_single': False" in sched and "_progress['is_single'] = True" in sched
     assert "_progress['phase'] = 'error'" in sched
     assert "_emit('collecting')" in sched and "product='Starting...'" not in sched
+
+
+def test_no_redundant_discover_status_requests():
+    """切页不应为侧边栏导航链接误触发发现状态请求，未登录时也不发请求。"""
+    hist = (WEB / 'static/js/history.js').read_text(encoding='utf-8')
+    check = hist[hist.index('function _checkDiscBanner(fromNav){'):hist.index('function _hideDiscBanner()')]
+    assert 'if(!U) return;' in check
+    assert "document.querySelector('[data-page=\"products\"]')" not in check
+    assert "document.getElementById('disc-area')" in check
+    show = CORE[CORE.index('function showPage('):]
+    assert 'window._lastNavProbe' in show
+    assert '_navProbeNow-window._lastNavProbe>4000' in show
+    assert '_collectRunning||window._pendingDiscResult' in show

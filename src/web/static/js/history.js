@@ -528,8 +528,9 @@ function _initDiscObserver(){
   _discObs.observe(app,{childList:true});
 }
 function _checkDiscBanner(fromNav){
-  // 只在产品管理页面处理
-  const isProductsPage=document.getElementById('disc-area')||document.querySelector('[data-page="products"]');
+  if(!U) return;  // 未登录不发请求，避免 /auth/me 之前的 401 噪音
+  // 只在产品管理页面处理；侧边栏 [data-page="products"] 始终存在，不能作为当前页判断
+  const isProductsPage=!!document.getElementById('disc-area');
   if(!isProductsPage) return;
   // 仅切页/新任务时重置隐藏态；MutationObserver 触发时尊重用户已关闭的选择
   if(fromNav) window._discBannerHidden=false;

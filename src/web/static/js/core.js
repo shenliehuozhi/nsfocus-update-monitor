@@ -496,26 +496,29 @@ function showPage(n){
       if(p&&typeof p.catch==='function')p.catch(e=>_pageRenderError(n,e));
     }catch(e){_pageRenderError(n,e);}
   }
-  // 2026-08-25: 每次切页都检查后端是否有活动采集,有的话启动 banner 全局轮询
-  // 这样从其他菜单页面也能看到进度 banner 更新(banner 是全站浮动卡片)
-  api('/system/collect/progress').then(pr=>{
-    const p = pr?.data?.progress || {};
-    if (p.phase && p.active) {
-      startCollectBannerPoll();
-    }
-  }).catch(()=>{});
-  // 切页时检查 pending disc 状态,刷新导航栏角标
-  api('/system/products/discover/status').then(s=>{
-    if(s.code===0 && s.data?.phase==='done' && s.data?.result && !s.data?.active){
-      if(!window._pendingDiscResult){
-        window._pendingDiscResult=s.data.result;
-        window._pendingDiscStale=!!s.data.is_stale;
-        updateNavPendingBadge();
+  // 切页全局状态探针：采集进度 banner + pending disc 角标。
+  // 连续切页 4s 内复用上次结果,减少冗余往返；采集/发现进行中则每次都查。
+  const _navProbeNow=Date.now();
+  if(!window._lastNavProbe||_navProbeNow-window._lastNavProbe>4000||_collectRunning||window._pendingDiscResult){
+    window._lastNavProbe=_navProbeNow;
+    api('/system/collect/progress').then(pr=>{
+      const p = pr?.data?.progress || {};
+      if (p.phase && p.active) {
+        startCollectBannerPoll();
       }
-    }else if(window._pendingDiscResult && s.data?.active){
-      // 正在发现中(后续会再写 _pendingDiscResult),保持现有状态
-    }
-  }).catch(()=>{});
+    }).catch(()=>{});
+    api('/system/products/discover/status').then(s=>{
+      if(s.code===0 && s.data?.phase==='done' && s.data?.result && !s.data?.active){
+        if(!window._pendingDiscResult){
+          window._pendingDiscResult=s.data.result;
+          window._pendingDiscStale=!!s.data.is_stale;
+          updateNavPendingBadge();
+        }
+      }else if(window._pendingDiscResult && s.data?.active){
+        // 正在发现中(后续会再写 _pendingDiscResult),保持现有状态
+      }
+    }).catch(()=>{});
+  }
 }
 
 function typeCN(t){const m={sys:'系统',rule:'规则',nti:'威胁情报',av:'病毒库',apprule:'应用规则',url:'URL',wcs:'恶意站点',judge:'研判',geo:'地理库',interface:'接口',special:'特殊',other:'其他',merge:'合并',client:'客户端',av_stream:'流式病毒库',test:'测试'};return m[t]||t;}
