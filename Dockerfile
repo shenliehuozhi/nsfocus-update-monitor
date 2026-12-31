@@ -16,9 +16,11 @@ ENV MONITOR_HOST=0.0.0.0 \
 
 WORKDIR /app
 
-# 先安装依赖（利用缓存）
+# 先安装依赖（利用缓存）；中文字体供 reportlab 生成 PDF 指引时嵌入
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt && \
+    apt-get update && apt-get install -y --no-install-recommends fonts-wqy-microhei && \
+    rm -rf /var/lib/apt/lists/*
 
 # 复制应用代码
 COPY . .

@@ -13,12 +13,14 @@
 类型，并返回清洗后的升级包描述（description / description_short）。
 """
 
+import io
 import json
+import re
 import time
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, send_file
 
 from src.collectors.nsfocus import (
     NsfocusCollector,
@@ -229,3 +231,36 @@ def rsas_packages():
         payload['summary']['other'],
     )
     return jsonify({'code': 0, 'data': payload})
+
+
+@bp_rsas.route('/guide/export', methods=['POST'])
+@require_auth
+def rsas_guide_export():
+    """把前端已生成的升级指引排版导出为 PDF / DOCX 文件下载。
+
+    仅做文档排版，不重新请求升级站点、不写库；指引数据来自前端当前已选路径与路线。
+    """
+    body = request.get_json(silent=True) or {}
+    fmt = (body.get('fmt') or '').strip().lower()
+    guide = body.get('guide') or {}
+    if fmt not in ('pdf', 'docx'):
+        return jsonify({'code': 400, 'message': '不支持的导出格式，仅支持 pdf / docx'}), 400
+    if not isinstance(guide, dict) or (not guide.get('routeRows') and not guide.get('chain')):
+        return jsonify({'code': 400, 'message': '指引内容为空，请先获取升级包'}), 400
+
+    from src.core.rsas_guide_export import build_docx, build_pdf
+
+    try:
+        data = build_pdf(guide) if fmt == 'pdf' else build_docx(guide)
+    except ImportError:
+        return jsonify({'code': 500, 'message': 'PDF 导出依赖 reportlab 未安装'}), 500
+    except Exception as e:
+        logger.error('rsas guide export failed fmt=%s: %s', fmt, e)
+        return jsonify({'code': 500, 'message': f'生成 {fmt.upper()} 失败: {e}'}), 500
+
+    slug = re.sub(r'[^A-Za-z0-9_-]', '_', str(guide.get('url') or 'rsas').split('/')[-1]) or 'rsas'
+    download_name = f'RSAS升级包下载指引_{slug}.{fmt}'
+    mimetype = ('application/pdf' if fmt == 'pdf'
+                else 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+    return send_file(io.BytesIO(data), as_attachment=True,
+                     download_name=download_name, mimetype=mimetype)

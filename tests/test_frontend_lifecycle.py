@@ -95,7 +95,7 @@ def test_async_pages_check_navigation_generation():
 
 def test_raw_fetch_is_allowlisted():
     # 只允许：api() 自身、SSE 流、导出文本/blob 响应
-    allowed = {'core.js': 1, 'products.js': 1, 'tools.js': 2}
+    allowed = {'core.js': 1, 'products.js': 1, 'tools.js': 3}
     for path in script_paths():
         count = len(re.findall(r'\bfetch\(', path.read_text(encoding='utf-8')))
         assert count == allowed.get(path.name, 0), (

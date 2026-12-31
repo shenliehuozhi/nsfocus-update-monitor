@@ -2468,10 +2468,12 @@ function rsasOpenGuide(){
       </div>
       <div class="rd-picker-bd rsas-guide-bd">${_rsasGuideHtml(g, false)}</div>
       <div class="rd-picker-hd flex items-center gap8">
-        <span class="muted-12">按当前选择路径生成；可复制指引或下载 Markdown / HTML 文件</span>
+        <span class="muted-12">按当前选择路径生成；可复制或下载 PDF / DOCX / Markdown / HTML 指引</span>
         <button class="btn btn-outline btn-sm" data-on-click="rsasCopyGuide">${icon('copy')} 复制指引</button>
+        <button class="btn btn-primary btn-sm" data-on-click="rsasDownloadGuide" data-args='${_dataArgs('pdf')}'>${icon('download')} 下载 PDF</button>
+        <button class="btn btn-outline btn-sm" data-on-click="rsasDownloadGuide" data-args='${_dataArgs('docx')}'>${icon('download')} 下载 DOCX</button>
         <button class="btn btn-outline btn-sm" data-on-click="rsasDownloadGuide" data-args='${_dataArgs('md')}'>${icon('download')} 下载 Markdown</button>
-        <button class="btn btn-primary btn-sm" data-on-click="rsasDownloadGuide" data-args='${_dataArgs('html')}'>${icon('download')} 下载 HTML</button>
+        <button class="btn btn-outline btn-sm" data-on-click="rsasDownloadGuide" data-args='${_dataArgs('html')}'>${icon('download')} 下载 HTML</button>
       </div>
     </div>`;
   document.body.appendChild(overlay);
@@ -2494,9 +2496,38 @@ function rsasCopyGuideBlock(mode){
     : `已复制 ${lines.length} 条纯下载链接，可粘贴到下载工具批量下载`, 5000);
 }
 
-function rsasDownloadGuide(fmt){
+async function rsasDownloadGuide(fmt){
   const g = _rsasGuideData();
   const slug = (g.url || 'rsas').split('/').pop().replace(/[^A-Za-z0-9_-]/g, '_') || 'rsas';
+  const filename = `RSAS升级包下载指引_${slug}.${fmt}`;
+  if (fmt === 'pdf' || fmt === 'docx') {
+    try {
+      const r = await fetch(API + '/tools/rsas/guide/export', {
+        method: 'POST',
+        headers: _authHeaders(),
+        credentials: 'same-origin',
+        body: JSON.stringify({fmt, guide: g}),
+      });
+      if (r.status === 401) { _handleUnauthorized(); return; }
+      if (!r.ok) {
+        let msg = 'HTTP ' + r.status;
+        try { const j = await r.json(); msg = j.message || msg; } catch (e) {}
+        rdToast('导出失败: ' + msg, 'error', 4000);
+        return;
+      }
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      rdToast(`已下载 ${fmt.toUpperCase()} 升级指引`, 'success', 2500);
+    } catch (e) {
+      rdToast('导出失败: ' + e.message, 'error', 4000);
+    }
+    return;
+  }
   const isHtml = fmt === 'html';
   const text = isHtml ? _rsasGuideHtml(g, true) : _rsasGuideMarkdown(g);
   const blob = new Blob([isHtml ? text : ('\ufeff' + text)],
@@ -2504,7 +2535,7 @@ function rsasDownloadGuide(fmt){
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `RSAS升级包下载指引_${slug}.${isHtml ? 'html' : 'md'}`;
+  a.download = filename;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
   rdToast('下载指引已生成', 'success', 2500);
