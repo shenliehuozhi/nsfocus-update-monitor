@@ -229,14 +229,18 @@ def test_rsas_guide_lists_order_urls_and_applicable_versions():
         '适用版本（基线）', '下载路径', '下载与升级步骤',
         'MD5', '下载工具', '目标版本', '当前版本',
         '升级包描述', '_rsasPathType', 'path_type', 'description_short',
-        '_rsasGuideAnnotatedLines', 'rsasCopyGuideBlock', '含名称/MD5',
-        '纯下载链接',
+        '_rsasGuideMd5Lines', '_rsasGuidePs1', 'rsasCopyGuideBlock', 'rsasDownloadMd5',
+        '复制清单表格', '复制 md5sum', '下载 MD5SUMS.txt', '下载 Windows 校验脚本',
+        'MD5 批量校验', 'md5sum -c MD5SUMS.txt', '纯下载链接',
     ):
         assert needle in guide
     assert '（推断）' not in guide
     assert '全部升级包清单' not in guide and 'allRows' not in guide
     assert '| 序号 | 类型 | 升级包描述 | 版本号 |' in guide
     assert '<th>序号</th><th>类型</th><th>升级包描述</th>' in guide
+    # 「四、下载明细」中的清单为表格，不再使用逐行纯文本
+    assert '| 序号 | 文件名 | MD5 | 下载路径 |' in guide
+    assert '<th>序号</th><th>文件名</th><th>MD5</th><th>下载路径</th>' in guide
     # Markdown 与 HTML 指引均为：升级路径 → 步骤 → 按序清单 → 下载明细
     md = guide[guide.index('function _rsasGuideMarkdown'):guide.index('function _rsasGuideHtml')]
     html = guide[guide.index('function _rsasGuideHtml'):guide.index('function rsasOpenGuide')]
@@ -419,8 +423,12 @@ def test_rsas_guide_export_pdf_and_docx():
                    'rsas-vulsys-V6.0R02F01.4506.dat', 'ac9b3534b0b21fafd14b4f80e6af043a',
                    'https://update.nsfocus.com/update/downloads/id/195583', '二、下载与升级步骤',
                    '三、按升级顺序下载清单', '四、下载明细', 'w:orient="landscape"',
-                   '&lt;测试&gt; &amp; 校验', '4361EE', '16A34A', '→'):
+                   '&lt;测试&gt; &amp; 校验', '4361EE', '16A34A', '→',
+                   '序号', '文件名', 'MD5', '下载路径', 'MD5 批量校验',
+                   'md5sum -c MD5SUMS.txt', 'Get-FileHash',
+                   'ac9b3534b0b21fafd14b4f80e6af043a  rsas-vulsys-V6.0R02F01.4506.dat'):
         assert needle in doc_xml
+    assert doc_xml.count('<w:tbl>') == 3  # 流程图 + 按序清单表 + 下载明细表
     pos = [doc_xml.find(n) for n in ('一、升级路径', '二、下载与升级步骤', '三、按升级顺序下载清单', '四、下载明细')]
     assert all(x >= 0 for x in pos) and pos == sorted(pos), f'DOCX 章节顺序错误: {pos}'
 

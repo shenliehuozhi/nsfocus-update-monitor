@@ -1,7 +1,7 @@
 """RSAS 升级包下载指引导出：PDF / DOCX。
 
 导出内容与前端「升级包下载指引」一致：升级路径（流程图）→ 下载与升级步骤 →
-按升级顺序下载清单（明细表）→ 下载明细（含文件名/MD5 清单与纯链接）。
+按升级顺序下载清单（明细表）→ 下载明细（清单表格 + 纯链接 + md5sum 校验文本）。
 由前端把已生成的指引结构 POST 到 /api/tools/rsas/guide/export，后端只负责排版，
 不重新请求升级站点、不写库。
 
@@ -22,6 +22,11 @@ _ROW_KEYS = ('no', 'kind', 'desc', 'version', 'base', 'date', 'size', '_file_md5
 # A4 横向可用宽度：DOCX twips / PDF pt
 _DOCX_COL_WIDTHS = (480, 1450, 2800, 1750, 1750, 1100, 680, 2200, 3188)
 _PDF_COL_WIDTHS = (25, 74, 143, 89, 89, 56, 35, 112, 163)
+# 下载明细表格（序号 / 文件名 / MD5 / 下载路径）
+_DETAIL_HEADERS = ['序号', '文件名', 'MD5', '下载路径']
+_DETAIL_ROW_KEYS = ('no', 'file', 'md5', 'url')
+_DETAIL_DOCX_WIDTHS = (600, 3400, 3200, 8198)
+_DETAIL_PDF_WIDTHS = (30, 173, 163, 420)
 
 # 流程图节点配色：填充 / 边框 / 主文字 / 次文字
 _NODE_STYLE = {
@@ -42,7 +47,7 @@ _FONT_CANDIDATES = (
 
 _STEPS = (
     '复制下方「下载明细」中的本路线下载清单（含文件名与 MD5，便于核对）或纯下载链接，粘贴到下载工具（如 IDM / 迅雷 / aria2）中批量下载，并按序号保存文件。',
-    '下载完成后核对 MD5 与文件大小，确认文件完整。',
+    '下载完成后批量校验 MD5：将「MD5SUMS.txt」与升级包放在同一目录，Linux / macOS / Git Bash 执行 md5sum -c MD5SUMS.txt（Windows 可用 PowerShell 校验脚本），全部显示 OK 后再升级。',
     '按「序号」顺序依次安装升级包：先安装合集包，再按序安装其后的增量包，不要跳过中间增量包。',
     '若设备当前版本不在本页历史范围内，或无法找到连续升级路径，可直接下载最新版本合集包升级。',
 )
@@ -127,13 +132,20 @@ def _normalize_guide(guide):
     }
 
 
-def _annotated_lines(rows):
-    return [f"{r['no']}. {r['file'] or '—'} | MD5: {r['md5'] or '—'} | {r['url']}"
-            for r in rows if r['url']]
+def _md5sum_lines(rows):
+    """标准 md5sum 格式：<md5>  <文件名>（两个空格），可直接 md5sum -c 批量校验。"""
+    return [f"{r['md5'].lower()}  {r['file']}" for r in rows
+            if r['url'] and r['md5'] and r['file']]
 
 
 def _plain_lines(rows):
     return [r['url'] for r in rows if r['url']]
+
+
+_MD5_TIP = ('将 MD5SUMS.txt 与升级包放在同一目录：Linux / macOS / Git Bash 执行 md5sum -c MD5SUMS.txt；'
+            'Windows 可执行 PowerShell 校验脚本，全部显示 OK 即校验通过（下载文件不要重命名）。')
+_PS_TIP = ('Get-Content .\\MD5SUMS.txt | ForEach-Object { $m,$f = $_ -split "  ",2; '
+           'if ((Get-FileHash $f -Algorithm MD5).Hash.ToLower() -eq $m) {"OK  $f"} else {"FAIL  $f"} }')
 
 
 # ── DOCX（纯标准库 OOXML，A4 横向） ──────────────────────────────────────────
@@ -222,29 +234,30 @@ def _docx_flow(nodes):
     return flow + legend
 
 
-def _docx_table(rows):
+def _docx_table(rows, headers=_HEADERS, keys=_ROW_KEYS, widths=_DOCX_COL_WIDTHS,
+                mono_cols=(3, 4, 7, 8), small_cols=(8,)):
     if not rows:
         return ''
     borders = ''.join(
         f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>'
         for side in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'))
-    grid = ''.join(f'<w:gridCol w:w="{w}"/>' for w in _DOCX_COL_WIDTHS)
+    grid = ''.join(f'<w:gridCol w:w="{w}"/>' for w in widths)
     cell_mar = ('<w:tblCellMar><w:top w:w="60" w:type="dxa"/><w:left w:w="70" w:type="dxa"/>'
                 '<w:bottom w:w="60" w:type="dxa"/><w:right w:w="70" w:type="dxa"/></w:tblCellMar>')
 
     def tr(values, header=False):
         cells = []
-        for i, (val, width) in enumerate(zip(values, _DOCX_COL_WIDTHS)):
+        for i, (val, width) in enumerate(zip(values, widths)):
             shd = '<w:shd w:val="clear" w:color="auto" w:fill="EEF2FF"/>' if header else ''
-            mono = i in (3, 4, 7, 8)
-            size = 13 if i == 8 else 15
+            mono = i in mono_cols
+            size = 13 if i in small_cols else 15
             p = _docx_p(val, size=size, bold=header, mono=mono, space_after=0)
             cells.append(f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>{shd}</w:tcPr>{p}</w:tc>')
         trpr = '<w:trPr><w:tblHeader/></w:trPr>' if header else ''
         return f'<w:tr>{trpr}{"".join(cells)}</w:tr>'
 
-    body = tr(_HEADERS, header=True) + ''.join(tr([r.get(k, '') for k in _ROW_KEYS]) for r in rows)
-    return (f'<w:tbl><w:tblPr><w:tblW w:w="{sum(_DOCX_COL_WIDTHS)}" w:type="dxa"/>'
+    body = tr(headers, header=True) + ''.join(tr([r.get(k, '') or '—' for k in keys]) for r in rows)
+    return (f'<w:tbl><w:tblPr><w:tblW w:w="{sum(widths)}" w:type="dxa"/>'
             f'<w:tblLayout w:type="fixed"/><w:tblBorders>{borders}</w:tblBorders>{cell_mar}</w:tblPr>'
             f'<w:tblGrid>{grid}</w:tblGrid>{body}</w:tbl>'
             f'<w:p><w:pPr><w:spacing w:after="80"/></w:pPr></w:p>')
@@ -281,10 +294,18 @@ def build_docx(guide):
             _docx_p('四、下载明细', size=24, bold=True, color='1E3A8A', space_after=80, keep_next=True),
             _docx_p('本路线下载清单（序号 / 文件名 / MD5 / 下载路径，按升级顺序）', size=18, bold=True,
                     color='1E3A8A', space_after=60, keep_next=True),
-            _docx_p('\n'.join(_annotated_lines(g['rows'])), size=14, mono=True, space_after=140),
+            _docx_table(g['rows'], headers=_DETAIL_HEADERS, keys=_DETAIL_ROW_KEYS,
+                        widths=_DETAIL_DOCX_WIDTHS, mono_cols=(1, 2), small_cols=(3,)),
             _docx_p('纯下载链接（每行一个，可粘贴到下载工具批量下载）', size=18, bold=True,
                     color='1E3A8A', space_after=60, keep_next=True),
             _docx_p('\n'.join(_plain_lines(g['rows'])), size=14, mono=True, space_after=100),
+            _docx_p('MD5 批量校验（md5sum 格式）', size=18, bold=True,
+                    color='1E3A8A', space_after=60, keep_next=True),
+            _docx_p('将以下内容保存为 MD5SUMS.txt，与下载好的升级包放在同一目录：',
+                    size=15, color='64748B', space_after=60),
+            _docx_p('\n'.join(_md5sum_lines(g['rows'])), size=14, mono=True, space_after=80),
+            _docx_p(_MD5_TIP, size=14, color='64748B', space_after=50),
+            _docx_p('Windows PowerShell 一键校验：' + _PS_TIP, size=13, mono=True, color='64748B', space_after=100),
         ]
     else:
         parts += [
@@ -457,6 +478,7 @@ def build_pdf(guide):
 
     st_title = st('g_title', 15, 20, color='#1E293B', space_after=8)
     st_h2 = st('g_h2', 11, 15, color='#1E3A8A', space_after=5, keep_next=True)
+    st_h3 = st('g_h3', 9.5, 13, color='#1E3A8A', space_after=4, keep_next=True)
     st_body = st('g_body', 8.5, 12, space_after=3)
     st_meta = st('g_meta', 7.8, 11, color='#475569', space_after=2)
     st_note = st('g_note', 7.5, 10.5, color='#64748B', space_after=3)
@@ -491,15 +513,9 @@ def build_pdf(guide):
     story += [Paragraph(_ptext(f'{i}. {step}'), st_step) for i, step in enumerate(_STEPS, 1)]
     story.append(Spacer(1, 7))
 
-    if g['rows']:
-        story.append(Paragraph(_ptext(f"三、按升级顺序下载清单（共 {len(g['rows'])} 步）"), st_h2))
-        data = [[Paragraph(_ptext(h), st_th) for h in _HEADERS]]
-        for r in g['rows']:
-            cells = [r.get(k, '') or '—' for k in _ROW_KEYS]
-            data.append([Paragraph(_ptext(c), st_td_url if i == 8 else st_td)
-                         for i, c in enumerate(cells)])
-        tb = Table(data, colWidths=_PDF_COL_WIDTHS, repeatRows=1, hAlign='LEFT')
-        tb.setStyle(TableStyle([
+    def _grid_table(data_rows, widths):
+        t = Table(data_rows, colWidths=widths, repeatRows=1, hAlign='LEFT')
+        t.setStyle(TableStyle([
             ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#EEF2FF')),
             ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#F8FAFC')]),
             ('GRID', (0, 0), (-1, -1), 0.4, colors.HexColor('#CBD5E1')),
@@ -509,13 +525,33 @@ def build_pdf(guide):
             ('TOPPADDING', (0, 0), (-1, -1), 3),
             ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
         ]))
-        story += [tb, Spacer(1, 7),
+        return t
+
+    if g['rows']:
+        story.append(Paragraph(_ptext(f"三、按升级顺序下载清单（共 {len(g['rows'])} 步）"), st_h2))
+        data = [[Paragraph(_ptext(h), st_th) for h in _HEADERS]]
+        for r in g['rows']:
+            cells = [r.get(k, '') or '—' for k in _ROW_KEYS]
+            data.append([Paragraph(_ptext(c), st_td_url if i == 8 else st_td)
+                         for i, c in enumerate(cells)])
+        story += [_grid_table(data, _PDF_COL_WIDTHS), Spacer(1, 7),
                   Paragraph(_ptext('四、下载明细'), st_h2),
-                  Paragraph(_ptext('本路线下载清单（序号 / 文件名 / MD5 / 下载路径，按升级顺序）'), st_h2)]
-        story += [Paragraph(_ptext(line), st_mono) for line in _annotated_lines(g['rows'])]
-        story += [Spacer(1, 5),
-                  Paragraph(_ptext('纯下载链接（每行一个，可粘贴到下载工具批量下载）'), st_h2)]
+                  Paragraph(_ptext('本路线下载清单（序号 / 文件名 / MD5 / 下载路径，按升级顺序）'), st_h3)]
+        detail = [[Paragraph(_ptext(h), st_th) for h in _DETAIL_HEADERS]]
+        for r in g['rows']:
+            cells = [r.get(k, '') or '—' for k in _DETAIL_ROW_KEYS]
+            detail.append([Paragraph(_ptext(c), st_td_url if i == 3 else st_td)
+                           for i, c in enumerate(cells)])
+        story += [_grid_table(detail, _DETAIL_PDF_WIDTHS), Spacer(1, 5),
+                  Paragraph(_ptext('纯下载链接（每行一个，可粘贴到下载工具批量下载）'), st_h3)]
         story += [Paragraph(_ptext(line), st_mono) for line in _plain_lines(g['rows'])]
+        story += [Spacer(1, 5),
+                  Paragraph(_ptext('MD5 批量校验（md5sum 格式）'), st_h3),
+                  Paragraph(_ptext('将以下内容保存为 MD5SUMS.txt，与下载好的升级包放在同一目录：'), st_note)]
+        story += [Paragraph(_ptext(line), st_mono) for line in _md5sum_lines(g['rows'])]
+        story += [Spacer(1, 3),
+                  Paragraph(_ptext(_MD5_TIP), st_note),
+                  Paragraph(_ptext('Windows PowerShell 一键校验：' + _PS_TIP), st_note)]
     else:
         story += [Paragraph(_ptext('三、升级路径不可用'), st_h2),
                   Paragraph(_ptext('当前版本未匹配到连续升级路径，请在「升级路线图」中重新选择当前版本，'

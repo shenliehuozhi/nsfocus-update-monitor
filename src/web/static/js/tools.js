@@ -2324,11 +2324,37 @@ function _rsasGuideData(){
   };
 }
 
-// 下载清单文本：每条同时标注序号、文件名、MD5 与下载路径，便于核对文件对应关系
-function _rsasGuideAnnotatedLines(rows){
-  return (rows || []).filter(r => r.url).map(r =>
-    `${r.no}. ${r.file || '—'} | MD5: ${r.md5 || '—'} | ${r.url}`);
+// md5sum 标准格式：<md5>  <文件名>（两个空格），可直接用于 md5sum -c 批量校验
+function _rsasGuideMd5Lines(rows){
+  return (rows || []).filter(r => r.url && r.md5 && r.file).map(r =>
+    `${String(r.md5).toLowerCase()}  ${r.file}`);
 }
+
+// Windows PowerShell 批量校验脚本（与 MD5SUMS.txt 放同一目录运行）
+function _rsasGuidePs1(slug){
+  const sumFile = `MD5SUMS_${slug}.txt`;
+  return [
+    '$ErrorActionPreference = "Stop"',
+    `$sumFile = Join-Path $PSScriptRoot '${sumFile}'`,
+    'if (-not (Test-Path -LiteralPath $sumFile)) { Write-Host "Not found: $sumFile"; exit 1 }',
+    '$results = Get-Content -LiteralPath $sumFile | ForEach-Object {',
+    '  if ($_ -notmatch "^\\s*([0-9a-fA-F]{32})\\s{2}(.+)$") { return }',
+    '  $name = $Matches[2].Trim()',
+    '  $path = Join-Path $PSScriptRoot $name',
+    '  if (-not (Test-Path -LiteralPath $path)) { Write-Host "MISSING  $name"; return [pscustomobject]@{Status="FAIL"} }',
+    '  $actual = (Get-FileHash -LiteralPath $path -Algorithm MD5).Hash.ToLower()',
+    '  if ($actual -eq $Matches[1].ToLower()) { Write-Host "OK       $name"; [pscustomobject]@{Status="OK"} }',
+    '  else { Write-Host "FAIL     $name  expected=$($Matches[1]) actual=$actual"; [pscustomobject]@{Status="FAIL"} }',
+    '}',
+    '$ok = @($results | Where-Object { $_.Status -eq "OK" }).Count',
+    '$fail = @($results | Where-Object { $_.Status -ne "OK" }).Count',
+    'Write-Host "Result: OK=$ok FAIL=$fail"',
+    '',
+  ].join('\r\n');
+}
+
+const _RSAS_MD5_TIP = '将 MD5SUMS.txt 与升级包放在同一目录：Linux / macOS / Git Bash 执行 md5sum -c MD5SUMS.txt；Windows 可执行 PowerShell 校验脚本，全部显示 OK 即校验通过（下载文件不要重命名）。';
+const _RSAS_PS_TIP = 'Get-Content .\\MD5SUMS.txt | ForEach-Object { $m,$f = $_ -split "  ",2; if ((Get-FileHash $f -Algorithm MD5).Hash.ToLower() -eq $m) {"OK  $f"} else {"FAIL  $f"} }';
 
 function _rsasGuideMarkdown(g){
   const mdCell = v => String(v == null ? '' : v).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
@@ -2341,15 +2367,26 @@ function _rsasGuideMarkdown(g){
   const linkBlock = (rows, title) => [
     '### ' + title,
     '',
-    '```text',
-    ..._rsasGuideAnnotatedLines(rows),
-    '```',
+    '| 序号 | 文件名 | MD5 | 下载路径 |',
+    '| --- | --- | --- | --- |',
+    ...rows.filter(r => r.url).map(r => '| ' + [r.no, r.file || '—', r.md5 || '—', r.url].map(mdCell).join(' | ') + ' |'),
     '',
     '### 纯下载链接（每行一个，可粘贴到下载工具批量下载）',
     '',
     '```text',
     ...rows.filter(r => r.url).map(r => r.url),
     '```',
+    '',
+    '### MD5 批量校验（md5sum 格式）',
+    '',
+    '将以下内容保存为 `MD5SUMS.txt`，与下载好的升级包放在同一目录：',
+    '',
+    '```text',
+    ..._rsasGuideMd5Lines(rows),
+    '```',
+    '',
+    '> ' + _RSAS_MD5_TIP,
+    '> Windows PowerShell 一键校验：' + _RSAS_PS_TIP,
   ].join('\n');
   const L = [
     '# RSAS 升级包下载与升级指引',
@@ -2370,7 +2407,7 @@ function _rsasGuideMarkdown(g){
   ];
   L.push('## 二、下载与升级步骤', '',
     '1. 复制下方「下载明细」中的本路线下载清单（含文件名与 MD5，便于核对）或纯下载链接，粘贴到下载工具（如 IDM / 迅雷 / aria2）中批量下载，并按序号保存文件。',
-    '2. 下载完成后核对 MD5 与文件大小，确认文件完整。',
+    '2. 下载完成后批量校验 MD5：将「MD5SUMS.txt」与升级包放在同一目录，Linux / macOS / Git Bash 执行 md5sum -c MD5SUMS.txt（Windows 可用 PowerShell 校验脚本），全部显示 OK 后再升级。',
     '3. 按「序号」顺序依次安装升级包：先安装合集包，再按序安装其后的增量包，不要跳过中间增量包。',
     '4. 若设备当前版本不在本页历史范围内，或无法找到连续升级路径，可直接下载最新版本合集包升级。',
     '');
@@ -2403,14 +2440,30 @@ function _rsasGuideHtml(g, standalone){
     <td><div class="rsas-guide-fn">${escHtml(r.file || '—')}</div><div class="rsas-guide-md5">MD5: ${escHtml(r.md5 || '—')}</div></td>
     <td>${r.url ? `<a href="${escHtml(r.url)}" target="_blank" rel="noopener">${escHtml(r.url)}</a>` : '—'}</td>
   </tr>`).join('')}</tbody></table>`;
+  const detailTable = rows => `<table class="rsas-guide-tb rsas-guide-dt"><thead><tr>
+    <th>序号</th><th>文件名</th><th>MD5</th><th>下载路径</th>
+  </tr></thead><tbody>${rows.filter(r => r.url).map(r => `<tr>
+    <td>${r.no}</td><td class="font-mono">${escHtml(r.file || '—')}</td>
+    <td class="font-mono">${escHtml(r.md5 || '—')}</td>
+    <td>${r.url ? `<a href="${escHtml(r.url)}" target="_blank" rel="noopener">${escHtml(r.url)}</a>` : '—'}</td>
+  </tr>`).join('')}</tbody></table>`;
   const links = (rows, title) => `<div class="rsas-guide-links-wrap">
       <div class="rsas-guide-links-hd"><h3>${escHtml(title)}</h3>${standalone ? '' : `
-        <button class="btn btn-xs btn-outline" data-on-click="rsasCopyGuideBlock" data-args='${_dataArgs('annotated')}'>${icon('copy')} 复制清单（含名称/MD5）</button>
-        <button class="btn btn-xs btn-outline" data-on-click="rsasCopyGuideBlock" data-args='${_dataArgs('plain')}'>${icon('copy')} 仅复制下载链接</button>`}
+        <button class="btn btn-xs btn-outline" data-on-click="rsasCopyGuideBlock" data-args='${_dataArgs('table')}'>${icon('copy')} 复制清单表格</button>
+        <button class="btn btn-xs btn-outline" data-on-click="rsasCopyGuideBlock" data-args='${_dataArgs('plain')}'>${icon('copy')} 仅复制下载链接</button>
+        <button class="btn btn-xs btn-outline" data-on-click="rsasCopyGuideBlock" data-args='${_dataArgs('md5')}'>${icon('copy')} 复制 md5sum</button>
+        <button class="btn btn-xs btn-outline" data-on-click="rsasDownloadMd5" data-args='${_dataArgs('md5')}'>${icon('download')} 下载 MD5SUMS.txt</button>
+        <button class="btn btn-xs btn-outline" data-on-click="rsasDownloadMd5" data-args='${_dataArgs('ps1')}'>${icon('download')} 下载 Windows 校验脚本</button>`}
       </div>
-      <pre class="rsas-guide-links">${escHtml(_rsasGuideAnnotatedLines(rows).join('\n'))}</pre>
+      ${detailTable(rows)}
       <div class="rsas-guide-links-hd"><span class="muted-12">纯下载链接（每行一个，可粘贴到下载工具批量下载）</span></div>
       <pre class="rsas-guide-links">${escHtml(rows.filter(r => r.url).map(r => r.url).join('\n'))}</pre>
+      <div class="rsas-guide-links-hd"><h3>MD5 批量校验（md5sum 格式）</h3></div>
+      <div class="rsas-guide-note">${escHtml(_RSAS_MD5_TIP)}</div>
+      <pre class="rsas-guide-links">${escHtml(_rsasGuideMd5Lines(rows).join('\n'))}</pre>
+      <details class="rsas-guide-ps"><summary>Windows PowerShell 一键校验命令</summary>
+        <pre class="rsas-guide-links">${escHtml(_RSAS_PS_TIP)}</pre>
+      </details>
     </div>`;
   const body = `
     <div class="rsas-guide">
@@ -2432,7 +2485,7 @@ function _rsasGuideHtml(g, standalone){
       <h2>二、下载与升级步骤</h2>
       <ol class="rsas-guide-steps">
         <li>复制下方「下载明细」中的本路线下载清单（含文件名与 MD5，便于核对）或纯下载链接，粘贴到下载工具（如 IDM / 迅雷 / aria2）中批量下载，并按序号保存文件。</li>
-        <li>下载完成后核对 MD5 与文件大小，确认文件完整。</li>
+        <li>下载完成后批量校验 MD5：将「MD5SUMS.txt」与升级包放在同一目录，Linux / macOS / Git Bash 执行 md5sum -c MD5SUMS.txt（Windows 可用 PowerShell 校验脚本），全部显示 OK 后再升级。</li>
         <li>按「序号」顺序依次安装升级包：先安装合集包，再按序安装其后的增量包，不要跳过中间增量包。</li>
         <li>若设备当前版本不在本页历史范围内，或无法找到连续升级路径，可直接下载最新版本合集包升级。</li>
       </ol>
@@ -2472,6 +2525,12 @@ th:nth-child(1),td:nth-child(1),th:nth-child(2),td:nth-child(2),
 th:nth-child(4),td:nth-child(4),th:nth-child(5),td:nth-child(5),
 th:nth-child(6),td:nth-child(6),th:nth-child(7),td:nth-child(7){white-space:nowrap}
 td:nth-child(3){min-width:220px;max-width:340px;white-space:normal}
+.rsas-guide-dt th:nth-child(n),.rsas-guide-dt td:nth-child(n){white-space:nowrap}
+.rsas-guide-dt th:nth-child(4),.rsas-guide-dt td:nth-child(4){white-space:normal;word-break:break-all}
+.rsas-guide-dt td:nth-child(2),.rsas-guide-dt td:nth-child(3){font-family:Consolas,monospace}
+.rsas-guide-dt td:nth-child(3){min-width:0;max-width:none}
+.rsas-guide-ps{margin:6px 0}
+.rsas-guide-ps summary{cursor:pointer;color:#4361ee;font-size:11.5px}
 .rsas-guide-desc{line-height:1.55}
 .rsas-guide-links-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 4px}
 .rsas-guide-links-hd h3{margin:0}
@@ -2520,14 +2579,44 @@ function rsasCopyGuide(){
 
 function rsasCopyGuideBlock(mode){
   const g = _rsasGuideData();
-  const rows = g.routeRows;
-  const lines = mode === 'annotated'
-    ? _rsasGuideAnnotatedLines(rows)
-    : rows.filter(r => r.url).map(r => r.url);
-  if (!lines.length) { rdToast('当前没有可复制的下载链接', 'error', 2600); return; }
-  _rsasCopyText(lines.join('\n'), mode === 'annotated'
-    ? `已复制 ${lines.length} 条升级包清单（含文件名与 MD5）`
-    : `已复制 ${lines.length} 条纯下载链接，可粘贴到下载工具批量下载`, 5000);
+  const rows = g.routeRows.filter(r => r.url);
+  let text, msg;
+  if (mode === 'table') {
+    text = [
+      '| 序号 | 文件名 | MD5 | 下载路径 |',
+      '| --- | --- | --- | --- |',
+      ...rows.map(r => '| ' + [r.no, r.file || '—', r.md5 || '—', r.url]
+        .map(v => String(v).replace(/\|/g, '\\|')).join(' | ') + ' |'),
+    ].join('\n');
+    msg = `已复制 ${rows.length} 行下载清单表格（含文件名与 MD5）`;
+  } else if (mode === 'md5') {
+    text = _rsasGuideMd5Lines(rows).join('\n');
+    msg = `已复制 ${rows.length} 条 md5sum 校验记录，保存为 MD5SUMS.txt 后执行 md5sum -c 批量校验`;
+  } else {
+    text = rows.map(r => r.url).join('\n');
+    msg = `已复制 ${rows.length} 条纯下载链接，可粘贴到下载工具批量下载`;
+  }
+  if (!text.trim()) { rdToast('当前没有可复制的下载链接', 'error', 2600); return; }
+  _rsasCopyText(text, msg, 5000);
+}
+
+function rsasDownloadMd5(kind){
+  const g = _rsasGuideData();
+  const slug = (g.url || 'rsas').split('/').pop().replace(/[^A-Za-z0-9_-]/g, '_') || 'rsas';
+  const md5Lines = _rsasGuideMd5Lines(g.routeRows);
+  if (!md5Lines.length) { rdToast('当前没有可生成校验文件的升级包', 'error', 2600); return; }
+  const isPs = kind === 'ps1';
+  const content = isPs ? _rsasGuidePs1(slug) : (md5Lines.join('\n') + '\n');
+  const name = isPs ? `校验MD5_${slug}.ps1` : `MD5SUMS_${slug}.txt`;
+  const blob = new Blob([content], {type: 'text/plain;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  rdToast(isPs
+    ? '已下载 Windows 校验脚本，与 MD5SUMS.txt 和升级包放同一目录运行即可'
+    : '已下载 md5sum 校验文件，与升级包同目录执行 md5sum -c 批量校验', 'success', 4500);
 }
 
 async function rsasDownloadGuide(fmt){

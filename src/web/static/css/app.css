@@ -2393,6 +2393,12 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .rsas-guide-tb td:nth-child(8){min-width:190px}
 .rsas-guide-tb td:nth-child(9){min-width:200px}
 .rsas-guide-tb a{color:var(--primary);text-decoration:none}
+.rsas-guide-dt th:nth-child(n),.rsas-guide-dt td:nth-child(n){white-space:nowrap}
+.rsas-guide-dt th:nth-child(4),.rsas-guide-dt td:nth-child(4){white-space:normal;word-break:break-all}
+.rsas-guide-dt td:nth-child(2),.rsas-guide-dt td:nth-child(3){font-family:'SF Mono','Consolas',monospace}
+.rsas-guide-dt td:nth-child(3){min-width:0;max-width:none}
+.rsas-guide-ps{margin:6px 0}
+.rsas-guide-ps summary{cursor:pointer;color:var(--primary);font-size:11.5px}
 .rsas-guide-desc{line-height:1.55;color:var(--text);word-break:break-word}
 .rsas-guide-links-hd{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0 4px}
 .rsas-guide-links-hd h3{margin:0}
