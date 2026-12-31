@@ -223,7 +223,9 @@ def test_rsas_guide_lists_order_urls_and_applicable_versions():
     for needle in (
         '_rsasGuideData', '_rsasGuideMarkdown', '_rsasGuideHtml',
         'rsasOpenGuide', 'rsasCopyGuide', 'rsasDownloadGuide',
-        '升级路径', '按升级顺序下载清单', '升级路径不可用',
+        'flowNodes', 'rsas-guide-flow', 'rsas-guide-node',
+        '一、升级路径', '二、下载与升级步骤', '三、按升级顺序下载清单', '四、下载明细',
+        '升级路径不可用',
         '适用版本（基线）', '下载路径', '下载与升级步骤',
         'MD5', '下载工具', '目标版本', '当前版本',
         '升级包描述', '_rsasPathType', 'path_type', 'description_short',
@@ -235,6 +237,13 @@ def test_rsas_guide_lists_order_urls_and_applicable_versions():
     assert '全部升级包清单' not in guide and 'allRows' not in guide
     assert '| 序号 | 类型 | 升级包描述 | 版本号 |' in guide
     assert '<th>序号</th><th>类型</th><th>升级包描述</th>' in guide
+    # Markdown 与 HTML 指引均为：升级路径 → 步骤 → 按序清单 → 下载明细
+    md = guide[guide.index('function _rsasGuideMarkdown'):guide.index('function _rsasGuideHtml')]
+    html = guide[guide.index('function _rsasGuideHtml'):guide.index('function rsasOpenGuide')]
+    for text, prefix in ((md, '## '), (html, '<h2>')):
+        pos = [text.find(prefix + n) for n in
+               ('一、升级路径', '二、下载与升级步骤', '三、按升级顺序下载清单', '四、下载明细')]
+        assert all(x >= 0 for x in pos) and pos == sorted(pos), f'章节顺序错误: {pos}'
     # 指引弹层提供复制 / PDF / DOCX / Markdown / HTML 导出
     assert 'rsasCopyGuide' in guide and 'rsasDownloadGuide' in guide
     for needle in ('下载 PDF', '下载 DOCX', '下载 Markdown', '下载 HTML', '/tools/rsas/guide/export'):
@@ -378,6 +387,11 @@ def test_rsas_guide_export_pdf_and_docx():
         'fetchedAt': '2026-12-31 12:00:00',
         'summary': {'total': 650, 'bundle': 32, 'incremental': 618},
         'chain': ['当前版本', '第 1 步 V6.0R02F01.4506', '目标 V6.0R02F01.4506'],
+        'flowNodes': [
+            {'label': '当前版本', 'version': 'V6.0R02F01.4505', 'base': '', 'kind': 'start'},
+            {'label': '第 1 步', 'version': 'V6.0R02F01.4506', 'base': 'V6.0R02F01.4505', 'kind': 'incremental'},
+            {'label': '目标版本', 'version': 'V6.0R02F01.4506', 'base': '', 'kind': 'end'},
+        ],
         'routeRows': [{
             'no': 1,
             'kind': '系统插件升级包 · 增量包',
@@ -403,9 +417,12 @@ def test_rsas_guide_export_pdf_and_docx():
         doc_xml = zf.read('word/document.xml').decode('utf-8')
     for needle in ('RSAS 升级包下载与升级指引', '系统插件升级包 · 增量包', '新增插件700个',
                    'rsas-vulsys-V6.0R02F01.4506.dat', 'ac9b3534b0b21fafd14b4f80e6af043a',
-                   'https://update.nsfocus.com/update/downloads/id/195583', '下载与升级步骤',
-                   'w:orient="landscape"', '&lt;测试&gt; &amp; 校验'):
+                   'https://update.nsfocus.com/update/downloads/id/195583', '二、下载与升级步骤',
+                   '三、按升级顺序下载清单', '四、下载明细', 'w:orient="landscape"',
+                   '&lt;测试&gt; &amp; 校验', '4361EE', '16A34A', '→'):
         assert needle in doc_xml
+    pos = [doc_xml.find(n) for n in ('一、升级路径', '二、下载与升级步骤', '三、按升级顺序下载清单', '四、下载明细')]
+    assert all(x >= 0 for x in pos) and pos == sorted(pos), f'DOCX 章节顺序错误: {pos}'
 
     pdf = build_pdf(guide)
     assert pdf.startswith(b'%PDF-')

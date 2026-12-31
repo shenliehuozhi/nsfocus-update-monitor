@@ -2303,12 +2303,24 @@ function _rsasGuideData(){
     };
   };
   const chain = [start || '当前版本'];
-  route.forEach((n, i) => chain.push(`第 ${i + 1} 步 ${n.v}（${_rsasKindText(n)} · 适用版本 ${n.base || '不限'}）`));
+  const flowNodes = [{label: '当前版本', version: start || '—', kind: 'start', base: '', bundle: false}];
+  route.forEach((n, i) => {
+    const p = rowOf(n);
+    const k = p.kind || n.kind || 'incremental';
+    const base = p.base_version || n.base || '';
+    chain.push(`第 ${i + 1} 步 ${n.v}（${_rsasKindText(n)} · 适用版本 ${base || '不限'}）`);
+    flowNodes.push({
+      label: `第 ${i + 1} 步`, version: p.package_version || n.v || '',
+      kind: k, base: base, bundle: k === 'bundle' || k === 'full',
+    });
+  });
   chain.push(`目标 ${latest || '最新版本'}`);
+  flowNodes.push({label: '目标版本', version: latest || '—', kind: 'end', base: '', bundle: false});
   return {
     pathLabel: pathLabel, pathType: pathType, url: d.url || '', latest: latest, start: start,
     route: route, routeRows: route.map((n, i) => toRow(n, i + 1)),
-    chain: chain, fetchedAt: _rsasFmtTime(d.fetched_at), summary: d.summary || {},
+    chain: chain, flowNodes: flowNodes,
+    fetchedAt: _rsasFmtTime(d.fetched_at), summary: d.summary || {},
   };
 }
 
@@ -2356,19 +2368,20 @@ function _rsasGuideMarkdown(g){
     `> 类型说明：类型按当前产品路径「${g.pathType || '所选路径'}」补全；升级包描述取自升级站点原始说明（已去除表头套话与注意事项）。`,
     '',
   ];
-  if (g.routeRows.length) {
-    L.push(`## 二、按升级顺序下载清单（共 ${g.routeRows.length} 步）`, '', table(g.routeRows), '',
-      linkBlock(g.routeRows, '本路线下载清单（序号 / 文件名 / MD5 / 下载路径，按升级顺序）'), '');
-  } else {
-    L.push('## 二、升级路径不可用', '',
-      '> 当前版本未匹配到连续升级路径，请在「升级路线图」中重新选择当前版本，或直接下载最新版本合集包升级。', '');
-  }
-  L.push('## 下载与升级步骤', '',
-    '1. 复制上方「本路线下载清单」（含文件名与 MD5，便于核对）或「纯下载链接」，粘贴到下载工具（如 IDM / 迅雷 / aria2）中批量下载，并按序号保存文件。',
+  L.push('## 二、下载与升级步骤', '',
+    '1. 复制下方「下载明细」中的本路线下载清单（含文件名与 MD5，便于核对）或纯下载链接，粘贴到下载工具（如 IDM / 迅雷 / aria2）中批量下载，并按序号保存文件。',
     '2. 下载完成后核对 MD5 与文件大小，确认文件完整。',
     '3. 按「序号」顺序依次安装升级包：先安装合集包，再按序安装其后的增量包，不要跳过中间增量包。',
     '4. 若设备当前版本不在本页历史范围内，或无法找到连续升级路径，可直接下载最新版本合集包升级。',
     '');
+  if (g.routeRows.length) {
+    L.push(`## 三、按升级顺序下载清单（共 ${g.routeRows.length} 步）`, '', table(g.routeRows), '',
+      '## 四、下载明细', '',
+      linkBlock(g.routeRows, '本路线下载清单（序号 / 文件名 / MD5 / 下载路径，按升级顺序）'), '');
+  } else {
+    L.push('## 三、升级路径不可用', '',
+      '> 当前版本未匹配到连续升级路径，请在「升级路线图」中重新选择当前版本，或直接下载最新版本合集包升级。', '');
+  }
   return L.join('\n');
 }
 
@@ -2409,27 +2422,48 @@ function _rsasGuideHtml(g, standalone){
         <div><b>路径升级包总数：</b>${g.summary.total || 0}（合集包 ${g.summary.bundle || 0} · 增量包 ${g.summary.incremental || 0}） · <b>本路线需下载：</b>${g.routeRows.length} 个 · <b>拉取时间：</b>${escHtml(g.fetchedAt)}</div>
       </div>
       <h2>一、升级路径</h2>
-      <div class="rsas-guide-chain">${g.chain.map(x => `<span>${escHtml(x)}</span>`).join('<i>→</i>')}</div>
+      <div class="rsas-guide-flow">${(g.flowNodes && g.flowNodes.length ? g.flowNodes : []).map(n => {
+        const cls = n.kind === 'start' ? 'is-start' : n.kind === 'end' ? 'is-end' : (n.bundle ? 'is-bundle' : 'is-inc');
+        return `<span class="rsas-guide-node ${cls}"><i>${escHtml(n.label)}</i><b>${escHtml(n.version)}</b>${n.base ? `<em>适用 ${escHtml(n.base)}</em>` : ''}</span>`;
+      }).join('<i class="rsas-guide-arrow">→</i>')}</div>
+      <div class="rsas-guide-legend"><span class="lg-start"></span>当前版本 <span class="lg-bundle"></span>合集包 <span class="lg-inc"></span>增量包 <span class="lg-end"></span>目标版本</div>
       <div class="rsas-guide-note">适用版本说明：合集包的适用版本为通配基线（如 V6.0R02F01.45*），可覆盖该系列下任意旧版本；增量包的适用版本为精确前置版本，必须从上一步版本开始依次升级。</div>
       <div class="rsas-guide-note">类型说明：按当前产品路径「${escHtml(g.pathType || '所选路径')}」补全包类型；升级包描述取自升级站点原始说明（已去除表头套话与注意事项）。</div>
-      ${g.routeRows.length ? `<h2>二、按升级顺序下载清单（共 ${g.routeRows.length} 步）</h2>${table(g.routeRows)}
-      ${links(g.routeRows, '本路线下载清单（序号 / 文件名 / MD5 / 下载路径，按升级顺序）')}`
-      : `<h2>二、升级路径不可用</h2><div class="rsas-guide-note">当前版本未匹配到连续升级路径，请在「升级路线图」中重新选择当前版本，或直接下载最新版本合集包升级。</div>`}
-      <h2>下载与升级步骤</h2>
+      <h2>二、下载与升级步骤</h2>
       <ol class="rsas-guide-steps">
-        <li>复制上方「本路线下载清单」（含文件名与 MD5，便于核对）或「纯下载链接」，粘贴到下载工具（如 IDM / 迅雷 / aria2）中批量下载，并按序号保存文件。</li>
+        <li>复制下方「下载明细」中的本路线下载清单（含文件名与 MD5，便于核对）或纯下载链接，粘贴到下载工具（如 IDM / 迅雷 / aria2）中批量下载，并按序号保存文件。</li>
         <li>下载完成后核对 MD5 与文件大小，确认文件完整。</li>
         <li>按「序号」顺序依次安装升级包：先安装合集包，再按序安装其后的增量包，不要跳过中间增量包。</li>
         <li>若设备当前版本不在本页历史范围内，或无法找到连续升级路径，可直接下载最新版本合集包升级。</li>
       </ol>
+      ${g.routeRows.length ? `<h2>三、按升级顺序下载清单（共 ${g.routeRows.length} 步）</h2>${table(g.routeRows)}
+      <h2>四、下载明细</h2>${links(g.routeRows, '本路线下载清单（序号 / 文件名 / MD5 / 下载路径，按升级顺序）')}`
+      : `<h2>三、升级路径不可用</h2><div class="rsas-guide-note">当前版本未匹配到连续升级路径，请在「升级路线图」中重新选择当前版本，或直接下载最新版本合集包升级。</div>`}
     </div>`;
   if (!standalone) return body;
   const style = `body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;color:#1f2937;background:#fff;margin:0;padding:24px;line-height:1.6;font-size:13px}
 h1{font-size:20px;margin:0 0 12px}h2{font-size:15px;margin:22px 0 8px;padding-bottom:6px;border-bottom:1px solid #e5e7eb}h3{font-size:13px;margin:14px 0 6px}
 .rsas-guide-meta{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;font-size:12.5px}
-.rsas-guide-chain{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0}
-.rsas-guide-chain span{background:#eef2ff;border:1px solid #c7d2fe;border-radius:6px;padding:3px 8px;font-size:12px}
-.rsas-guide-chain i{color:#94a3b8;font-style:normal}
+.rsas-guide-flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:4px;margin:10px 0 6px}
+.rsas-guide-node{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:96px;padding:5px 8px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#1e293b;font-size:10.5px;line-height:1.35}
+.rsas-guide-node i{font-style:normal;font-size:9.5px;color:#64748b}
+.rsas-guide-node b{font-family:Consolas,monospace;font-size:10.5px}
+.rsas-guide-node em{font-style:normal;font-size:9px;color:#94a3b8}
+.rsas-guide-node.is-start{background:#1e293b;border-color:#1e293b;color:#fff}
+.rsas-guide-node.is-start i,.rsas-guide-node.is-start em{color:#cbd5e1}
+.rsas-guide-node.is-bundle{background:#4361ee;border-color:#4361ee;color:#fff}
+.rsas-guide-node.is-bundle i,.rsas-guide-node.is-bundle em{color:#e0e7ff}
+.rsas-guide-node.is-inc{background:#f8fafc;border-color:#bfdbfe}
+.rsas-guide-node.is-end{background:#16a34a;border-color:#16a34a;color:#fff}
+.rsas-guide-node.is-end i,.rsas-guide-node.is-end em{color:#dcfce7}
+.rsas-guide-arrow{display:flex;align-items:center;color:#94a3b8;font-style:normal;font-size:13px;padding:0 2px}
+.rsas-guide-legend{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:10.5px;color:#64748b;margin:4px 0 8px}
+.rsas-guide-legend span{display:inline-block;width:9px;height:9px;border-radius:3px;margin-left:8px}
+.rsas-guide-legend span:first-child{margin-left:0}
+.rsas-guide-legend .lg-start{background:#1e293b}
+.rsas-guide-legend .lg-bundle{background:#4361ee}
+.rsas-guide-legend .lg-inc{background:#f8fafc;border:1px solid #bfdbfe}
+.rsas-guide-legend .lg-end{background:#16a34a}
 .rsas-guide-note{color:#64748b;font-size:12px;margin:8px 0}
 table{width:100%;border-collapse:collapse;font-size:12px;margin:8px 0}
 th,td{border:1px solid #e2e8f0;padding:5px 7px;text-align:left;vertical-align:top;word-break:break-all;font-size:11.5px}
