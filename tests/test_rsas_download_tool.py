@@ -169,9 +169,15 @@ def test_rsas_roadmap_ui_present():
         '升级路线图', 'rsasSwitchView', 'rsasRenderRoadmap',
         'rsasRenderRoute', '_rsasPlanRoute', 'rsasDownloadRoute',
         'rsasCopyRouteLinks', 'rsasRouteStart', 'rsasTimeline',
-        '按当前版本生成升级路线', '合集包里程碑',
+        'rsasRail', 'rsas-detail', '版本演进主线', 'rsas-hist-scroll',
+        'rsasUseAsStart', 'rsasSelectStop', 'rsasToggleRun',
+        'rsasToggleSpur', 'rsasToggleYear', 'rsasToggleAllYears',
+        '_rsasShortV', '_rsasGroups', '_rsasRouteSegments',
     ):
         assert needle in rsas
+    # 旧版「平铺卡片时间线 + 纵向步骤列表」样式不应再出现
+    for legacy in ('rsas-ms-card', 'rsas-timeline', 'rsas-steps', 'rsas-step-no'):
+        assert legacy not in rsas
 
 
 # ── 5. 后端路由注册 & RSAS 路径白名单 ─────────────────────────

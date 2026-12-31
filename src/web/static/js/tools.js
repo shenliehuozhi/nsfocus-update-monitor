@@ -1407,12 +1407,14 @@ const _rsas = {
   data: null, filter: 'all', kw: '', sel: new Set(), downloading: false,
   chain: '', lastUrl: '', pendingChain: '',
   view: 'list', routeStart: '', route: [],
+  roadSel: '', roadRuns: {}, roadYears: {}, roadIncOpen: {},
 };
 
 async function toolRsasDownloadOpen(){
   _rsas.data = null; _rsas.filter = 'all'; _rsas.kw = ''; _rsas.sel = new Set();
   _rsas.chain = ''; _rsas.pendingChain = '';
   _rsas.view = 'list'; _rsas.routeStart = ''; _rsas.route = [];
+  _rsas.roadSel = ''; _rsas.roadRuns = {}; _rsas.roadYears = {}; _rsas.roadIncOpen = {};
   const app = document.getElementById('app');
   const last = localStorage.getItem('rsas_last_url') || '';
   app.innerHTML = `
@@ -1470,6 +1472,7 @@ async function rsasFetch(refresh){
     _rsas.data = r.data || {};
     _rsas.filter = 'all'; _rsas.kw = ''; _rsas.sel = new Set();
     _rsas.view = 'list'; _rsas.routeStart = ''; _rsas.route = [];
+    _rsas.roadSel = ''; _rsas.roadRuns = {}; _rsas.roadYears = {}; _rsas.roadIncOpen = {};
     localStorage.setItem('rsas_last_url', _rsas.data.url || url);
     if (input && _rsas.data.url) input.value = _rsas.data.url;
     rsasRender();
@@ -1626,7 +1629,360 @@ function _rsasPlanRoute(start){
   return cur === latest ? route : [];
 }
 
-function rsasRenderRoadmap(){
+// ── 升级路线图：路线链（Current → stops → Latest）+ 纵向版本主线 ──
+function _rsasSeries(){
+  return ((_rsas.data && _rsas.data.roadmap) || {}).series || '';
+}
+
+// 版本号去掉公共系列前缀（如 V6.0R02F01.4700 → 4700），便于在「线路」上紧凑展示
+function _rsasShortV(v){
+  v = String(v || '');
+  const series = _rsasSeries();
+  if (series && v.indexOf(series + '.') === 0) return v.slice(series.length + 1);
+  return v;
+}
+
+function _rsasNodeByVersion(v){
+  const nodes = ((_rsas.data && _rsas.data.roadmap) || {}).nodes || [];
+  for (let i = 0; i < nodes.length; i++) {
+    if (nodes[i].v === v) return nodes[i];
+  }
+  return null;
+}
+
+function _rsasGroups(nodes){
+  const groups = [];
+  let grp = null;
+  (nodes || []).forEach(n => {
+    if (n.kind === 'bundle' || n.kind === 'full') {
+      grp = {bundle: n, incs: []};
+      groups.push(grp);
+    } else if (n.kind === 'incremental') {
+      if (!grp) { grp = {bundle: null, incs: []}; groups.push(grp); }
+      grp.incs.push(n);
+    }
+  });
+  return groups;
+}
+
+// 默认当前版本：最新的「非最新」合集包（若最新的合集包就是最新版本则再往前退一个）
+function _rsasDefaultStart(nodes){
+  const latest = nodes[nodes.length - 1].v;
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const n = nodes[i];
+    if ((n.kind === 'bundle' || n.kind === 'full') && _rsasVCmp(n.v, latest) < 0) return n.v;
+  }
+  return nodes[0].v;
+}
+
+function _rsasRouteSegments(route){
+  const segs = [];
+  (route || []).forEach((n, i) => {
+    if (n.kind === 'incremental') {
+      const last = segs[segs.length - 1];
+      if (last && last.type === 'run' && last.end === i) {
+        last.items.push(n);
+        last.end = i + 1;
+        return;
+      }
+      segs.push({type: 'run', items: [n], start: i, end: i + 1});
+    } else {
+      segs.push({type: 'node', node: n, idx: i});
+    }
+  });
+  return segs;
+}
+
+function _rsasRunKey(seg){
+  const items = seg.items;
+  return items[0].v + '~' + items[items.length - 1].v;
+}
+
+function _rsasRunOpen(key, seg){
+  if (_rsas.roadRuns[key] !== undefined) return !!_rsas.roadRuns[key];
+  return seg.items.length <= 3;
+}
+
+function _rsasStepOf(route, ver){
+  for (let i = 0; i < (route || []).length; i++) {
+    if (route[i].v === ver) return i + 1;
+  }
+  return 0;
+}
+
+function _rsasResolveSel(route, fallback){
+  if (_rsas.roadSel && _rsasNodeByVersion(_rsas.roadSel)) return _rsas.roadSel;
+  _rsas.roadSel = (route && route.length ? route[0].v : '') || fallback || '';
+  return _rsas.roadSel;
+}
+
+function _rsasStartOptions(nodes){
+  return (nodes || []).slice().reverse().map(n => {
+    const km = _RSAS_KIND_META[n.kind] || _RSAS_KIND_META.other;
+    const date = (n.published_at || '').slice(0, 10);
+    return `<option value="${escHtml(n.v)}"${n.v === _rsas.routeStart ? ' selected' : ''}>${escHtml(n.v)} · ${escHtml(km.label)}${date ? ' · ' + escHtml(date) : ''}</option>`;
+  }).join('');
+}
+
+function _rsasStopHtml(node, stepNo, selVer, extraCls){
+  const km = _RSAS_KIND_META[node.kind] || _RSAS_KIND_META.other;
+  const cls = 'rsas-stop' + (extraCls ? ' ' + extraCls : '') + (node.v === selVer ? ' is-sel' : '');
+  const tip = node.v + ' · ' + km.label + (node.base ? ' · 基线 ' + node.base : '') + (node.published_at ? ' · ' + node.published_at.slice(0, 10) : '');
+  return `<button class="${cls}" data-on-click="rsasSelectStop" data-args='${_dataArgs(node.v)}' data-tip="${escHtml(tip)}">
+    <span class="rsas-stop-node"><span class="rsas-stop-dot">${stepNo}</span></span>
+    <span class="rsas-stop-cap">${escHtml(km.label)}</span>
+    <span class="rsas-stop-ver font-mono">${escHtml(_rsasShortV(node.v))}</span>
+    <span class="rsas-stop-sub">${escHtml((node.published_at || '').slice(0, 10))}</span>
+  </button>`;
+}
+
+function _rsasEndStopHtml(ver, node, selVer, isStart){
+  const cls = 'rsas-stop is-end ' + (isStart ? 'is-start' : 'is-latest') + (ver === selVer ? ' is-sel' : '');
+  const date = node && node.published_at ? node.published_at.slice(0, 10) : '';
+  const tip = isStart ? ('当前版本 ' + ver) : ('最新版本 ' + ver + (date ? ' · ' + date : ''));
+  const sub = isStart ? (date || '起始') : (date || '最新');
+  return `<button class="${cls}" data-on-click="rsasSelectStop" data-args='${_dataArgs(ver)}' data-tip="${escHtml(tip)}">
+    <span class="rsas-stop-node"><span class="rsas-stop-dot">${isStart ? '' : icon('check')}</span></span>
+    <span class="rsas-stop-cap">${isStart ? '当前版本' : '最新版本'}</span>
+    <span class="rsas-stop-ver font-mono">${escHtml(_rsasShortV(ver))}</span>
+    <span class="rsas-stop-sub">${escHtml(sub)}</span>
+  </button>`;
+}
+
+function _rsasDetailHtml(ver, stepNo){
+  if (!ver) return '';
+  const node = _rsasNodeByVersion(ver);
+  const p = _rsasPkgByVersion(ver) || {};
+  const kind = node ? node.kind : (p.kind || 'other');
+  const km = _RSAS_KIND_META[kind] || _RSAS_KIND_META.other;
+  const dl = p.download_url || (node && node.download_url) || '';
+  const base = node ? node.base : (p.base_version || '');
+  const date = (node && node.published_at ? node.published_at : (p.published_at || '')).slice(0, 10);
+  const size = (node && node.file_size) || p.file_size_raw || '';
+  const fname = p.file_name || (node && node.file_name) || '';
+  return `<div class="rsas-detail">
+    ${stepNo ? `<span class="rsas-detail-no">${stepNo}</span>` : `<span class="rsas-detail-no is-none">${icon('info')}</span>`}
+    <div class="rsas-detail-main">
+      <div class="rsas-detail-top">
+        <span class="rsas-kind ${km.cls}">${escHtml(km.label)}</span>
+        <b class="rsas-detail-ver font-mono">${escHtml(ver)}</b>
+        <span class="muted-12">适用基线 <b class="font-mono">${escHtml(base || '任意版本')}</b></span>
+        <span class="muted-12">${escHtml(date || '—')}</span>
+        <span class="muted-12">${escHtml(size || '—')}</span>
+        ${stepNo ? `<span class="rsas-detail-step">升级路线第 ${stepNo} 步</span>` : ''}
+      </div>
+      <div class="rsas-fn">${escHtml(fname || '—')}</div>
+    </div>
+    <div class="rsas-detail-act">
+      ${dl ? `<button class="btn btn-xs btn-outline rsas-copy-btn" data-on-click="rsasCopyLink" data-args='${_dataArgs(dl)}' data-tip="复制下载链接">${icon('copy')}</button>
+      <a class="btn btn-xs btn-primary" href="${escHtml(dl)}">${icon('download')} 下载此包</a>` : '<span class="text-muted fs12">无下载地址</span>'}
+    </div>
+  </div>`;
+}
+
+function _rsasStationHtml(g, stepByVer, latest, start){
+  const b = g.bundle;
+  const incs = g.incs || [];
+  if (!b) {
+    // 页面缺少合集包时，退化为普通节点展示
+    return incs.map(n => {
+      const step = stepByVer[n.v] || 0;
+      const km = _RSAS_KIND_META[n.kind] || _RSAS_KIND_META.other;
+      return `<div class="rsas-st${step ? ' is-route' : ''}">
+        <span class="rsas-st-dot">${step || ''}</span>
+        <div class="rsas-st-main"><div class="rsas-st-hd">
+          <span class="rsas-st-ver font-mono">${escHtml(n.v)}</span>
+          <span class="rsas-kind ${km.cls}">${escHtml(km.label)}</span>
+          <span class="rsas-st-meta">${escHtml((n.published_at || '').slice(0, 10))}${n.file_size ? ' · ' + escHtml(n.file_size) : ''}</span>
+        </div></div>
+      </div>`;
+    }).join('');
+  }
+  const step = stepByVer[b.v] || 0;
+  const km = _RSAS_KIND_META[b.kind] || _RSAS_KIND_META.bundle;
+  const isLatest = b.v === latest;
+  const isStart = b.v === start;
+  const date = (b.published_at || '').slice(0, 10);
+  const routeInc = incs.filter(n => stepByVer[n.v]).length;
+  const hasStartInc = incs.some(n => n.v === start);
+  const spurExplicit = _rsas.roadIncOpen[b.v];
+  const spurOpen = spurExplicit !== undefined ? !!spurExplicit : (routeInc > 0 || hasStartInc);
+  let spurHtml = '';
+  if (incs.length) {
+    const chips = incs.map(n => {
+      const s = stepByVer[n.v] || 0;
+      const chipStart = n.v === start;
+      const tip = `${n.v} · ${(n.published_at || '').slice(0, 10)}${n.file_size ? ' · ' + n.file_size : ''}${s ? ' · 路线第 ' + s + ' 步' : ''}${chipStart ? ' · 当前版本' : ''} · 点击设为当前版本`;
+      return `<button class="rsas-inc${s ? ' is-route' : ''}${n.v === latest ? ' is-latest' : ''}${chipStart ? ' is-start' : ''}" data-on-click="rsasUseAsStart" data-args='${_dataArgs(n.v)}' data-tip="${escHtml(tip)}">${s ? `<i class="rsas-inc-no">${s}</i>` : ''}<span class="font-mono">${escHtml(_rsasShortV(n.v))}</span></button>`;
+    }).join('<span class="rsas-inc-sep"></span>');
+    spurHtml = `<div class="rsas-spur${spurOpen ? ' is-open' : ''}">
+      <button class="rsas-spur-toggle" data-on-click="rsasToggleSpur" data-args='${_dataArgs(b.v, spurOpen ? '1' : '0')}'>
+        <span class="rsas-spur-cap">增量 ${incs.length} 个</span>
+        <span class="rsas-spur-range font-mono">${escHtml(_rsasShortV(incs[0].v))} → ${escHtml(_rsasShortV(incs[incs.length - 1].v))}</span>
+        <span class="rsas-spur-arrow">${spurOpen ? '▴ 收起' : '▾ 展开'}</span>
+      </button>
+      <div class="rsas-spur-track${spurOpen ? '' : ' hidden'}">${chips}</div>
+    </div>`;
+  }
+  return `<div class="rsas-st${step ? ' is-route' : ''}${isLatest ? ' is-latest' : ''}${isStart ? ' is-start' : ''}">
+    <span class="rsas-st-dot">${step || ''}</span>
+    <div class="rsas-st-main">
+      <div class="rsas-st-hd">
+        <span class="rsas-st-ver font-mono">${escHtml(b.v)}</span>
+        <span class="rsas-kind ${km.cls}">${escHtml(km.label)}</span>
+        ${isLatest ? '<span class="rsas-st-tag is-latest">最新</span>' : ''}
+        ${isStart ? '<span class="rsas-st-tag is-start">当前版本</span>' : ''}
+        ${step ? `<span class="rsas-st-tag is-route">路线第 ${step} 步</span>` : ''}
+        <span class="rsas-st-meta">${escHtml(date || '—')}${b.file_size ? ' · ' + escHtml(b.file_size) : ''}${b.base ? ' · 基线 ' + escHtml(b.base) : ''}</span>
+        <span class="rsas-st-act">
+          ${isStart ? '' : `<button class="btn btn-xs btn-outline" data-on-click="rsasUseAsStart" data-args='${_dataArgs(b.v)}'>设为当前版本</button>`}
+          ${b.download_url ? `<a class="btn btn-xs btn-outline" href="${escHtml(b.download_url)}">${icon('download')} 下载</a>` : ''}
+        </span>
+      </div>
+      ${spurHtml}
+    </div>
+  </div>`;
+}
+
+function _rsasYearHasRoute(y, stepByVer, startYear, latestYear){
+  if (y.year === latestYear || y.year === startYear) return true;
+  return y.groups.some(g => (g.bundle && stepByVer[g.bundle.v]) || g.incs.some(n => stepByVer[n.v]));
+}
+
+function _rsasHistHtml(groups, route, latest, start){
+  const stepByVer = {};
+  (route || []).forEach((n, i) => { stepByVer[n.v] = i + 1; });
+  const years = [];
+  const byYear = new Map();
+  (groups || []).forEach(g => {
+    const ref = g.bundle || g.incs[0] || {};
+    const y = String(ref.published_at || '').slice(0, 4) || '未知';
+    if (!byYear.has(y)) {
+      const item = {year: y, groups: []};
+      byYear.set(y, item);
+      years.push(item);
+    }
+    byYear.get(y).groups.push(g);
+  });
+  years.sort((a, b) => b.year.localeCompare(a.year));
+  const latestYear = String((_rsasNodeByVersion(latest) || {}).published_at || '').slice(0, 4);
+  const startYear = String((_rsasNodeByVersion(start) || {}).published_at || '').slice(0, 4);
+  const isYearOpen = y => {
+    const explicit = _rsas.roadYears[y.year];
+    return explicit !== undefined ? !!explicit : _rsasYearHasRoute(y, stepByVer, startYear, latestYear);
+  };
+  const allOpen = years.length > 0 && years.every(isYearOpen);
+  const yearHtml = years.map(y => {
+    const open = isYearOpen(y);
+    const hasRoute = _rsasYearHasRoute(y, stepByVer, startYear, latestYear);
+    const bl = y.groups.filter(g => g.bundle);
+    const nI = y.groups.reduce((s, g) => s + g.incs.length, 0);
+    const vs = bl.map(g => g.bundle.v);
+    const range = vs.length ? (vs.length > 1 ? `${_rsasShortV(vs[0])} – ${_rsasShortV(vs[vs.length - 1])}` : _rsasShortV(vs[0])) : '';
+    const body = y.groups.slice().reverse().map(g => _rsasStationHtml(g, stepByVer, latest, start)).join('');
+    return `<div class="rsas-year${open ? ' is-open' : ''}" data-year="${escHtml(y.year)}">
+      <button class="rsas-year-hd" data-on-click="rsasToggleYear" data-args='${_dataArgs(y.year)}'>
+        <span class="rsas-year-arrow">▶</span>
+        <span class="rsas-year-num">${escHtml(y.year)}</span>
+        <span class="rsas-year-meta">${bl.length} 个合集包${nI ? ` · ${nI} 个增量包` : ''}</span>
+        ${hasRoute ? '<span class="rsas-year-tag">含升级路线</span>' : ''}
+        <span class="rsas-year-range font-mono">${escHtml(range)}</span>
+      </button>
+      <div class="rsas-year-body${open ? '' : ' hidden'}">${body}</div>
+    </div>`;
+  }).join('');
+  return `<div class="rsas-hist">
+    <div class="rsas-hist-hd">
+      <div class="rsas-hist-title">${icon('history')} 版本演进主线<span class="rsas-hist-desc">合集包在线上，增量包挂在所属合集包下；蓝点 = 当前升级路线经过的版本，点击版本可设为当前版本</span></div>
+      <div class="rsas-hist-tools">
+        <span class="rsas-lg"><i class="rsas-lg-dot is-b"></i>合集包</span>
+        <span class="rsas-lg"><i class="rsas-lg-dot is-i"></i>增量包</span>
+        <span class="rsas-lg"><i class="rsas-lg-dot is-r"></i>路线经过</span>
+        <button class="btn btn-xs btn-outline" data-on-click="rsasToggleAllYears">${allOpen ? '全部收起' : '全部展开'}</button>
+      </div>
+    </div>
+    <div class="rsas-hist-scroll" id="rsasTimeline">${yearHtml}</div>
+  </div>`;
+}
+
+function rsasRenderRoute(){
+  const body = document.getElementById('rsasRouteBody');
+  if (!body) return;
+  const road = (_rsas.data && _rsas.data.roadmap) || {};
+  const latest = road.latest || '';
+  const start = _rsas.routeStart || '';
+  const prevRail = document.getElementById('rsasRailScroll');
+  const prevLeft = prevRail ? prevRail.scrollLeft : 0;
+  if (!start) {
+    body.innerHTML = '<div class="muted-12 p8x12">请选择当前版本</div>';
+    return;
+  }
+  if (start === latest || _rsasVCmp(start, latest) >= 0) {
+    _rsas.route = [];
+    const sel = _rsasResolveSel([], latest);
+    body.innerHTML = `<div class="rsas-route-ok">${icon('check')} 当前版本已是最新版本 <b class="font-mono">${escHtml(start)}</b>，无需升级；可在下方「版本演进主线」查看历史版本与合集包。</div>` + _rsasDetailHtml(sel, 0);
+    return;
+  }
+  const route = _rsasPlanRoute(start);
+  _rsas.route = route;
+  if (!route.length) {
+    _rsas.roadSel = '';
+    const bundles = road.milestones || [];
+    const latestBundle = bundles.length ? bundles[bundles.length - 1] : null;
+    body.innerHTML = `<div class="rsas-route-warn">未能在基线依赖中找到从 <b class="font-mono">${escHtml(start)}</b> 到最新版本 <b class="font-mono">${escHtml(latest)}</b> 的连续升级路径。</div>` +
+      (latestBundle && latestBundle.download_url ? `<div class="rsas-detail-note">建议直接下载最新合集包安装：<a class="rsas-link" href="${escHtml(latestBundle.download_url)}">${escHtml(latestBundle.file_name || latestBundle.v)}</a></div>` : '');
+    return;
+  }
+  const selVer = _rsasResolveSel(route, latest);
+  const nB = route.filter(n => n.kind === 'bundle' || n.kind === 'full').length;
+  const nI = route.length - nB;
+  const segs = _rsasRouteSegments(route);
+  let stops = _rsasEndStopHtml(start, _rsasNodeByVersion(start), selVer, true);
+  segs.forEach(seg => {
+    stops += '<span class="rsas-rail-link"></span>';
+    if (seg.type === 'node') {
+      const cls = (seg.node.kind === 'bundle' || seg.node.kind === 'full') ? 'is-bundle' : '';
+      stops += _rsasStopHtml(seg.node, seg.idx + 1, selVer, cls);
+      return;
+    }
+    const key = _rsasRunKey(seg);
+    if (_rsasRunOpen(key, seg)) {
+      seg.items.forEach((n, j) => {
+        if (j) stops += '<span class="rsas-rail-link"></span>';
+        stops += _rsasStopHtml(n, seg.start + j + 1, selVer, 'is-inc');
+      });
+      stops += '<span class="rsas-rail-link"></span>';
+      stops += `<button class="rsas-stop is-fold" data-on-click="rsasToggleRun" data-args='${_dataArgs(key, '1')}' data-tip="收起这 ${seg.items.length} 个连续增量步骤">
+        <span class="rsas-stop-node"><span class="rsas-stop-fold">▴ 收起 ${seg.items.length} 个</span></span>
+        <span class="rsas-stop-sub">连续增量包</span>
+      </button>`;
+    } else {
+      stops += `<button class="rsas-stop is-run" data-on-click="rsasToggleRun" data-args='${_dataArgs(key, '0')}' data-tip="点击展开这 ${seg.items.length} 个连续增量步骤（第 ${seg.start + 1}–${seg.end} 步）">
+        <span class="rsas-stop-node"><span class="rsas-stop-dot is-pill">×${seg.items.length}</span></span>
+        <span class="rsas-stop-cap">连续增量包</span>
+        <span class="rsas-stop-ver font-mono">${escHtml(_rsasShortV(seg.items[0].v))} → ${escHtml(_rsasShortV(seg.items[seg.items.length - 1].v))}</span>
+        <span class="rsas-stop-sub">第 ${seg.start + 1}–${seg.end} 步 · 点击展开</span>
+      </button>`;
+    }
+  });
+  stops += '<span class="rsas-rail-link"></span>' + _rsasEndStopHtml(latest, _rsasNodeByVersion(latest), selVer, false);
+  body.innerHTML = `
+    <div class="rsas-plan-bar">
+      <span class="rsas-plan-info" id="rsasRouteInfo">从 <b class="font-mono">${escHtml(_rsasShortV(start))}</b> 升级到 <b class="font-mono">${escHtml(_rsasShortV(latest))}</b> · 共 <b>${route.length}</b> 步（合集包 ${nB} · 增量包 ${nI}）</span>
+      <span class="flex-1"></span>
+      <button class="btn btn-outline btn-sm" data-on-click="rsasCopyRouteLinks">${icon('copy')} 复制本路线链接</button>
+      <button class="btn btn-primary btn-sm" id="rsasRouteDlBtn" data-on-click="rsasDownloadRoute">${icon('download')} 批量下载本路线 (${route.length})</button>
+    </div>
+    <div class="rsas-rail-scroll" id="rsasRailScroll">
+      <div class="rsas-rail" id="rsasRail">${stops}</div>
+    </div>
+    ${_rsasDetailHtml(selVer, _rsasStepOf(route, selVer))}
+  `;
+  const rs = document.getElementById('rsasRailScroll');
+  if (rs) rs.scrollLeft = prevLeft;
+}
+
+function rsasRenderRoadmap(keepScroll){
   const wrap = document.getElementById('rsasRoadView');
   if (!wrap) return;
   const d = _rsas.data || {};
@@ -1636,145 +1992,104 @@ function rsasRenderRoadmap(){
     wrap.innerHTML = '<div class="rsas-empty"><div class="rsas-empty-title">当前路径没有可用于生成路线图的升级包</div></div>';
     return;
   }
+  const prevHist = document.getElementById('rsasTimeline');
+  const prevTop = prevHist ? prevHist.scrollTop : 0;
+  const prevRail = document.getElementById('rsasRailScroll');
+  const prevLeft = keepScroll === false ? 0 : (prevRail ? prevRail.scrollLeft : 0);
+
   const latest = road.latest || nodes[nodes.length - 1].v;
-  const bundles = nodes.filter(n => n.kind === 'bundle');
+  const latestNode = _rsasNodeByVersion(latest) || nodes[nodes.length - 1];
+  const groups = _rsasGroups(nodes);
+  const milestones = nodes.filter(n => n.kind === 'bundle' || n.kind === 'full');
   const incTotal = nodes.filter(n => n.kind === 'incremental').length;
-
-  // 按合集包分组：每个合集包卡片记录其后、下一个合集包之前的增量包数量
-  const groups = [];
-  let grp = null;
-  nodes.forEach(n => {
-    if (n.kind === 'bundle' || n.kind === 'full') {
-      grp = {bundle: n, incs: []};
-      groups.push(grp);
-    } else if (n.kind === 'incremental' && grp) {
-      grp.incs.push(n);
-    }
-  });
-  if (!groups.length) {
-    groups.push({bundle: nodes[nodes.length - 1], incs: []});
+  const years = [...new Set(nodes.map(n => String(n.published_at || '').slice(0, 4)).filter(Boolean))].sort();
+  if (!_rsas.routeStart || !_rsasNodeByVersion(_rsas.routeStart)) {
+    _rsas.routeStart = _rsasDefaultStart(nodes);
   }
-
-  const msHtml = groups.map((g, i) => {
-    const b = g.bundle;
-    const isLast = i === groups.length - 1;
-    const lastInc = g.incs.length ? g.incs[g.incs.length - 1].v : '';
-    const km = _RSAS_KIND_META[b.kind] || _RSAS_KIND_META.bundle;
-    return `<div class="rsas-ms${isLast ? ' is-latest' : ''}">
-      <div class="rsas-ms-card">
-        <div class="rsas-ms-top">
-          <span class="rsas-kind ${km.cls}">${escHtml(km.label)}</span>
-          <span class="rsas-ms-date">${escHtml((b.published_at || '').slice(0, 10))}</span>
-        </div>
-        <div class="rsas-ms-ver font-mono">${escHtml(b.v)}</div>
-        <div class="rsas-ms-meta">适用基线 ${escHtml(b.base || '任意版本')}</div>
-        <div class="rsas-ms-meta">${escHtml(b.file_size || '—')}${g.incs.length ? ` · 其后增量 <b>${g.incs.length}</b> 个` : ' · 无后续增量'}</div>
-        ${lastInc ? `<div class="rsas-ms-inc">最新增量 ${escHtml(lastInc)}</div>` : ''}
-        ${b.download_url ? `<div class="rsas-ms-act"><a class="btn btn-xs btn-primary" href="${escHtml(b.download_url)}">${icon('download')} 下载合集包</a></div>` : ''}
-      </div>
-    </div>`;
-  }).join('');
-
-  if (!_rsas.routeStart) _rsas.routeStart = nodes[0].v;
-  const opts = nodes.slice().reverse().map(n => {
-    const km = _RSAS_KIND_META[n.kind] || _RSAS_KIND_META.other;
-    return `<option value="${escHtml(n.v)}"${n.v === _rsas.routeStart ? ' selected' : ''}>${escHtml(n.v)} · ${escHtml(km.label)} · ${escHtml((n.published_at || '').slice(0, 10))}</option>`;
-  }).join('');
+  const route = _rsasPlanRoute(_rsas.routeStart);
 
   wrap.innerHTML = `
-    <div class="rsas-road-ov">
-      <span class="rsas-road-label">${icon('zap')} 最新版本</span>
-      <span class="rsas-road-latest font-mono">${escHtml(latest)}</span>
-      <span class="muted-12">发布于 ${escHtml((road.latest_published_at || '').slice(0, 10) || '—')}</span>
-      <span class="muted-12">· 合集包里程碑 <b>${bundles.length}</b> 个 · 增量包 <b>${incTotal}</b> 个</span>
-      <span class="muted-12 ml-auto">合集包可跳过其覆盖范围内的增量包，直接升级到合集包版本</span>
-    </div>
-    <div class="rsas-road-title">合集包里程碑主线（按发布时间从左到右）</div>
-    <div class="rsas-timeline" id="rsasTimeline">${msHtml}</div>
-    <div class="rsas-route-card">
-      <div class="rsas-route-hd">
-        <b>按当前版本生成升级路线</b>
-        <span class="muted-12">选择设备当前已安装版本，自动计算到最新版本的最短升级顺序（优先合集包）</span>
+    <div class="rsas-hero">
+      <div class="rsas-hero-main">
+        <span class="rsas-hero-cap">${icon('zap')} 最新版本</span>
+        <span class="rsas-hero-ver font-mono">${escHtml(latest)}</span>
+        <span class="rsas-hero-date">发布于 ${escHtml((latestNode.published_at || '').slice(0, 10) || '—')}</span>
       </div>
-      <div class="rsas-route-pick">
-        <label for="rsasRouteStart" class="fs12">当前版本</label>
-        <select id="rsasRouteStart" data-on-change="rsasOnRouteStart" data-args='${_dataArgs('$value')}'>${opts}</select>
-        <span id="rsasRouteSummary" class="muted-12"></span>
+      <div class="rsas-hero-stats">
+        <span><b>${milestones.length}</b> 个合集包里程碑</span>
+        <span><b>${incTotal}</b> 个增量包</span>
+        ${years.length ? `<span>时间跨度 <b>${escHtml(years[0])} → ${escHtml(years[years.length - 1])}</b></span>` : ''}
+      </div>
+    </div>
+    <div class="rsas-plan">
+      <div class="rsas-plan-hd">
+        <div class="rsas-plan-title">${icon('zap')} 升级路线<span class="rsas-plan-desc">选择当前版本，按「适用基线」自动推导到最新版本的最短升级顺序（优先合集包，自动跳过被覆盖的增量包）</span></div>
+        <div class="rsas-plan-pick">
+          <label for="rsasRouteStart">当前版本</label>
+          <select id="rsasRouteStart" data-on-change="rsasOnRouteStart" data-args='${_dataArgs('$value')}'>${_rsasStartOptions(nodes)}</select>
+          <span class="rsas-plan-target">目标 <b class="font-mono">${escHtml(_rsasShortV(latest))}</b></span>
+        </div>
       </div>
       <div id="rsasRouteBody"></div>
     </div>
-    <div class="muted-12 mt8">说明：升级顺序依据每个升级包的「适用基线」自动推导；若设备版本较老，请按步骤顺序逐个安装，或直接安装最新合集包后再补齐后续增量包。</div>
+    ${_rsasHistHtml(groups, route, latest, _rsas.routeStart)}
   `;
-  const tl = document.getElementById('rsasTimeline');
-  if (tl) tl.scrollLeft = tl.scrollWidth;
+  const hist = document.getElementById('rsasTimeline');
+  if (hist) hist.scrollTop = prevTop;
   rsasRenderRoute();
+  const rs = document.getElementById('rsasRailScroll');
+  if (rs) rs.scrollLeft = prevLeft;
+}
+
+function rsasSelectStop(ver){
+  _rsas.roadSel = String(ver || '');
+  rsasRenderRoute();
+}
+
+function rsasUseAsStart(ver){
+  ver = String(ver || '');
+  if (!ver || ver === _rsas.routeStart || !_rsasNodeByVersion(ver)) return;
+  const sel = document.getElementById('rsasRouteStart');
+  if (sel) sel.value = ver;
+  _rsas.routeStart = ver;
+  _rsas.roadSel = '';
+  _rsas.roadRuns = {};
+  rsasRenderRoadmap();
 }
 
 function rsasOnRouteStart(value){
-  _rsas.routeStart = value || '';
-  rsasRenderRoute();
+  const v = String(value || '');
+  if (!v || v === _rsas.routeStart || !_rsasNodeByVersion(v)) return;
+  _rsas.routeStart = v;
+  _rsas.roadSel = '';
+  _rsas.roadRuns = {};
+  _rsas.roadYears = {};
+  rsasRenderRoadmap(false);
 }
 
-function rsasRenderRoute(){
-  const body = document.getElementById('rsasRouteBody');
-  const sumEl = document.getElementById('rsasRouteSummary');
-  if (!body) return;
-  const road = (_rsas.data && _rsas.data.roadmap) || {};
-  const start = _rsas.routeStart || '';
-  const latest = road.latest || '';
-  _rsas.route = [];
-  if (!start) {
-    body.innerHTML = '<div class="muted-12 p8x12">请选择当前版本</div>';
-    if (sumEl) sumEl.textContent = '';
-    return;
-  }
-  if (start === latest || _rsasVCmp(start, latest) >= 0) {
-    body.innerHTML = `<div class="rsas-route-ok">${icon('check')} 当前版本已是最新版本 <b class="font-mono">${escHtml(start)}</b>，无需升级。</div>`;
-    if (sumEl) sumEl.textContent = '已是最新';
-    return;
-  }
-  const route = _rsasPlanRoute(start);
-  _rsas.route = route;
-  if (!route.length) {
-    const bundles = (road.milestones || []);
-    const latestBundle = bundles.length ? bundles[bundles.length - 1] : null;
-    body.innerHTML = `<div class="rsas-route-warn">未能在基线依赖中找到从 <b class="font-mono">${escHtml(start)}</b> 到最新版本 <b class="font-mono">${escHtml(latest)}</b> 的连续升级路径。</div>` +
-      (latestBundle && latestBundle.download_url ? `<div class="muted-12 mt8">建议直接下载最新合集包安装：<a class="rsas-link" href="${escHtml(latestBundle.download_url)}">${escHtml(latestBundle.file_name || latestBundle.v)}</a></div>` : '');
-    if (sumEl) sumEl.textContent = '未匹配到依赖链';
-    return;
-  }
-  const nBundle = route.filter(n => n.kind === 'bundle' || n.kind === 'full').length;
-  const nInc = route.filter(n => n.kind === 'incremental').length;
-  if (sumEl) sumEl.textContent = `共 ${route.length} 步（合集包 ${nBundle} 个 · 增量包 ${nInc} 个）`;
-  const steps = route.map((n, i) => {
-    const p = _rsasPkgByVersion(n.v) || {};
-    const km = _RSAS_KIND_META[n.kind] || _RSAS_KIND_META.other;
-    const dl = p.download_url || n.download_url || '';
-    return `<div class="rsas-step">
-      <div class="rsas-step-no">${i + 1}</div>
-      <div class="rsas-step-body">
-        <div class="rsas-step-top">
-          <span class="rsas-kind ${km.cls}">${escHtml(km.label)}</span>
-          <span class="rsas-step-ver font-mono">${escHtml(n.v)}</span>
-          <span class="muted-12">适用基线 ${escHtml(n.base || '任意')} · 发布于 ${escHtml((n.published_at || '').slice(0, 10))} · ${escHtml(n.file_size || '—')}</span>
-        </div>
-        <div class="rsas-step-file">${escHtml(p.file_name || n.file_name || '—')}</div>
-      </div>
-      <div class="rsas-step-act">
-        ${dl ? `<button class="btn btn-xs btn-outline rsas-copy-btn" data-on-click="rsasCopyLink" data-args='${_dataArgs(dl)}' data-tip="复制下载链接">${icon('copy')}</button>
-        <a class="btn btn-xs btn-primary" href="${escHtml(dl)}">${icon('download')} 下载</a>` : ''}
-      </div>
-    </div>`;
-  }).join('');
-  body.innerHTML = `
-    <div class="rsas-route-bar">
-      <span class="muted-12" id="rsasRouteInfo">从 <b class="font-mono">${escHtml(start)}</b> 升级到 <b class="font-mono">${escHtml(latest)}</b>：共 ${route.length} 步</span>
-      <span class="flex-1"></span>
-      <button class="btn btn-outline btn-sm" data-on-click="rsasCopyRouteLinks">${icon('copy')} 复制本路线下载链接</button>
-      <button class="btn btn-primary btn-sm" id="rsasRouteDlBtn" data-on-click="rsasDownloadRoute">${icon('download')} 批量下载本路线 (${route.length})</button>
-    </div>
-    <div class="rsas-steps">${steps}</div>
-  `;
+function rsasToggleRun(key, isOpen){
+  _rsas.roadRuns[String(key)] = String(isOpen) !== '1';
+  rsasRenderRoadmap();
+}
+
+function rsasToggleSpur(ver, isOpen){
+  _rsas.roadIncOpen[String(ver)] = String(isOpen) !== '1';
+  rsasRenderRoadmap();
+}
+
+function rsasToggleYear(year){
+  const el = document.querySelector(`.rsas-year[data-year="${year}"]`);
+  const open = el ? el.classList.contains('is-open') : false;
+  _rsas.roadYears[String(year)] = !open;
+  rsasRenderRoadmap();
+}
+
+function rsasToggleAllYears(){
+  const els = [...document.querySelectorAll('.rsas-year')];
+  if (!els.length) return;
+  const allOpen = els.every(e => e.classList.contains('is-open'));
+  els.forEach(e => { _rsas.roadYears[e.getAttribute('data-year')] = !allOpen; });
+  rsasRenderRoadmap();
 }
 
 function _rsasFiltered(){
