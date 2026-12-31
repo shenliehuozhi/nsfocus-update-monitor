@@ -2308,7 +2308,6 @@ function _rsasGuideData(){
   return {
     pathLabel: pathLabel, pathType: pathType, url: d.url || '', latest: latest, start: start,
     route: route, routeRows: route.map((n, i) => toRow(n, i + 1)),
-    allRows: nodes.map((n, i) => toRow(n, i + 1)),
     chain: chain, fetchedAt: _rsasFmtTime(d.fetched_at), summary: d.summary || {},
   };
 }
@@ -2346,7 +2345,7 @@ function _rsasGuideMarkdown(g){
     `- 产品路径：${g.pathLabel}`,
     `- 路径地址：${g.url}`,
     `- 当前版本：${g.start || '未选择'} · 目标版本：${g.latest || '—'}`,
-    `- 升级包总数：${g.summary.total || g.allRows.length}（合集包 ${g.summary.bundle || 0} · 增量包 ${g.summary.incremental || 0}）`,
+    `- 路径升级包总数：${g.summary.total || 0}（合集包 ${g.summary.bundle || 0} · 增量包 ${g.summary.incremental || 0}）；本路线需下载 ${g.routeRows.length} 个`,
     `- 页面拉取时间：${g.fetchedAt}`,
     '',
     '## 一、升级路径',
@@ -2359,14 +2358,13 @@ function _rsasGuideMarkdown(g){
   ];
   if (g.routeRows.length) {
     L.push(`## 二、按升级顺序下载清单（共 ${g.routeRows.length} 步）`, '', table(g.routeRows), '',
-      linkBlock(g.routeRows, '本路线下载清单（序号 / 文件名 / MD5 / 下载路径，按升级顺序）'), '',
-      `## 三、当前路径全部升级包清单（按版本顺序，共 ${g.allRows.length} 个）`, '');
+      linkBlock(g.routeRows, '本路线下载清单（序号 / 文件名 / MD5 / 下载路径，按升级顺序）'), '');
   } else {
-    L.push(`## 二、当前路径全部升级包清单（按版本顺序，共 ${g.allRows.length} 个）`, '');
+    L.push('## 二、升级路径不可用', '',
+      '> 当前版本未匹配到连续升级路径，请在「升级路线图」中重新选择当前版本，或直接下载最新版本合集包升级。', '');
   }
-  L.push(table(g.allRows), '', linkBlock(g.allRows, '当前路径全部升级包下载清单（序号 / 文件名 / MD5 / 下载路径）'), '',
-    '## 下载与升级步骤', '',
-    '1. 复制上方「下载路径」列表，粘贴到下载工具（如 IDM / 迅雷 / aria2）中批量下载，并按序号保存文件。',
+  L.push('## 下载与升级步骤', '',
+    '1. 复制上方「本路线下载清单」（含文件名与 MD5，便于核对）或「纯下载链接」，粘贴到下载工具（如 IDM / 迅雷 / aria2）中批量下载，并按序号保存文件。',
     '2. 下载完成后核对 MD5 与文件大小，确认文件完整。',
     '3. 按「序号」顺序依次安装升级包：先安装合集包，再按序安装其后的增量包，不要跳过中间增量包。',
     '4. 若设备当前版本不在本页历史范围内，或无法找到连续升级路径，可直接下载最新版本合集包升级。',
@@ -2392,10 +2390,10 @@ function _rsasGuideHtml(g, standalone){
     <td><div class="rsas-guide-fn">${escHtml(r.file || '—')}</div><div class="rsas-guide-md5">MD5: ${escHtml(r.md5 || '—')}</div></td>
     <td>${r.url ? `<a href="${escHtml(r.url)}" target="_blank" rel="noopener">${escHtml(r.url)}</a>` : '—'}</td>
   </tr>`).join('')}</tbody></table>`;
-  const links = (rows, title, which) => `<div class="rsas-guide-links-wrap">
+  const links = (rows, title) => `<div class="rsas-guide-links-wrap">
       <div class="rsas-guide-links-hd"><h3>${escHtml(title)}</h3>${standalone ? '' : `
-        <button class="btn btn-xs btn-outline" data-on-click="rsasCopyGuideBlock" data-args='${_dataArgs(which, 'annotated')}'>${icon('copy')} 复制清单（含名称/MD5）</button>
-        <button class="btn btn-xs btn-outline" data-on-click="rsasCopyGuideBlock" data-args='${_dataArgs(which, 'plain')}'>${icon('copy')} 仅复制下载链接</button>`}
+        <button class="btn btn-xs btn-outline" data-on-click="rsasCopyGuideBlock" data-args='${_dataArgs('annotated')}'>${icon('copy')} 复制清单（含名称/MD5）</button>
+        <button class="btn btn-xs btn-outline" data-on-click="rsasCopyGuideBlock" data-args='${_dataArgs('plain')}'>${icon('copy')} 仅复制下载链接</button>`}
       </div>
       <pre class="rsas-guide-links">${escHtml(_rsasGuideAnnotatedLines(rows).join('\n'))}</pre>
       <div class="rsas-guide-links-hd"><span class="muted-12">纯下载链接（每行一个，可粘贴到下载工具批量下载）</span></div>
@@ -2408,20 +2406,18 @@ function _rsasGuideHtml(g, standalone){
         <div><b>产品路径：</b>${escHtml(g.pathLabel)}</div>
         <div><b>路径地址：</b>${escHtml(g.url)}</div>
         <div><b>当前版本：</b><span class="font-mono">${escHtml(g.start || '未选择')}</span> · <b>目标版本：</b><span class="font-mono">${escHtml(g.latest || '—')}</span></div>
-        <div><b>升级包总数：</b>${g.summary.total || g.allRows.length}（合集包 ${g.summary.bundle || 0} · 增量包 ${g.summary.incremental || 0}） · <b>拉取时间：</b>${escHtml(g.fetchedAt)}</div>
+        <div><b>路径升级包总数：</b>${g.summary.total || 0}（合集包 ${g.summary.bundle || 0} · 增量包 ${g.summary.incremental || 0}） · <b>本路线需下载：</b>${g.routeRows.length} 个 · <b>拉取时间：</b>${escHtml(g.fetchedAt)}</div>
       </div>
       <h2>一、升级路径</h2>
       <div class="rsas-guide-chain">${g.chain.map(x => `<span>${escHtml(x)}</span>`).join('<i>→</i>')}</div>
       <div class="rsas-guide-note">适用版本说明：合集包的适用版本为通配基线（如 V6.0R02F01.45*），可覆盖该系列下任意旧版本；增量包的适用版本为精确前置版本，必须从上一步版本开始依次升级。</div>
       <div class="rsas-guide-note">类型说明：按当前产品路径「${escHtml(g.pathType || '所选路径')}」补全包类型；升级包描述取自升级站点原始说明（已去除表头套话与注意事项）。</div>
       ${g.routeRows.length ? `<h2>二、按升级顺序下载清单（共 ${g.routeRows.length} 步）</h2>${table(g.routeRows)}
-      ${links(g.routeRows, '本路线下载清单（序号 / 文件名 / MD5 / 下载路径，按升级顺序）', 'route')}
-      <h2>三、当前路径全部升级包清单（按版本顺序，共 ${g.allRows.length} 个）</h2>` : `<h2>二、当前路径全部升级包清单（按版本顺序，共 ${g.allRows.length} 个）</h2>`}
-      ${table(g.allRows)}
-      ${links(g.allRows, '当前路径全部升级包下载清单（序号 / 文件名 / MD5 / 下载路径）', 'all')}
+      ${links(g.routeRows, '本路线下载清单（序号 / 文件名 / MD5 / 下载路径，按升级顺序）')}`
+      : `<h2>二、升级路径不可用</h2><div class="rsas-guide-note">当前版本未匹配到连续升级路径，请在「升级路线图」中重新选择当前版本，或直接下载最新版本合集包升级。</div>`}
       <h2>下载与升级步骤</h2>
       <ol class="rsas-guide-steps">
-        <li>复制上方「下载路径」列表，粘贴到下载工具（如 IDM / 迅雷 / aria2）中批量下载，并按序号保存文件。</li>
+        <li>复制上方「本路线下载清单」（含文件名与 MD5，便于核对）或「纯下载链接」，粘贴到下载工具（如 IDM / 迅雷 / aria2）中批量下载，并按序号保存文件。</li>
         <li>下载完成后核对 MD5 与文件大小，确认文件完整。</li>
         <li>按「序号」顺序依次安装升级包：先安装合集包，再按序安装其后的增量包，不要跳过中间增量包。</li>
         <li>若设备当前版本不在本页历史范围内，或无法找到连续升级路径，可直接下载最新版本合集包升级。</li>
@@ -2486,9 +2482,9 @@ function rsasCopyGuide(){
   _rsasCopyText(_rsasGuideMarkdown(g), '升级指引已复制；其中的下载路径可粘贴到下载工具批量下载', 5000);
 }
 
-function rsasCopyGuideBlock(which, mode){
+function rsasCopyGuideBlock(mode){
   const g = _rsasGuideData();
-  const rows = which === 'route' ? g.routeRows : g.allRows;
+  const rows = g.routeRows;
   const lines = mode === 'annotated'
     ? _rsasGuideAnnotatedLines(rows)
     : rows.filter(r => r.url).map(r => r.url);
