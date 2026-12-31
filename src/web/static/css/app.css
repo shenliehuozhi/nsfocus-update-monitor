@@ -2377,7 +2377,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .rsas-guide-tb td:nth-child(9){min-width:200px}
 .rsas-guide-tb a{color:var(--primary);text-decoration:none}
 .rsas-guide-desc{line-height:1.55;color:var(--text);word-break:break-word}
-.rsas-guide-inferred{color:var(--muted);font-size:10.5px}
+.rsas-guide-links-hd{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0 4px}
+.rsas-guide-links-hd h3{margin:0}
+.rsas-guide-links-wrap .rsas-guide-links{margin-top:0}
 .rsas-guide-desc details{margin-top:4px}
 .rsas-guide-desc summary{cursor:pointer;color:var(--primary);font-size:11px}
 .rsas-guide-desc-full{margin-top:4px;padding:6px 8px;background:var(--gray-bg);border:1px solid var(--border);border-radius:6px;line-height:1.6;white-space:pre-wrap}

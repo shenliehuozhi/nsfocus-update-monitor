@@ -226,9 +226,12 @@ def test_rsas_guide_lists_order_urls_and_applicable_versions():
         '升级路径', '按升级顺序下载清单', '全部升级包清单',
         '适用版本（基线）', '下载路径', '下载与升级步骤',
         'MD5', '下载工具', '目标版本', '当前版本',
-        '升级包描述', '_rsasPathType', 'path_type', 'description_short', '（推断）',
+        '升级包描述', '_rsasPathType', 'path_type', 'description_short',
+        '_rsasGuideAnnotatedLines', 'rsasCopyGuideBlock', '含名称/MD5',
+        '纯下载链接',
     ):
         assert needle in guide
+    assert '（推断）' not in guide
     assert '| 序号 | 类型 | 升级包描述 | 版本号 |' in guide
     assert '<th>序号</th><th>类型</th><th>升级包描述</th>' in guide
     # 指引弹层提供复制 / Markdown / HTML 三种导出
