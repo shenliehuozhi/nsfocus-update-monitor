@@ -29,10 +29,12 @@ from src.collectors.nsfocus import (
 )
 from src.core.logger import get_logger
 from src.core.rsas_packages import (
-    TARGET_PATH_LABELS,
+    ALLOWED_PRODUCT_PATHS,
     build_roadmap,
     dedupe_packages,
+    infer_sequential_bases,
     is_target_path,
+    is_wvss,
     normalize_package,
     summarize_packages,
 )
@@ -45,8 +47,17 @@ logger = get_logger('api.rsas')
 
 bp_rsas = Blueprint('rsas', __name__, url_prefix='/api/tools/rsas')
 
-# RSAS 工具只处理「远程安全评估系统(RSAS)」产品；RSASM / RSAS-AAS 等不在范围内
-_ALLOWED_PRODUCTS = ('远程安全评估系统(RSAS)',)
+# 工具只处理 RSAS 与 WVSS 两个产品（RSASM / RSAS-AAS / 其他产品不在范围内）
+_ALLOWED_PRODUCTS = tuple(ALLOWED_PRODUCT_PATHS.keys())
+
+
+def _allowed_paths_text() -> str:
+    """把支持的产品与路径类型拼成提示文案。"""
+    parts = []
+    for prod, labels in ALLOWED_PRODUCT_PATHS.items():
+        tag = 'WVSS' if 'WVSS' in prod else 'RSAS'
+        parts.append(f"{tag} 的「{' / '.join(labels)}」")
+    return '；'.join(parts)
 
 # 页面拉取结果缓存：同一路径短时间内重复点击/刷新筛选不重复请求升级站点
 _CACHE_TTL = 180
@@ -55,12 +66,15 @@ _CACHE = {}
 
 
 def _known_rsas_paths() -> dict:
-    """从已启用产品目录收集 RSAS 产品下「系统插件升级包 / Web 插件升级包」路径。
+    """从已启用产品目录收集 RSAS / WVSS 产品下允许的升级包路径。
 
     返回 {path: {'products': [...], 'chains': [[...]], 'types': [...]}}。
-    只接受产品名在白名单（远程安全评估系统(RSAS)）且路径叶子为系统插件升级包 /
-    Web 插件升级包的路径；RSASM、RSAS-AAS、RSAS 5.0 及系统升级包 / 补丁 / 规则包
-    等其他路径一律不进入白名单。路径来源同时兼容 package_type 与
+    白名单（ALLOWED_PRODUCT_PATHS）：
+    - 远程安全评估系统(RSAS)：系统插件升级包 / Web 插件升级包
+    - WEB应用漏洞扫描系统(WVSS)：WVSS V6.0系统升级包 / WVSS V6.0插件升级包 /
+      系统升级包V6 / 插件升级包V6（海光 HHA 系列）
+    RSASM、RSAS-AAS、RSAS 5.0、RSAS 系统升级包 / 补丁 / 规则包，WVSS 特殊升级包 /
+    定制包及其他产品一律不进入白名单。路径来源同时兼容 package_type 与
     package_type_discovered，两者任一包含即可通过校验。
     """
     from src.models.database import query
@@ -91,7 +105,7 @@ def _known_rsas_paths() -> dict:
                 if not u:
                     continue
                 chain = [str(x) for x in (p.get('chain') or []) if x]
-                if not is_target_path(chain):
+                if not is_target_path(chain, name):
                     continue
                 entry = mapping.setdefault(u, {'products': [], 'chains': [], 'types': []})
                 if name not in entry['products']:
@@ -155,8 +169,8 @@ def rsas_packages():
         return jsonify({
             'code': 400,
             'message': (
-                f'该路径不在 RSAS 支持范围内：{path}。仅支持 RSAS 产品下的'
-                f'「{" / ".join(TARGET_PATH_LABELS)}」路径，请点「选择产品路径」重新选取'
+                f'该路径不在支持范围内：{path}。仅支持 {_allowed_paths_text()} 路径，'
+                f'请点「选择产品路径」重新选取'
             ),
         }), 400
 
@@ -202,8 +216,15 @@ def rsas_packages():
         return jsonify({'code': 502, 'message': f'解析升级包页面失败: {e}'}), 502
 
     path_type = info['types'][0] if info.get('types') else ''
-    packages = [normalize_package(p, full_url, path_type) for p in raw_packages]
+    product_name = info['products'][0] if info.get('products') else ''
+    packages = [
+        normalize_package(p, full_url, path_type, product=product_name)
+        for p in raw_packages
+    ]
     packages = dedupe_packages(packages)
+    if is_wvss(product=product_name):
+        # WVSS 历史包未写依赖时按版本顺序补齐基线
+        infer_sequential_bases(packages)
     # 最新发布的排在最前；同发布时间按版本号倒序
     packages.sort(
         key=lambda p: (p.get('published_at') or '', p.get('package_version') or ''),
@@ -213,6 +234,7 @@ def rsas_packages():
     payload = {
         'url': full_url,
         'path': path,
+        'product': 'WVSS' if is_wvss(product=product_name) else 'RSAS',
         'products': info['products'],
         'chains': [' › '.join(c) for c in info['chains']],
         'types': info['types'],
@@ -259,7 +281,9 @@ def rsas_guide_export():
         return jsonify({'code': 500, 'message': f'生成 {fmt.upper()} 失败: {e}'}), 500
 
     slug = re.sub(r'[^A-Za-z0-9_-]', '_', str(guide.get('url') or 'rsas').split('/')[-1]) or 'rsas'
-    download_name = f'RSAS升级包下载指引_{slug}.{fmt}'
+    tag_blob = f"{guide.get('product') or ''} {guide.get('url') or ''} {guide.get('pathLabel') or ''}".lower()
+    tag = 'WVSS' if 'wvss' in tag_blob else 'RSAS'
+    download_name = f'{tag}升级包下载指引_{slug}.{fmt}'
     mimetype = ('application/pdf' if fmt == 'pdf'
                 else 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
     return send_file(io.BytesIO(data), as_attachment=True,

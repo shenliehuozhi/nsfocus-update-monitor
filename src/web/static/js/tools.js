@@ -30,9 +30,9 @@ async function toolsPage(){
           </div>
           <div class="tool-card" data-on-click="toolRsasDownloadOpen">
             <div class="tool-ico">${icon('download')}</div>
-            <div class="tool-title">RSAS 漏洞库下载</div>
-            <div class="tool-desc">仅针对 RSAS 系统插件升级包 / Web 插件升级包路径, 一次获取全部升级包的下载链接, 自动标明合集包与增量包, 按当前版本生成升级路线图, 支持复制路线链接用下载工具批量下载、导出 CSV 与生成下载指引。</div>
-            <span class="tool-tag">RSAS · 升级包下载</span>
+            <div class="tool-title">RSAS / WVSS 漏洞库下载</div>
+            <div class="tool-desc">仅针对 RSAS、WVSS 的系统 / 插件升级包路径（含海光 HHA 系列）, 一次获取全部升级包的下载链接, 自动标明合集包与增量包, 按当前版本生成升级路线图, 支持复制路线链接用下载工具批量下载、导出 CSV 与生成下载指引。</div>
+            <span class="tool-tag">RSAS · WVSS · 升级包下载</span>
             <div class="tool-cta">进入工具 ${icon('arrow')}</div>
           </div>
         </div>
@@ -1393,10 +1393,12 @@ function tcsExportCsv(){
   rdToast('已导出 CSV', 'success', 2500);
 }
 
-// ── RSAS 漏洞库下载：按产品路径批量获取全部升级包下载链接 ──
-// 仅处理「远程安全评估系统(RSAS)」下的系统插件升级包 / Web 插件升级包两类路径
-const _RSAS_WHITELIST = new Set(['远程安全评估系统(RSAS)']);
-const _RSAS_PATH_LABEL_RE = /^(系统插件升级包|web插件升级包)$/i;
+// ── RSAS / WVSS 漏洞库下载：按产品路径批量获取全部升级包下载链接 ──
+// 仅处理「远程安全评估系统(RSAS)」的系统插件 / Web 插件升级包，以及
+// 「WEB应用漏洞扫描系统(WVSS)」的 V6.0 系统 / 插件升级包与海光 HHA 系列（系统升级包V6 / 插件升级包V6）
+const _RSAS_WHITELIST = new Set(['远程安全评估系统(RSAS)', 'WEB应用漏洞扫描系统(WVSS)']);
+const _RSAS_PATH_LABEL_RE = /^(系统插件升级包|web插件升级包|WVSS V6\.0系统升级包|WVSS V6\.0插件升级包|系统升级包V6|插件升级包V6)$/i;
+const _RSAS_WVSS_PLUGIN_PATH = 'WVSS V6.0插件升级包';
 const _RSAS_KIND_META = {
   bundle: {label: '合集包', cls: 'rsas-kind-bundle'},
   incremental: {label: '增量包', cls: 'rsas-kind-inc'},
@@ -1420,18 +1422,18 @@ async function toolRsasDownloadOpen(){
   app.innerHTML = `
     <div class="card">
       <div class="card-hd">
-        ${icon('download')}RSAS 漏洞库下载
+        ${icon('download')}RSAS / WVSS 漏洞库下载
         <button class="btn btn-outline btn-sm ml-auto" data-on-click="toolsPage">← 返回工具列表</button>
       </div>
       <div class="card-bd">
         <div class="rd-toolbar">
-          <input type="text" id="rsasUrl" placeholder="https://update.nsfocus.com/update/listRsasDetail/v/vulsys2" data-tip="可手动编辑 URL，或点「选择产品路径」从 RSAS 产品目录选取">
-          <button class="btn btn-outline" id="rsasPickerBtn" data-on-click="rsasOpenPicker" data-tip="从 RSAS 产品目录选择系统插件升级包 / Web 插件升级包路径">${icon('folder')} 选择产品路径</button>
+          <input type="text" id="rsasUrl" placeholder="https://update.nsfocus.com/update/listRsasDetail/v/vulsys2 （RSAS 或 WVSS 升级包路径 URL）" data-tip="可手动编辑 URL，或点「选择产品路径」从 RSAS / WVSS 产品目录选取">
+          <button class="btn btn-outline" id="rsasPickerBtn" data-on-click="rsasOpenPicker" data-tip="从 RSAS / WVSS 产品目录选择系统 / 插件升级包路径">${icon('folder')} 选择产品路径</button>
           <button class="btn btn-primary" id="rsasFetchBtn" data-on-click="rsasFetch" data-args='${_dataArgs(false)}'>${icon('download')} 获取升级包</button>
           <button class="btn btn-outline btn-sm" id="rsasRefreshBtn" data-on-click="rsasFetch" data-args='${_dataArgs(true)}' data-tip="忽略缓存，重新从升级站点拉取当前路径">${icon('refresh')} 强制刷新</button>
           <span class="rd-status" id="rsasStatus"></span>
         </div>
-        <div class="info-bar mt12"><b>💡 一次获取整条路径的全部升级包下载地址</b>：仅处理 RSAS 系统插件升级包 / Web 插件升级包，列出页面上全部历史升级包（不受本地采集保留数量限制），自动标明「合集包 / 增量包」，并可切换到「升级路线图」按当前版本生成最短升级顺序、复制路线链接用下载工具批量下载，或生成下载指引。</div>
+        <div class="info-bar mt12"><b>💡 一次获取整条路径的全部升级包下载地址</b>：仅处理 RSAS 系统插件 / Web 插件升级包，以及 WVSS V6.0 系统 / 插件升级包与海光 HHA 系列（系统升级包V6 / 插件升级包V6），列出页面上全部历史升级包（不受本地采集保留数量限制），自动标明「合集包 / 增量包」，并可切换到「升级路线图」按当前版本生成最短升级顺序、复制路线链接用下载工具批量下载，或生成下载指引。</div>
         <div id="rsasBody"></div>
       </div>
     </div>
@@ -1447,7 +1449,7 @@ function rsasRenderEmpty(msg){
   body.innerHTML = `<div class="rsas-empty">
     <div class="rsas-empty-ico">${icon('download')}</div>
     <div class="rsas-empty-title">${escHtml(msg || '尚未获取升级包')}</div>
-    <div class="muted-12">点击上方「选择产品路径」选择 RSAS 路径，或粘贴路径 URL 后点击「获取升级包」</div>
+    <div class="muted-12">点击上方「选择产品路径」选择 RSAS / WVSS 路径，或粘贴路径 URL 后点击「获取升级包」</div>
   </div>`;
 }
 
@@ -1455,7 +1457,7 @@ async function rsasFetch(refresh){
   refresh = !!refresh;
   const input = document.getElementById('rsasUrl');
   const url = input ? input.value.trim() : '';
-  if (!url) { rdToast('请选择或输入 RSAS 产品路径 URL', 'error'); return; }
+  if (!url) { rdToast('请选择或输入 RSAS / WVSS 产品路径 URL', 'error'); return; }
   const btn = document.getElementById('rsasFetchBtn');
   const rbtn = document.getElementById('rsasRefreshBtn');
   const status = document.getElementById('rsasStatus');
@@ -1495,6 +1497,22 @@ function _rsasFmtTime(iso){
   if (isNaN(dt.getTime())) return String(iso);
   const pad = n => String(n).padStart(2, '0');
   return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+}
+
+// 当前数据属于哪个产品：'WVSS' 或 'RSAS'（优先取后端 product 字段）
+function _rsasProduct(d){
+  const data = d || _rsas.data || {};
+  if (data.product) return String(data.product).toUpperCase() === 'WVSS' ? 'WVSS' : 'RSAS';
+  const blob = [data.url || '', data.path_type || '', _rsas.chain || ''].join(' ').toLowerCase();
+  return blob.indexOf('wvss') >= 0 ? 'WVSS' : 'RSAS';
+}
+
+// 列表页说明文案（WVSS 标准插件升级包为累积升级，与 RSAS 的增量包语义不同）
+function _rsasListNote(d){
+  if (_rsasProduct(d) === 'WVSS' && _rsasPathType(d) === _RSAS_WVSS_PLUGIN_PATH) {
+    return '说明：WVSS V6.0 插件升级包为累积升级，合集包已包含其覆盖范围内的增量；适用基线写作「>=版本」，表示当前插件版本不低于该版本即可直接升级到该包。勾选后可复制下载链接粘贴到下载工具批量下载，或点「生成下载指引」获取按升级顺序整理的版本、适用版本与下载路径清单。';
+  }
+  return '说明：合集包已包含其覆盖范围内的增量升级，通常只需下载最新合集包 + 之后的增量包即可；勾选后可复制下载链接粘贴到下载工具批量下载，或点「生成下载指引」获取按升级顺序整理的版本、适用版本与下载路径清单。';
 }
 
 function rsasRender(){
@@ -1547,7 +1565,7 @@ function rsasRender(){
           <tbody id="rsasTbody"></tbody>
         </table>
       </div>
-      <div class="muted-12 mt8">说明：合集包已包含其覆盖范围内的增量升级，通常只需下载最新合集包 + 之后的增量包即可；勾选后可复制下载链接粘贴到下载工具批量下载，或点「生成下载指引」获取按升级顺序整理的版本、适用版本与下载路径清单。</div>
+      <div class="muted-12 mt8">${escHtml(_rsasListNote(d))}</div>
     </div>
     <div id="rsasRoadView" class="${_rsas.view === 'roadmap' ? '' : 'hidden'}"></div>
   `;
@@ -1584,10 +1602,16 @@ function _rsasVCmp(a, b){
   return 0;
 }
 
+// 与后端 base_matches 保持一致：精确 / 前缀通配 X* / 累积基线 >=X / 区间 lo~hi
 function _rsasBaseMatch(base, ver){
   base = String(base || '').trim();
   ver = String(ver || '').trim();
   if (!base) return true;
+  if (base.indexOf('>=') === 0) return _rsasVCmp(ver, base.slice(2)) >= 0;
+  if (base.indexOf('~') >= 0) {
+    const parts = base.split('~');
+    return _rsasVCmp(ver, parts[0]) >= 0 && _rsasVCmp(ver, parts[1]) <= 0;
+  }
   if (base.charAt(base.length - 1) === '*') return ver.indexOf(base.slice(0, -1)) === 0;
   return base === ver;
 }
@@ -1634,11 +1658,13 @@ function _rsasSeries(){
   return ((_rsas.data && _rsas.data.roadmap) || {}).series || '';
 }
 
-// 版本号去掉公共系列前缀（如 V6.0R02F01.4700 → 4700），便于在「线路」上紧凑展示
+// 版本号去掉公共系列前缀（如 V6.0R02F01.4700 → 4700、V6.0R03F02SP16 → 16），便于在「线路」上紧凑展示
 function _rsasShortV(v){
   v = String(v || '');
   const series = _rsasSeries();
-  if (series && v.indexOf(series + '.') === 0) return v.slice(series.length + 1);
+  if (!series) return v;
+  if (v.indexOf(series + '.') === 0) return v.slice(series.length + 1);
+  if (/[A-Za-z]$/.test(series) && v.indexOf(series) === 0 && v.length > series.length) return v.slice(series.length);
   return v;
 }
 
@@ -1665,9 +1691,33 @@ function _rsasGroups(nodes){
   return groups;
 }
 
-// 默认当前版本：最新的「非最新」合集包（若最新的合集包就是最新版本则再往前退一个）
+// 可作为「当前版本」的候选：升级包版本 + 精确适用基线版本（如 WVSS 海光系统升级包的 V6.0R04F00）
+function _rsasStartVersions(nodes){
+  const list = nodes || [];
+  const seen = new Set(list.map(n => n.v));
+  const extra = [];
+  const add = v => {
+    v = String(v || '').trim();
+    if (!v || v.indexOf('*') >= 0 || v.indexOf('>=') === 0) return;
+    if (v.indexOf('~') >= 0) { v.split('~').forEach(add); return; }
+    if (!seen.has(v) && extra.indexOf(v) < 0) extra.push(v);
+  };
+  list.forEach(n => add(n.base));
+  return list.map(n => n.v).concat(extra).sort((a, b) => _rsasVCmp(b, a));
+}
+
+// 默认当前版本：无合集包路径（WVSS 系统升级包）取最新包的精确基线版本，否则取最新的非最新合集包
 function _rsasDefaultStart(nodes){
-  const latest = nodes[nodes.length - 1].v;
+  if (!nodes || !nodes.length) return '';
+  const last = nodes[nodes.length - 1];
+  const latest = last.v;
+  const hasBundle = nodes.some(n => n.kind === 'bundle' || n.kind === 'full');
+  if (!hasBundle) {
+    const base = String(last.base || '').trim();
+    if (base && base.indexOf('*') < 0 && base.indexOf('~') < 0 && base.indexOf('>=') !== 0
+        && _rsasVCmp(base, latest) < 0) return base;
+    return nodes.length > 1 ? nodes[nodes.length - 2].v : nodes[0].v;
+  }
   for (let i = nodes.length - 1; i >= 0; i--) {
     const n = nodes[i];
     if ((n.kind === 'bundle' || n.kind === 'full') && _rsasVCmp(n.v, latest) < 0) return n.v;
@@ -1717,10 +1767,13 @@ function _rsasResolveSel(route, fallback){
 }
 
 function _rsasStartOptions(nodes){
-  return (nodes || []).slice().reverse().map(n => {
-    const km = _RSAS_KIND_META[n.kind] || _RSAS_KIND_META.other;
-    const date = (n.published_at || '').slice(0, 10);
-    return `<option value="${escHtml(n.v)}"${n.v === _rsas.routeStart ? ' selected' : ''}>${escHtml(n.v)} · ${escHtml(km.label)}${date ? ' · ' + escHtml(date) : ''}</option>`;
+  const byVer = new Map((nodes || []).map(n => [n.v, n]));
+  return _rsasStartVersions(nodes).map(v => {
+    const n = byVer.get(v);
+    const km = n ? (_RSAS_KIND_META[n.kind] || _RSAS_KIND_META.other) : null;
+    const date = n ? (n.published_at || '').slice(0, 10) : '';
+    const tail = km ? ` · ${km.label}${date ? ' · ' + date : ''}` : ' · 设备当前版本（基线版本）';
+    return `<option value="${escHtml(v)}"${v === _rsas.routeStart ? ' selected' : ''}>${escHtml(v)}${escHtml(tail)}</option>`;
   }).join('');
 }
 
@@ -1753,6 +1806,15 @@ function _rsasDetailHtml(ver, stepNo){
   if (!ver) return '';
   const node = _rsasNodeByVersion(ver);
   const p = _rsasPkgByVersion(ver) || {};
+  if (!node && !p.download_url) {
+    return `<div class="rsas-detail">
+      <span class="rsas-detail-no is-none">${icon('info')}</span>
+      <div class="rsas-detail-main"><div class="rsas-detail-top">
+        <b class="rsas-detail-ver font-mono">${escHtml(ver)}</b>
+        <span class="muted-12">设备当前版本（升级包列表之外的基线版本，按适用基线匹配后续升级包）</span>
+      </div></div>
+    </div>`;
+  }
   const kind = node ? node.kind : (p.kind || 'other');
   const km = _RSAS_KIND_META[kind] || _RSAS_KIND_META.other;
   const dl = p.download_url || (node && node.download_url) || '';
@@ -1927,10 +1989,18 @@ function rsasRenderRoute(){
   _rsas.route = route;
   if (!route.length) {
     _rsas.roadSel = '';
-    const bundles = road.milestones || [];
-    const latestBundle = bundles.length ? bundles[bundles.length - 1] : null;
-    body.innerHTML = `<div class="rsas-route-warn">未能在基线依赖中找到从 <b class="font-mono">${escHtml(start)}</b> 到最新版本 <b class="font-mono">${escHtml(latest)}</b> 的连续升级路径。</div>` +
-      (latestBundle && latestBundle.download_url ? `<div class="rsas-detail-note">建议直接下载最新合集包安装：<a class="rsas-link" href="${escHtml(latestBundle.download_url)}">${escHtml(latestBundle.file_name || latestBundle.v)}</a></div>` : '');
+    const latestNode = _rsasNodeByVersion(latest) || {};
+    const latestBase = String(latestNode.base || '').trim();
+    let hint;
+    if (latestBase.indexOf('>=') === 0) {
+      // WVSS 标准插件升级包：累积基线，当前版本未达到可衔接的依赖基线（常见于历史过渡包未发布）
+      hint = `<div class="rsas-detail-note">最新升级包 <b class="font-mono">${escHtml(latest)}</b> 的依赖基线为 <b class="font-mono">${escHtml(latestBase)}</b>，当前版本未达到可衔接的升级包基线（可能存在未发布的历史过渡包）。可先在「升级包列表」中按「适用基线」查找覆盖当前版本的升级包，或联系厂商获取完整升级包${latestNode.download_url ? `：<a class="rsas-link" href="${escHtml(latestNode.download_url)}">${escHtml(latestNode.file_name || latest)}</a>` : ''}。</div>`;
+    } else {
+      const bundles = road.milestones || [];
+      const latestBundle = bundles.length ? bundles[bundles.length - 1] : null;
+      hint = latestBundle && latestBundle.download_url ? `<div class="rsas-detail-note">建议直接下载最新合集包安装：<a class="rsas-link" href="${escHtml(latestBundle.download_url)}">${escHtml(latestBundle.file_name || latestBundle.v)}</a></div>` : '';
+    }
+    body.innerHTML = `<div class="rsas-route-warn">未能在基线依赖中找到从 <b class="font-mono">${escHtml(start)}</b> 到最新版本 <b class="font-mono">${escHtml(latest)}</b> 的连续升级路径。</div>` + hint;
     return;
   }
   const selVer = _rsasResolveSel(route, latest);
@@ -2004,7 +2074,7 @@ function rsasRenderRoadmap(keepScroll){
   const milestones = nodes.filter(n => n.kind === 'bundle' || n.kind === 'full');
   const incTotal = nodes.filter(n => n.kind === 'incremental').length;
   const years = [...new Set(nodes.map(n => String(n.published_at || '').slice(0, 4)).filter(Boolean))].sort();
-  if (!_rsas.routeStart || !_rsasNodeByVersion(_rsas.routeStart)) {
+  if (!_rsas.routeStart || _rsasStartVersions(nodes).indexOf(_rsas.routeStart) < 0) {
     _rsas.routeStart = _rsasDefaultStart(nodes);
   }
   const route = _rsasPlanRoute(_rsas.routeStart);
@@ -2060,7 +2130,9 @@ function rsasUseAsStart(ver){
 
 function rsasOnRouteStart(value){
   const v = String(value || '');
-  if (!v || v === _rsas.routeStart || !_rsasNodeByVersion(v)) return;
+  if (!v || v === _rsas.routeStart) return;
+  const nodes = ((_rsas.data && _rsas.data.roadmap) || {}).nodes || [];
+  if (_rsasStartVersions(nodes).indexOf(v) < 0) return;
   _rsas.routeStart = v;
   _rsas.roadSel = '';
   _rsas.roadRuns = {};
@@ -2273,8 +2345,7 @@ function _rsasGuideData(){
   const pathLabel = _rsas.chain || (d.chains && d.chains[0]) || d.path || d.url || '';
   const pathType = _rsasPathType(d);
   const latest = road.latest || (nodes.length ? nodes[nodes.length - 1].v : '');
-  const start = (_rsas.routeStart && _rsasNodeByVersion(_rsas.routeStart))
-    ? _rsas.routeStart : (nodes.length ? _rsasDefaultStart(nodes) : '');
+  const start = _rsas.routeStart || (nodes.length ? _rsasDefaultStart(nodes) : '');
   const route = (start && nodes.length) ? _rsasPlanRoute(start) : [];
   const rowOf = n => _rsasPkgByVersion(n.v) || n;
   const toRow = (n, idx) => {
@@ -2316,12 +2387,61 @@ function _rsasGuideData(){
   });
   chain.push(`目标 ${latest || '最新版本'}`);
   flowNodes.push({label: '目标版本', version: latest || '—', kind: 'end', base: '', bundle: false});
+  const product = _rsasProduct(d);
   return {
+    product: product, isWvss: product === 'WVSS',
     pathLabel: pathLabel, pathType: pathType, url: d.url || '', latest: latest, start: start,
     route: route, routeRows: route.map((n, i) => toRow(n, i + 1)),
     chain: chain, flowNodes: flowNodes,
     fetchedAt: _rsasFmtTime(d.fetched_at), summary: d.summary || {},
   };
+}
+
+// 指引标题按产品切换：RSAS / WVSS 升级包下载与升级指引
+function _rsasGuideTitle(g){
+  return `${(g && g.product) || 'RSAS'} 升级包下载与升级指引`;
+}
+
+// 指引说明与步骤：RSAS 与 WVSS 的升级语义不同（WVSS 插件为累积基线 >=X、系统包为精确/区间基线）
+function _rsasGuideNotes(g){
+  const wvss = !!(g && g.isWvss);
+  const pt = String((g && g.pathType) || '');
+  const pluginPath = pt === _RSAS_WVSS_PLUGIN_PATH;
+  let baseNote, typeNote, installStep, tailStep, emptyNote;
+  if (!wvss) {
+    baseNote = '适用版本说明：合集包的适用版本为通配基线（如 V6.0R02F01.45*），可覆盖该系列下任意旧版本；增量包的适用版本为精确前置版本，必须从上一步版本开始依次升级。';
+    typeNote = `类型说明：类型按当前产品路径「${pt || '所选路径'}」补全；升级包描述取自升级站点原始说明（已去除表头套话与注意事项）。`;
+    installStep = '按「序号」顺序依次安装升级包：先安装合集包，再按序安装其后的增量包，不要跳过中间增量包。';
+    tailStep = '若设备当前版本不在本页历史范围内，或无法找到连续升级路径，可直接下载最新版本合集包升级。';
+    emptyNote = '当前版本未匹配到连续升级路径，请在「升级路线图」中重新选择当前版本，或直接下载最新版本合集包升级。';
+  } else if (pluginPath) {
+    baseNote = '适用版本说明：WVSS V6.0 插件升级包为累积升级，适用版本为依赖基线（>=X 表示当前插件版本不低于 X 即可直接升级到该包，该包已包含基线之后至当前版本的全部插件变动）；路线已按依赖基线取最短升级顺序，无需逐个安装中间版本。';
+    typeNote = `类型说明：类型按当前产品路径「${pt || '所选路径'}」补全，历史未标注类型的升级包在 WVSS 下统一按增量包归类；升级包描述取自升级站点原始说明（已去除表头套话与注意事项）。`;
+    installStep = '按「序号」顺序依次安装升级包；WVSS V6.0 插件升级包为累积升级，路线已取最短顺序，无需逐个安装中间版本。';
+    tailStep = '若设备当前版本低于最新升级包的最低依赖基线、无法找到连续升级路径，请先升级到满足基线的版本，或联系厂商获取完整升级包。';
+    emptyNote = '当前版本未匹配到连续升级路径（低于最新升级包的依赖基线或历史过渡包缺失），请在「升级路线图」中重新选择当前版本，或查看升级包列表选择适用基线覆盖当前版本的升级包。';
+  } else if (pt === 'WVSS V6.0系统升级包' || pt === '系统升级包V6') {
+    baseNote = pt === '系统升级包V6'
+      ? '适用版本说明：海光 HHA 系列系统升级包的适用版本为设备当前系统版本（如 V6.0R04F00），仅当设备当前版本匹配适用版本时才可安装。'
+      : '适用版本说明：WVSS V6.0 系统升级包的适用版本为精确前置版本、版本区间（如 6.0.1.0~6.0.1.10）或通配；必须从匹配的适用版本开始按顺序依次安装。';
+    typeNote = `类型说明：类型按当前产品路径「${pt || '所选路径'}」补全，历史未标注类型的升级包在 WVSS 下统一按增量包归类；升级包描述取自升级站点原始说明（已去除表头套话与注意事项）。`;
+    installStep = '按「序号」顺序依次安装升级包，不要跳过中间版本。';
+    tailStep = '若设备当前版本不在本页适用范围内，或无法找到连续升级路径，请确认设备当前版本后重新选择。';
+    emptyNote = '当前版本未匹配到连续升级路径，请在「升级路线图」中重新选择当前版本。';
+  } else {
+    baseNote = '适用版本说明：海光 HHA 系列插件升级包中，合集包的适用版本为通配基线（如 V6.0R04F00.38*），可覆盖该系列下任意旧版本；增量包的适用版本为精确前置版本，必须从上一步版本开始依次升级。';
+    typeNote = `类型说明：类型按当前产品路径「${pt || '所选路径'}」补全，历史未标注类型的升级包在 WVSS 下统一按增量包归类；升级包描述取自升级站点原始说明（已去除表头套话与注意事项）。`;
+    installStep = '按「序号」顺序依次安装升级包：先安装合集包，再按序安装其后的增量包，不要跳过中间增量包。';
+    tailStep = '若设备当前版本不在本页适用范围内，或无法找到连续升级路径，请确认设备当前版本后重新选择。';
+    emptyNote = '当前版本未匹配到连续升级路径，请在「升级路线图」中重新选择当前版本。';
+  }
+  const steps = [
+    '复制下方「下载明细」中的本路线下载清单（含文件名与 MD5，便于核对）或纯下载链接，粘贴到下载工具（如 IDM / 迅雷 / aria2）中批量下载，并按序号保存文件。',
+    '下载完成后批量校验 MD5：将「MD5SUMS.txt」与升级包放在同一目录，Linux / macOS / Git Bash 执行 md5sum -c MD5SUMS.txt（Windows 可用 PowerShell 校验脚本），全部显示 OK 后再升级。',
+    installStep,
+    tailStep,
+  ];
+  return {baseNote: baseNote, typeNote: typeNote, steps: steps, emptyNote: emptyNote};
 }
 
 // md5sum 标准格式：<md5>  <文件名>（两个空格），可直接用于 md5sum -c 批量校验
@@ -2388,8 +2508,9 @@ function _rsasGuideMarkdown(g){
     '> ' + _RSAS_MD5_TIP,
     '> Windows PowerShell 一键校验：' + _RSAS_PS_TIP,
   ].join('\n');
+  const notes = _rsasGuideNotes(g);
   const L = [
-    '# RSAS 升级包下载与升级指引',
+    '# ' + _rsasGuideTitle(g),
     '',
     `- 产品路径：${g.pathLabel}`,
     `- 路径地址：${g.url}`,
@@ -2401,23 +2522,19 @@ function _rsasGuideMarkdown(g){
     '',
     g.chain.join(' → '),
     '',
-    '> 适用版本说明：合集包的适用版本为通配基线（如 `V6.0R02F01.45*`），可覆盖该系列下任意旧版本；增量包的适用版本为精确前置版本，必须从上一步版本开始依次升级。',
-    `> 类型说明：类型按当前产品路径「${g.pathType || '所选路径'}」补全；升级包描述取自升级站点原始说明（已去除表头套话与注意事项）。`,
+    '> ' + notes.baseNote,
+    '> ' + notes.typeNote,
     '',
   ];
   L.push('## 二、下载与升级步骤', '',
-    '1. 复制下方「下载明细」中的本路线下载清单（含文件名与 MD5，便于核对）或纯下载链接，粘贴到下载工具（如 IDM / 迅雷 / aria2）中批量下载，并按序号保存文件。',
-    '2. 下载完成后批量校验 MD5：将「MD5SUMS.txt」与升级包放在同一目录，Linux / macOS / Git Bash 执行 md5sum -c MD5SUMS.txt（Windows 可用 PowerShell 校验脚本），全部显示 OK 后再升级。',
-    '3. 按「序号」顺序依次安装升级包：先安装合集包，再按序安装其后的增量包，不要跳过中间增量包。',
-    '4. 若设备当前版本不在本页历史范围内，或无法找到连续升级路径，可直接下载最新版本合集包升级。',
+    ...notes.steps.map((s, i) => `${i + 1}. ${s}`),
     '');
   if (g.routeRows.length) {
     L.push(`## 三、按升级顺序下载清单（共 ${g.routeRows.length} 步）`, '', table(g.routeRows), '',
       '## 四、下载明细', '',
       linkBlock(g.routeRows, '本路线下载清单（序号 / 文件名 / MD5 / 下载路径，按升级顺序）'), '');
   } else {
-    L.push('## 三、升级路径不可用', '',
-      '> 当前版本未匹配到连续升级路径，请在「升级路线图」中重新选择当前版本，或直接下载最新版本合集包升级。', '');
+    L.push('## 三、升级路径不可用', '', '> ' + notes.emptyNote, '');
   }
   return L.join('\n');
 }
@@ -2465,9 +2582,10 @@ function _rsasGuideHtml(g, standalone){
         <pre class="rsas-guide-links">${escHtml(_RSAS_PS_TIP)}</pre>
       </details>
     </div>`;
+  const notes = _rsasGuideNotes(g);
   const body = `
     <div class="rsas-guide">
-      <h1>RSAS 升级包下载与升级指引</h1>
+      <h1>${escHtml(_rsasGuideTitle(g))}</h1>
       <div class="rsas-guide-meta">
         <div><b>产品路径：</b>${escHtml(g.pathLabel)}</div>
         <div><b>路径地址：</b>${escHtml(g.url)}</div>
@@ -2480,18 +2598,15 @@ function _rsasGuideHtml(g, standalone){
         return `<span class="rsas-guide-node ${cls}"><i>${escHtml(n.label)}</i><b>${escHtml(n.version)}</b>${n.base ? `<em>适用 ${escHtml(n.base)}</em>` : ''}</span>`;
       }).join('<i class="rsas-guide-arrow">→</i>')}</div>
       <div class="rsas-guide-legend"><span class="lg-start"></span>当前版本 <span class="lg-bundle"></span>合集包 <span class="lg-inc"></span>增量包 <span class="lg-end"></span>目标版本</div>
-      <div class="rsas-guide-note">适用版本说明：合集包的适用版本为通配基线（如 V6.0R02F01.45*），可覆盖该系列下任意旧版本；增量包的适用版本为精确前置版本，必须从上一步版本开始依次升级。</div>
-      <div class="rsas-guide-note">类型说明：按当前产品路径「${escHtml(g.pathType || '所选路径')}」补全包类型；升级包描述取自升级站点原始说明（已去除表头套话与注意事项）。</div>
+      <div class="rsas-guide-note">${escHtml(notes.baseNote)}</div>
+      <div class="rsas-guide-note">${escHtml(notes.typeNote)}</div>
       <h2>二、下载与升级步骤</h2>
       <ol class="rsas-guide-steps">
-        <li>复制下方「下载明细」中的本路线下载清单（含文件名与 MD5，便于核对）或纯下载链接，粘贴到下载工具（如 IDM / 迅雷 / aria2）中批量下载，并按序号保存文件。</li>
-        <li>下载完成后批量校验 MD5：将「MD5SUMS.txt」与升级包放在同一目录，Linux / macOS / Git Bash 执行 md5sum -c MD5SUMS.txt（Windows 可用 PowerShell 校验脚本），全部显示 OK 后再升级。</li>
-        <li>按「序号」顺序依次安装升级包：先安装合集包，再按序安装其后的增量包，不要跳过中间增量包。</li>
-        <li>若设备当前版本不在本页历史范围内，或无法找到连续升级路径，可直接下载最新版本合集包升级。</li>
+        ${notes.steps.map(s => `<li>${escHtml(s)}</li>`).join('')}
       </ol>
       ${g.routeRows.length ? `<h2>三、按升级顺序下载清单（共 ${g.routeRows.length} 步）</h2>${table(g.routeRows)}
       <h2>四、下载明细</h2>${links(g.routeRows, '本路线下载清单（序号 / 文件名 / MD5 / 下载路径，按升级顺序）')}`
-      : `<h2>三、升级路径不可用</h2><div class="rsas-guide-note">当前版本未匹配到连续升级路径，请在「升级路线图」中重新选择当前版本，或直接下载最新版本合集包升级。</div>`}
+      : `<h2>三、升级路径不可用</h2><div class="rsas-guide-note">${escHtml(notes.emptyNote)}</div>`}
     </div>`;
   if (!standalone) return body;
   const style = `body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;color:#1f2937;background:#fff;margin:0;padding:24px;line-height:1.6;font-size:13px}
@@ -2541,7 +2656,7 @@ a{color:#4361ee;text-decoration:none}
 .rsas-guide-fn{font-family:Consolas,monospace}.rsas-guide-md5{color:#94a3b8;font-size:11px;font-family:Consolas,monospace}
 .rsas-guide-links{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-all;font-size:11.5px;font-family:Consolas,monospace}
 .rsas-guide-steps{padding-left:20px;font-size:12.5px}`;
-  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>RSAS 升级包下载与升级指引</title><style>${style}</style></head><body>${body}</body></html>`;
+  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>${escHtml(_rsasGuideTitle(g))}</title><style>${style}</style></head><body>${body}</body></html>`;
 }
 
 function rsasOpenGuide(){
@@ -2556,7 +2671,7 @@ function rsasOpenGuide(){
   overlay.innerHTML = `
     <div class="rd-picker-modal rsas-guide-modal">
       <div class="rd-picker-hd">
-        <span class="rd-picker-title">📖 RSAS 升级包下载与升级指引</span>
+        <span class="rd-picker-title">📖 ${escHtml(_rsasGuideTitle(g))}</span>
         <button class="btn btn-xs btn-outline" data-on-click="_removeById" data-args='${_dataArgs('rsasGuideOverlay')}'>✕ 关闭</button>
       </div>
       <div class="rd-picker-bd rsas-guide-bd">${_rsasGuideHtml(g, false)}</div>
@@ -2622,7 +2737,7 @@ function rsasDownloadMd5(kind){
 async function rsasDownloadGuide(fmt){
   const g = _rsasGuideData();
   const slug = (g.url || 'rsas').split('/').pop().replace(/[^A-Za-z0-9_-]/g, '_') || 'rsas';
-  const filename = `RSAS升级包下载指引_${slug}.${fmt}`;
+  const filename = `${g.product || 'RSAS'}升级包下载指引_${slug}.${fmt}`;
   if (fmt === 'pdf' || fmt === 'docx') {
     try {
       const r = await fetch(API + '/tools/rsas/guide/export', {
@@ -2686,11 +2801,11 @@ async function rsasOpenPicker(){
   overlay.innerHTML = `
     <div class="rd-picker-modal">
       <div class="rd-picker-hd">
-        <span class="rd-picker-title">📂 选择产品路径 · RSAS 漏洞库下载</span>
+        <span class="rd-picker-title">📂 选择产品路径 · RSAS / WVSS 漏洞库下载</span>
         <button class="btn btn-xs btn-outline" data-on-click="_removeById" data-args='${_dataArgs('rsasPickerOverlay')}'>✕ 关闭</button>
       </div>
       <div class="rd-picker-bd">
-        <div class="muted-11 p8x18" id="rsasPickerHint">加载 RSAS 产品目录…</div>
+        <div class="muted-11 p8x18" id="rsasPickerHint">加载 RSAS / WVSS 产品目录…</div>
         <div class="p8x18"><input type="text" id="rsasPickerFilter" class="input-sm w-full-center" placeholder="筛选产品名…"></div>
         <div id="rsasPickerList"><div class="rd-picker-loading">加载产品目录中...</div></div>
       </div>
@@ -2718,13 +2833,13 @@ async function rsasOpenPicker(){
   const hint = overlay.querySelector('#rsasPickerHint');
   if (!list) return;
   if (!products.length) {
-    if (hint) hint.innerHTML = `仅列出已启用的 <b>RSAS</b> 产品（白名单：${escHtml([..._RSAS_WHITELIST].join(' / '))}）`;
-    list.innerHTML = `<div class="rd-picker-error">⚠️ 当前没有可用的 RSAS 产品<br><span class="muted-11">请先到「产品」页启用 RSAS 产品并完成包路径发现</span></div>`;
+    if (hint) hint.innerHTML = `仅列出已启用的 <b>RSAS / WVSS</b> 产品（白名单：${escHtml([..._RSAS_WHITELIST].join(' / '))}）`;
+    list.innerHTML = `<div class="rd-picker-error">⚠️ 当前没有可用的 RSAS / WVSS 产品<br><span class="muted-11">请先到「产品」页启用 RSAS 或 WVSS 产品并完成包路径发现</span></div>`;
     return;
   }
-  if (hint) hint.innerHTML = `仅列出已启用的 <b>RSAS</b> 产品系统插件升级包 / Web 插件升级包路径；展开产品后点击路径右侧「✅ 选取」即可一次获取该路径全部升级包的下载地址。`;
+  if (hint) hint.innerHTML = `仅列出已启用的 <b>RSAS / WVSS</b> 产品：RSAS 的系统插件 / Web 插件升级包，WVSS 的 V6.0 系统 / 插件升级包与海光 HHA 系列（系统升级包V6 / 插件升级包V6）；展开产品后点击路径右侧「✅ 选取」即可一次获取该路径全部升级包的下载地址。`;
 
-  // 只展示系统插件升级包 / Web 插件升级包，其他类型路径隐藏；同一 URL 只保留一条
+  // 只展示支持的系统 / 插件升级包路径，其他类型路径隐藏；同一 URL 只保留一条
   const filterPaths = paths => {
     const seen = new Set();
     const out = [];
@@ -2746,7 +2861,7 @@ async function rsasOpenPicker(){
     const bodyId = cardId + '_body';
     let treeHtml;
     if (!allPaths.length) {
-      treeHtml = '<div class="muted-12 p8x12">该产品下没有系统插件升级包 / Web 插件升级包路径</div>';
+      treeHtml = '<div class="muted-12 p8x12">该产品下没有支持的系统 / 插件升级包路径</div>';
     } else {
       treeHtml = buildDataTreeHtml({paths: allPaths}, {}, typeCN, {}, '', `${rdpKind}_${idx}`);
     }

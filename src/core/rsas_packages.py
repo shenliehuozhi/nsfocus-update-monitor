@@ -26,6 +26,21 @@ _PUBLISHED_RE = re.compile(r'^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})')
 _LEGACY_INCREMENTAL_RE = re.compile(r'新增(?:0day)?(?:插件|漏洞|微软插件|windows插件|www插件|紧急)|增加.{0,12}插件')
 _NOTES_RE = re.compile(r'^注意事项[：:]|^注意[：:]')
 
+# ── WVSS（WEB 应用漏洞扫描系统）解析规则 ─────────────────────────
+# 页面表格只有名称 / 大小 / MD5 / 描述，没有版本列，版本需从描述「版本变更为 X」或文件名提取；
+# 旧版 8 位版本号（06000132）按 06.00.01.32 归一化为 6.0.1.32，与新式 6.0.1.32 / V6.0R03F00.455
+# 保持同一 version_key 可比。
+_WVSS_LEGACY8_RE = re.compile(r'^(\d{2})(\d{2})(\d{2})(\d{2})$')
+_WVSS_CHANGE_RE = re.compile(r'变更为\s*([A-Za-z0-9][A-Za-z0-9._-]*)')
+_WVSS_FILE_RE = re.compile(r'wvss-(?:sys|plg|vulweb)-(V?[0-9A-Za-z._-]+?)(?:\.hha)?\.dat', re.I)
+_WVSS_SYS_BASE_RE = re.compile(
+    r'适用于系统版本\s*(?:在\s*)?([0-9A-Za-z._*-]+)(?:\s*到\s*([0-9A-Za-z._*-]+)\s*之间)?')
+_WVSS_FROM_RE = re.compile(r'本包支持从\s*([0-9A-Za-z._*-]+)\s*向上升级')
+_WVSS_DEP_PLUGIN_RE = re.compile(r'依赖\s*(?:插件升级包|插件包)?\s*wvss-plg-([0-9A-Za-z._-]+?)\.dat', re.I)
+_WVSS_DEP_SYS_RE = re.compile(r'依赖\s*wvss-sys-([0-9A-Za-z._-]+?)\.dat', re.I)
+_WVSS_RANGE_RE = re.compile(
+    r'除包含\s*wvss-plg-([0-9A-Za-z._-]+?)\.dat(?:\s*至\s*wvss-plg-([0-9A-Za-z._-]+?)\.dat)?', re.I)
+
 
 def classify_kind_detail(description: str) -> tuple:
     """按升级说明识别包类型，返回 (kind, is_inferred)。
@@ -107,30 +122,140 @@ def extract_download_id(download_url: str) -> str:
     return m.group(1) if m else ''
 
 
-def normalize_package(raw: dict, page_url: str = '', path_type: str = '') -> dict:
+def is_wvss(product: str = '', path_type: str = '', url: str = '') -> bool:
+    """判断是否为 WVSS 产品路径（用于切换版本/基线解析与累积升级语义）。"""
+    blob = f'{product} {path_type} {url}'.lower()
+    return 'wvss' in blob
+
+
+def is_wvss_standard_plugin_path(path_type: str = '') -> bool:
+    """WVSS 标准「WVSS V6.0插件升级包」：增量包/合集包为累积升级（依赖基线及以上均可升级）。"""
+    return (path_type or '').strip().lower() == 'wvss v6.0插件升级包'
+
+
+def _norm_wvss_version(value: str) -> str:
+    """归一化 WVSS 版本：旧 8 位 06000132 → 6.0.1.32；其余保留原样（如 V6.0R03F00.455）。"""
+    v = (value or '').strip().strip('。；;，,')
+    m = _WVSS_LEGACY8_RE.match(v)
+    if m:
+        return '.'.join(str(int(x)) for x in m.groups())
+    return v
+
+
+def extract_wvss_version(description: str, file_name: str = '') -> str:
+    """提取 WVSS 升级包版本：优先描述「版本变更为 X」，回退文件名/版本列。"""
+    text = (description or '').replace('>', '')
+    m = _WVSS_CHANGE_RE.search(text)
+    if m:
+        return _norm_wvss_version(m.group(1))
+    m = _WVSS_FILE_RE.search(file_name or '')
+    if m:
+        return _norm_wvss_version(m.group(1))
+    return ''
+
+
+def extract_wvss_base(description: str, version: str = '', *, cumulative_plugin: bool = False) -> str:
+    """提取 WVSS 升级包适用基线。
+
+    支持：
+    - 「支持的(web插件)版本为 X」（HHA 系列）→ 精确/通配基线
+    - 「适用于系统版本 X」/「在 lo 到 hi 之间」→ 精确/通配/区间基线（lo~hi）
+    - 「本包支持从 X 向上升级」→ 精确基线（HHA 系统升级包）
+    - 「依赖插件升级包 wvss-plg-X.dat」/「除包含 wvss-plg-A.dat 至 B.dat」→
+      标准插件升级包为累积升级，返回 `>=X`（当前版本不低于基线即可直接升级）
+    - 「升级包依赖 wvss-sys-X.dat」→ 旧版系统升级包依赖的精确前置版本
+    """
+    text = (description or '').replace('>', '')
+    base = extract_base_version(text)
+    if base:
+        return _norm_wvss_version(base)
+    m = _WVSS_SYS_BASE_RE.search(text)
+    if m:
+        lo, hi = _norm_wvss_version(m.group(1)), _norm_wvss_version(m.group(2) or '')
+        if hi and hi != lo:
+            return f'{lo}~{hi}'
+        return lo
+    m = _WVSS_FROM_RE.search(text)
+    if m:
+        return _norm_wvss_version(m.group(1))
+    m = _WVSS_DEP_PLUGIN_RE.search(text)
+    if m:
+        base = _norm_wvss_version(m.group(1))
+        return ('>=' + base) if cumulative_plugin else base
+    if cumulative_plugin:
+        m = _WVSS_RANGE_RE.search(text)
+        if m:
+            return '>=' + _norm_wvss_version(m.group(1))
+    m = _WVSS_DEP_SYS_RE.search(text)
+    if m:
+        return _norm_wvss_version(m.group(1))
+    return ''
+
+
+def infer_sequential_bases(packages: list) -> list:
+    """WVSS 历史包未写明依赖时，按版本升序用前一版本补齐基线（精确前置版本）。
+
+    仅用于补全缺失基线；已有基线（含 >= 累积基线、通配、区间）不会被覆盖。
+    """
+    ordered = sorted(
+        packages or [],
+        key=lambda p: (version_key(p.get('package_version')), p.get('published_at') or ''),
+    )
+    prev_v = ''
+    for p in ordered:
+        v = (p.get('package_version') or '').strip()
+        if not v:
+            continue
+        if (not (p.get('base_version') or '').strip()
+                and p.get('kind') in ('incremental', 'full', 'bundle') and prev_v):
+            p['base_version'] = prev_v
+            p['base_inferred'] = True
+        prev_v = v
+    return packages
+
+
+def normalize_package(raw: dict, page_url: str = '', path_type: str = '', product: str = '') -> dict:
     """把 parse_rule_packages_from_html 返回的单条数据补齐类型/基线/绝对链接/描述。
 
-    path_type 为当前选择的产品路径叶子（系统插件升级包 / Web插件升级包）；
+    path_type 为当前选择的产品路径叶子（如系统插件升级包 / WVSS V6.0插件升级包）；
     当历史包描述未写明「本升级包为XXX」时，用所选路径补全 package_type。
+    WVSS 页面没有版本列且描述格式不同：版本从「版本变更为 X」/文件名提取，基线按
+    系统升级包（精确/通配/区间）与插件升级包（>= 累积基线）分别解析；旧版未写明类型
+    的升级包统一推断为增量包。
     """
     desc = raw.get('description_raw') or ''
+    file_name = (raw.get('file_name') or '').strip()
+    wvss = is_wvss(product, path_type, page_url or raw.get('page_url') or '')
     kind, kind_inferred = classify_kind_detail(desc)
+    if wvss and kind == 'other':
+        kind, kind_inferred = 'incremental', True
     dl = normalize_download_url(raw.get('download_url') or '', page_url or raw.get('page_url') or '')
     published = (raw.get('published_at') or '').strip()
     m = _PUBLISHED_RE.match(published)
     if m:
         published = f'{m.group(1)} {m.group(2)}'
     path_type = (path_type or '').strip()
+    if wvss:
+        version = (extract_wvss_version(desc, file_name)
+                   or _norm_wvss_version((raw.get('package_version') or '').strip()))
+        base = extract_wvss_base(desc, version,
+                                 cumulative_plugin=is_wvss_standard_plugin_path(path_type))
+        # 页面偶有自依赖笔误（依赖自己），视为未写明基线，交由顺序推断补齐
+        if base in (version, '>=' + version):
+            base = ''
+    else:
+        version = (raw.get('package_version') or '').strip()
+        base = extract_base_version(desc)
     return {
-        'package_version': (raw.get('package_version') or '').strip(),
-        'file_name': (raw.get('file_name') or '').strip(),
+        'package_version': version,
+        'file_name': file_name,
         'md5_hash': (raw.get('md5_hash') or '').strip(),
         'file_size_raw': (raw.get('file_size_raw') or '').strip(),
         'published_at': published,
         'kind': kind,
         'kind_label': KIND_LABELS.get(kind, '未标注'),
         'kind_inferred': kind_inferred,
-        'base_version': extract_base_version(desc),
+        'base_version': base,
         'path_type': path_type,
         'package_type': extract_package_type(desc) or path_type,
         'download_url': dl,
@@ -175,11 +300,23 @@ def version_key(version: str) -> tuple:
 
 
 def base_matches(base: str, version: str) -> bool:
-    """判断适用基线是否覆盖给定版本；通配符 `*` 按前缀匹配。"""
+    """判断适用基线是否覆盖给定版本。
+
+    - 普通值：精确匹配
+    - `X*`：前缀通配（如 V6.0R02F00* 覆盖该系列任意旧版本）
+    - `>=X`：WVSS 标准插件升级包的累积基线，当前版本不低于基线即可升级
+    - `lo~hi`：版本区间（如 6.0.1.0~6.0.1.10）
+    """
     base = (base or '').strip()
     version = (version or '').strip()
     if not base:
         return True
+    if base.startswith('>='):
+        return version_key(version) >= version_key(base[2:])
+    if '~' in base:
+        lo, hi = base.split('~', 1)
+        k = version_key(version)
+        return version_key(lo) <= k <= version_key(hi)
     if base.endswith('*'):
         return version.startswith(base[:-1])
     return base == version
@@ -218,11 +355,17 @@ def build_roadmap(packages: list) -> dict:
     nodes = [_roadmap_node(p) for p in pkgs]
     versions = [n['v'] for n in nodes]
     latest = versions[-1]
-    series = latest.rsplit('.', 1)[0] if '.' in latest else ''
+    series = ''
+    if '.' in latest:
+        head, tail = latest.rsplit('.', 1)
+        # 仅点分数字版本（如 V6.0R03F00.455）提取系列前缀；SP 版（V6.0R03F02SP16）无系列，展示完整版本号
+        if tail.isdigit():
+            series = head
 
     applicable = {}
     for v in versions:
         nxt = []
+        best_min = ''
         for n in nodes:
             pv = n['v']
             if pv == v or n['kind'] not in ('bundle', 'incremental', 'full'):
@@ -230,10 +373,18 @@ def build_roadmap(packages: list) -> dict:
             if version_key(pv) <= version_key(v):
                 continue
             base = n['base']
+            if (base or '').strip().startswith('>='):
+                # 累积基线（WVSS 插件升级包）：只记录最高可达版本，避免 O(n²) 边导致响应膨胀
+                if base_matches(base, v) and (not best_min or version_key(pv) > version_key(best_min)):
+                    best_min = pv
+                continue
             if n['kind'] == 'full' and not base:
                 nxt.append(pv)
             elif base_matches(base, v):
                 nxt.append(pv)
+        if best_min:
+            nxt.append(best_min)
+            nxt.sort(key=version_key)
         applicable[v] = nxt
 
     milestones = [
@@ -304,13 +455,31 @@ def plan_upgrade_route(start_version: str, packages_or_roadmap) -> list:
     return route if cur == latest else []
 
 
-# RSAS 工具只处理系统插件包与 Web 插件包这两类路径
-TARGET_PATH_LABELS = ('系统插件升级包', 'web插件升级包')
+# 升级包下载工具支持的产品与路径叶子类型：
+# - RSAS：系统插件升级包 / Web 插件升级包
+# - WVSS：V6.0 系统升级包 / 插件升级包，以及海光 HHA 系列的系统升级包V6 / 插件升级包V6
+#   （特殊升级包 / 定制包不纳入，与 RSAS 不处理系统升级包 / 补丁 / 规则包一致）
+ALLOWED_PRODUCT_PATHS = {
+    '远程安全评估系统(RSAS)': ('系统插件升级包', 'web插件升级包'),
+    'WEB应用漏洞扫描系统(WVSS)': (
+        'WVSS V6.0系统升级包', 'WVSS V6.0插件升级包',
+        '系统升级包V6', '插件升级包V6',
+    ),
+}
+# 兼容旧常量：RSAS 允许的路径类型
+TARGET_PATH_LABELS = ALLOWED_PRODUCT_PATHS['远程安全评估系统(RSAS)']
 
 
-def is_target_path(chain) -> bool:
-    """只放行系统插件升级包 / Web 插件升级包路径（叶子名称匹配，忽略大小写）。"""
+def is_target_path(chain, product: str = '') -> bool:
+    """只放行指定产品允许的升级包路径（叶子名称匹配，忽略大小写）。
+
+    product 为空时按任一支持的产品判断（兼容旧调用）。
+    """
     if not chain:
         return False
     leaf = str(list(chain)[-1] or '').strip().lower()
-    return leaf in TARGET_PATH_LABELS
+    if product:
+        labels = ALLOWED_PRODUCT_PATHS.get(product, ())
+        return leaf in tuple(str(x).lower() for x in labels)
+    return any(leaf in tuple(str(x).lower() for x in labels)
+               for labels in ALLOWED_PRODUCT_PATHS.values())

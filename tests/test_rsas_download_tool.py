@@ -20,7 +20,12 @@ from src.core.rsas_packages import (
     extract_base_version,
     extract_download_id,
     extract_package_type,
+    extract_wvss_base,
+    extract_wvss_version,
+    infer_sequential_bases,
     is_target_path,
+    is_wvss,
+    is_wvss_standard_plugin_path,
     normalize_download_url,
     normalize_package,
     plan_upgrade_route,
@@ -153,7 +158,7 @@ def test_picker_button_position_consistent_across_tools():
 def test_rsas_tool_entry_and_picker_share_modal_shell():
     home = _section('async function toolsPage', '// ── Rule Diff 子页')
     assert 'toolRsasDownloadOpen' in home
-    assert 'RSAS 漏洞库下载' in home
+    assert 'RSAS / WVSS 漏洞库下载' in home
 
     picker = _section('async function rsasOpenPicker', 'function rsasSelectPathByUrl')
     assert 'class="rd-picker-modal"' in picker
@@ -191,13 +196,17 @@ def test_rsas_download_ui_marks_kinds_and_copies_links():
     assert '按升级顺序排列' in route_copy and '下载工具' in route_copy
 
 
-def test_rsas_picker_only_shows_system_and_web_plugin_paths():
+def test_rsas_picker_only_shows_supported_rsas_wvss_paths():
     picker = _section('async function rsasOpenPicker', 'function rsasSelectPathByUrl')
-    assert "_RSAS_WHITELIST = new Set(['远程安全评估系统(RSAS)'])" in TOOLS
-    assert 'RSASM' not in _section('// ── RSAS 漏洞库下载', 'async function toolRsasDownloadOpen')
+    assert "_RSAS_WHITELIST = new Set(['远程安全评估系统(RSAS)', 'WEB应用漏洞扫描系统(WVSS)'])" in TOOLS
+    assert 'RSASM' not in _section('// ── RSAS / WVSS 漏洞库下载', 'async function toolRsasDownloadOpen')
     assert '_RSAS_PATH_LABEL_RE' in picker
     assert 'filterPaths' in picker
-    assert '系统插件升级包 / Web 插件升级包' in picker
+    assert '系统插件 / Web 插件升级包' in picker
+    assert 'V6.0 系统 / 插件升级包' in picker
+    # 只展示升级包路径：WVSS 特殊升级包 / 定制包不纳入白名单
+    for bad in ('特殊升级包', 'WVSS V6.0特殊升级包'):
+        assert bad not in _section('const _RSAS_PATH_LABEL_RE', 'const _RSAS_KIND_META')
 
 
 def test_rsas_roadmap_ui_present():
@@ -292,6 +301,24 @@ def test_known_rsas_paths_only_accepts_system_and_web_plugin_paths(monkeypatch):
             ]}),
         },
         {
+            'name': 'WEB应用漏洞扫描系统(WVSS)',
+            'package_type': json.dumps({'paths': [
+                {'url': '/update/listWvssDetail/v/6/t/sys',
+                 'chain': ['[信息技术应用创新系列]', 'WEB应用漏洞扫描系统（WVSS）列表', 'WVSS V6.0系统升级包']},
+                {'url': '/update/listWvssDetail/v/6/t/plg',
+                 'chain': ['[信息技术应用创新系列]', 'WEB应用漏洞扫描系统（WVSS）列表', 'WVSS V6.0插件升级包']},
+                {'url': '/update/listWvssSpecialDetail/v/ctm',
+                 'chain': ['[信息技术应用创新系列]', 'WEB应用漏洞扫描系统（WVSS）列表', 'WVSS V6.0特殊升级包']},
+                {'url': '/update/listWvssSpecialDetail/v/hha-sys',
+                 'chain': ['[信息技术应用创新系列]', 'WEB应用漏洞扫描系统（WVSS）列表', '海光系列', 'HHA系列', '系统升级包V6']},
+                {'url': '/update/listWvssSpecialDetail/v/hha-plg',
+                 'chain': ['[信息技术应用创新系列]', 'WEB应用漏洞扫描系统（WVSS）列表', '海光系列', 'HHA系列', '插件升级包V6']},
+                {'url': '/update/listWvssSpecialDetail/v/hha-spl',
+                 'chain': ['[信息技术应用创新系列]', 'WEB应用漏洞扫描系统（WVSS）列表', '海光系列', 'HHA系列', '特殊升级包']},
+            ]}),
+            'package_type_discovered': '',
+        },
+        {
             'name': 'WEB应用防护系统(WAF)',
             'package_type': json.dumps({'paths': [
                 {'url': '/update/listWafV69Detail/v/rule', 'chain': ['WAF', '规则升级包']},
@@ -312,8 +339,20 @@ def test_known_rsas_paths_only_accepts_system_and_web_plugin_paths(monkeypatch):
         '/update/listRsasDetail/v/rsassys', '/update/listRsasDetail/v/vulca',
         '/update/listAas/v/v5', '/update/listRsasScDetail/v/vulsys',
         '/update/listRsasmDetail/v/2021101401', '/update/listWafV69Detail/v/rule',
+        # WVSS 特殊升级包不纳入，只放行 V6.0 系统 / 插件升级包与海光 HHA 系列系统 / 插件升级包
+        '/update/listWvssSpecialDetail/v/ctm', '/update/listWvssSpecialDetail/v/hha-spl',
     ):
         assert bad not in known
+    for good in (
+        '/update/listWvssDetail/v/6/t/sys', '/update/listWvssDetail/v/6/t/plg',
+        '/update/listWvssSpecialDetail/v/hha-sys', '/update/listWvssSpecialDetail/v/hha-plg',
+    ):
+        assert good in known
+        assert known[good]['products'] == ['WEB应用漏洞扫描系统(WVSS)']
+    assert known['/update/listWvssDetail/v/6/t/sys']['types'] == ['WVSS V6.0系统升级包']
+    assert known['/update/listWvssDetail/v/6/t/plg']['types'] == ['WVSS V6.0插件升级包']
+    assert known['/update/listWvssSpecialDetail/v/hha-sys']['types'] == ['系统升级包V6']
+    assert known['/update/listWvssSpecialDetail/v/hha-plg']['types'] == ['插件升级包V6']
 
 
 def test_target_path_filter_and_version_helpers():
@@ -331,6 +370,147 @@ def test_target_path_filter_and_version_helpers():
     assert base_matches('V6.0R02F01.4717', 'V6.0R02F01.4717')
     assert not base_matches('V6.0R02F01.4717', 'V6.0R02F01.4718')
     assert base_matches('', 'V6.0R02F01.4718')
+
+
+# ── WVSS 支持：版本 / 基线与累积升级语义 ──────────────────────
+
+def test_wvss_product_and_path_detection():
+    assert is_wvss(product='WEB应用漏洞扫描系统(WVSS)')
+    assert is_wvss(url='https://update.nsfocus.com/update/listWvssDetail/v/6/t/plg')
+    assert not is_wvss(product='远程安全评估系统(RSAS)',
+                       url='https://update.nsfocus.com/update/listRsasDetail/v/vulsys2')
+    assert is_wvss_standard_plugin_path('WVSS V6.0插件升级包')
+    assert not is_wvss_standard_plugin_path('插件升级包V6')
+    # 带 product 时按产品白名单校验
+    assert is_target_path(['WEB应用漏洞扫描系统(WVSS)', 'WVSS V6.0系统升级包'], 'WEB应用漏洞扫描系统(WVSS)')
+    assert is_target_path(['WEB应用漏洞扫描系统(WVSS)', 'WVSS V6.0插件升级包'], 'WEB应用漏洞扫描系统(WVSS)')
+    assert is_target_path(['[信息技术应用创新系列]', 'WEB应用漏洞扫描系统（WVSS）列表', '海光系列', 'HHA系列', '系统升级包V6'],
+                          'WEB应用漏洞扫描系统(WVSS)')
+    assert is_target_path(['WEB应用漏洞扫描系统(WVSS)', '插件升级包V6'], 'WEB应用漏洞扫描系统(WVSS)')
+    assert not is_target_path(['WEB应用漏洞扫描系统(WVSS)', 'WVSS V6.0特殊升级包'], 'WEB应用漏洞扫描系统(WVSS)')
+    assert not is_target_path(['WEB应用漏洞扫描系统(WVSS)', '特殊升级包'], 'WEB应用漏洞扫描系统(WVSS)')
+    assert not is_target_path(['WEB应用漏洞扫描系统(WVSS)', '系统插件升级包'], 'WEB应用漏洞扫描系统(WVSS)')
+    assert is_target_path(['WEB应用漏洞扫描系统(WVSS)', 'WVSS V6.0系统升级包'])  # 兼容不传 product 的旧调用
+
+
+def test_wvss_version_and_base_parsing():
+    # 旧 8 位版本号归一化为点分版本，新式版本保留原样
+    assert extract_wvss_version('版本变更为 06000132。', 'wvss-plg-06000132.dat') == '6.0.1.32'
+    assert extract_wvss_version('版本变更为 V6.0R04F00.4217。', 'wvss-vulweb-V6.0R04F00.4217.hha.dat') == 'V6.0R04F00.4217'
+    # 描述里没有「版本变更为」时回退文件名
+    assert extract_wvss_version('仅更新扫描插件', 'wvss-plg-V6.0R03F00.455.dat') == 'V6.0R03F00.455'
+    assert extract_wvss_version('仅更新扫描插件', 'wvss-sys-06000132.dat') == '6.0.1.32'
+    assert extract_wvss_version('无版本信息', '') == ''
+    # 系统升级包：精确 / 区间 / 向上升级
+    assert extract_wvss_base('适用于系统版本在 6.0.1.0 到 6.0.1.10 之间，版本变更为 V6.0R02F00') == '6.0.1.0~6.0.1.10'
+    assert extract_wvss_base('适用于系统版本 6.0.1.2。版本变更为 V6.0R02F01') == '6.0.1.2'
+    assert extract_wvss_base('本包支持从 V6.0R04F00 向上升级，版本变更为 V6.0R04F00SP01') == 'V6.0R04F00'
+    # 标准插件升级包：依赖 / 区间 → 累积基线 >=X
+    dep = '本版本依赖 插件升级包 wvss-plg-06000106.dat。版本变更为 06000107'
+    assert extract_wvss_base(dep, cumulative_plugin=True) == '>=6.0.1.6'
+    assert extract_wvss_base(dep, cumulative_plugin=False) == '6.0.1.6'
+    rng = '该升级包除包含 wvss-plg-V6.0R03F00.49.dat 至 wvss-plg-V6.0R03F00.53.dat 插件升级包所含变动外，版本变更为 V6.0R03F00.54'
+    assert extract_wvss_base(rng, cumulative_plugin=True) == '>=V6.0R03F00.49'
+    # 旧版系统升级包依赖精确前置版本
+    assert extract_wvss_base('本版本依赖 wvss-sys-06000108.dat。版本变更为 06000109') == '6.0.1.8'
+    # HHA 插件：支持的 web 插件版本为精确 / 通配基线
+    assert extract_wvss_base('本升级包为web插件升级包，支持的web插件版本为 V6.0R04F00.41*。版本变更为 V6.0R04F00.4110') == 'V6.0R04F00.41*'
+    assert extract_wvss_base('本升级包为web插件升级包，支持的web插件版本为V6.0R04F00.4216，版本变更为 V6.0R04F00.4217') == 'V6.0R04F00.4216'
+
+
+def test_wvss_normalize_package_and_sequential_bases():
+    page = 'https://update.nsfocus.com/update/listWvssDetail/v/6/t/plg'
+    raw = {
+        'package_version': '',
+        'file_name': 'wvss-plg-V6.0R03F00.455.dat',
+        'md5_hash': 'abc123',
+        'file_size_raw': '12.3M',
+        'published_at': '2026-12-04 15:04:50',
+        'description_raw': ('该升级包除包含 wvss-plg-V6.0R03F00.438.dat 至 wvss-plg-V6.0R03F00.454.dat '
+                            '插件升级包所含变动外，版本变更为 V6.0R03F00.455。增加插件：XSS 扫描插件。'),
+        'download_url': '/update/downloads/id/200001',
+    }
+    p = normalize_package(raw, page, 'WVSS V6.0插件升级包', product='WEB应用漏洞扫描系统(WVSS)')
+    assert p['package_version'] == 'V6.0R03F00.455'
+    assert p['base_version'] == '>=V6.0R03F00.438'
+    # WVSS 描述未出现「合集 / 增量」字样时统一归为增量包（并标记为推断）
+    assert p['kind'] == 'incremental' and p['kind_inferred'] is True
+    assert p['path_type'] == 'WVSS V6.0插件升级包'
+    assert p['download_url'] == 'https://update.nsfocus.com/update/downloads/id/200001'
+
+    # 系统升级包：未写类型的描述统一归为增量包，版本/基线按系统包规则解析
+    sysraw = {
+        'package_version': '',
+        'file_name': 'wvss-sys-V6.0R02F00.dat',
+        'description_raw': '主要更新内容：1. 优化系统功能。适用于系统版本在 6.0.1.0 到 6.0.1.10 之间，版本变更为 V6.0R02F00。',
+        'download_url': '/update/downloads/id/200002',
+    }
+    sys_url = 'https://update.nsfocus.com/update/listWvssDetail/v/6/t/sys'
+    s = normalize_package(sysraw, sys_url, 'WVSS V6.0系统升级包', product='WEB应用漏洞扫描系统(WVSS)')
+    assert s['package_version'] == 'V6.0R02F00'
+    assert s['base_version'] == '6.0.1.0~6.0.1.10'
+    assert s['kind'] == 'incremental' and s['kind_inferred'] is True
+
+    # 自依赖笔误视为未写明基线，交由顺序推断
+    selfdep = normalize_package(
+        {'file_name': 'wvss-plg-06000110.dat', 'description_raw': '本版本依赖 插件升级包 wvss-plg-06000110.dat。版本变更为 06000110'},
+        page, 'WVSS V6.0插件升级包', product='WEB应用漏洞扫描系统(WVSS)')
+    assert selfdep['base_version'] == ''
+
+    pkgs = [
+        {'package_version': '6.0.0.1', 'kind': 'incremental', 'base_version': ''},
+        {'package_version': '6.0.0.3', 'kind': 'incremental', 'base_version': '6.0.0.1'},
+        {'package_version': '6.0.0.2', 'kind': 'incremental', 'base_version': ''},
+    ]
+    infer_sequential_bases(pkgs)
+    by_v = {p['package_version']: p for p in pkgs}
+    assert by_v['6.0.0.1']['base_version'] == ''
+    assert by_v['6.0.0.2']['base_version'] == '6.0.0.1' and by_v['6.0.0.2']['base_inferred'] is True
+    assert by_v['6.0.0.3']['base_version'] == '6.0.0.1' and 'base_inferred' not in by_v['6.0.0.3']
+
+
+def test_wvss_cumulative_plugin_roadmap_and_route():
+    assert base_matches('>=V6.0R03F00.48', 'V6.0R03F00.48')
+    assert base_matches('>=V6.0R03F00.48', 'V6.0R03F00.489')
+    assert not base_matches('>=V6.0R03F00.48', 'V6.0R03F00.47')
+    assert base_matches('6.0.1.0~6.0.1.10', '6.0.1.5')
+    assert not base_matches('6.0.1.0~6.0.1.10', '6.0.1.11')
+
+    pkgs = [
+        _mk_pkg('V6.0R03F00.36', 'bundle', '>=V6.0R03F00.28', 1),
+        _mk_pkg('V6.0R03F00.48', 'bundle', '>=V6.0R03F00.36', 2),
+        _mk_pkg('V6.0R03F00.57', 'bundle', '>=V6.0R03F00.48', 3),
+        _mk_pkg('V6.0R03F00.60', 'incremental', '>=V6.0R03F00.57', 4),
+        _mk_pkg('V6.0R03F00.70', 'incremental', '>=V6.0R03F00.57', 5),
+    ]
+    road = build_roadmap(pkgs)
+    assert road['latest'] == 'V6.0R03F00.70'
+    assert road['series'] == 'V6.0R03F00'
+    # 累积基线 >= 候选只保留最高可达版本，避免 O(n²) 边
+    assert road['applicable']['V6.0R03F00.36'] == ['V6.0R03F00.48']
+    assert road['applicable']['V6.0R03F00.57'] == ['V6.0R03F00.70']
+    assert [n['v'] for n in plan_upgrade_route('V6.0R03F00.36', road)] == [
+        'V6.0R03F00.48', 'V6.0R03F00.57', 'V6.0R03F00.70',
+    ]
+    assert [n['v'] for n in plan_upgrade_route('V6.0R03F00.60', road)] == ['V6.0R03F00.70']
+
+    # 系统升级包：精确 / 区间基线 + SP 版版本号排序（SP16 > SP2）
+    syspkgs = [
+        _mk_pkg('V6.0R02F00', 'incremental', '6.0.1.0~6.0.1.10', 0),
+        _mk_pkg('V6.0R03F02', 'incremental', 'V6.0R02F00', 1),
+        _mk_pkg('V6.0R03F02SP01', 'incremental', 'V6.0R03F02', 2),
+        _mk_pkg('V6.0R03F02SP02', 'incremental', 'V6.0R03F02SP01', 3),
+        _mk_pkg('V6.0R03F02SP16', 'incremental', 'V6.0R03F02SP02', 4),
+    ]
+    sroad = build_roadmap(syspkgs)
+    assert sroad['latest'] == 'V6.0R03F02SP16'
+    assert sroad['series'] == ''  # SP 版不提取系列前缀，展示完整版本号
+    assert [n['v'] for n in plan_upgrade_route('6.0.1.5', sroad)] == [
+        'V6.0R02F00', 'V6.0R03F02', 'V6.0R03F02SP01', 'V6.0R03F02SP02', 'V6.0R03F02SP16',
+    ]
+    assert [n['v'] for n in plan_upgrade_route('V6.0R03F02', sroad)] == [
+        'V6.0R03F02SP01', 'V6.0R03F02SP02', 'V6.0R03F02SP16',
+    ]
 
 
 def _mk_pkg(ver, kind, base, day=1):
@@ -441,6 +621,76 @@ def test_rsas_guide_export_pdf_and_docx():
     empty = dict(guide, routeRows=[], chain=['当前版本'])
     assert '升级路径不可用' in zipfile.ZipFile(io.BytesIO(build_docx(empty))).read('word/document.xml').decode('utf-8')
     assert build_pdf(empty).startswith(b'%PDF-')
+
+
+def test_wvss_frontend_support():
+    consts = _section('const _RSAS_WHITELIST', 'const _RSAS_KIND_META')
+    assert "'WEB应用漏洞扫描系统(WVSS)'" in consts
+    for lbl in ('WVSS V6\\.0系统升级包', 'WVSS V6\\.0插件升级包', '系统升级包V6', '插件升级包V6'):
+        assert lbl in consts
+    # 路线规划与后端一致的基线匹配：>= 累积基线 / lo~hi 区间
+    base = _section('function _rsasBaseMatch', 'function _rsasPkgByVersion')
+    assert "indexOf('>=')" in base and "indexOf('~')" in base
+    # WVSS 系统升级包的「当前版本」可以是基线版本（如 V6.0R04F00），先于升级包版本列出
+    starts = _section('function _rsasStartVersions', 'function _rsasStartOptions')
+    assert '设备当前版本（基线版本）' in TOOLS and '_rsasStartVersions' in starts
+    guide = _section('// ── 升级包下载指引', '// RSAS 产品路径')
+    for needle in ('_rsasGuideTitle', '_rsasGuideNotes', '_RSAS_WVSS_PLUGIN_PATH', 'isWvss', '累积升级',
+                   'WVSS V6.0 插件升级包为累积升级', '海光 HHA 系列'):
+        assert needle in guide
+    # 标题与导出文件名按产品动态生成，不再硬编码 RSAS
+    assert 'RSAS 升级包下载与升级指引' not in guide
+    assert 'RSAS升级包下载指引_' not in guide
+
+
+def test_wvss_guide_export_title_and_notes():
+    import io
+    import zipfile
+    from src.core.rsas_guide_export import build_docx, build_pdf
+
+    row = {
+        'no': 1,
+        'kind': 'WVSS V6.0插件升级包 · 增量包',
+        'desc': '增加 XSS 扫描插件',
+        'version': 'V6.0R03F00.455',
+        'base': '>=V6.0R03F00.297',
+        'date': '2026-12-04 15:04:50',
+        'size': '12.3M',
+        'file': 'wvss-plg-V6.0R03F00.455.dat',
+        'md5': 'ac9b3534b0b21fafd14b4f80e6af043a',
+        'url': 'https://update.nsfocus.com/update/downloads/id/200001',
+    }
+    guide = {
+        'product': 'WVSS',
+        'pathLabel': 'WEB应用漏洞扫描系统（WVSS）列表 › WVSS V6.0插件升级包',
+        'pathType': 'WVSS V6.0插件升级包',
+        'url': 'https://update.nsfocus.com/update/listWvssDetail/v/6/t/plg',
+        'start': 'V6.0R03F00.120',
+        'latest': 'V6.0R03F00.455',
+        'fetchedAt': '2026-12-31 12:00:00',
+        'summary': {'total': 534, 'bundle': 3, 'incremental': 531},
+        'chain': ['当前版本', '第 1 步 V6.0R03F00.455（增量包 · 适用版本 >=V6.0R03F00.297）', '目标 V6.0R03F00.455'],
+        'flowNodes': [
+            {'label': '当前版本', 'version': 'V6.0R03F00.120', 'base': '', 'kind': 'start'},
+            {'label': '第 1 步', 'version': 'V6.0R03F00.455', 'base': '>=V6.0R03F00.297', 'kind': 'incremental'},
+            {'label': '目标版本', 'version': 'V6.0R03F00.455', 'base': '', 'kind': 'end'},
+        ],
+        'routeRows': [row],
+    }
+    with zipfile.ZipFile(io.BytesIO(build_docx(guide))) as zf:
+        doc_xml = zf.read('word/document.xml').decode('utf-8')
+    assert 'WVSS 升级包下载与升级指引' in doc_xml
+    assert 'RSAS 升级包下载与升级指引' not in doc_xml
+    assert '累积升级' in doc_xml and '无需逐个安装中间版本' in doc_xml
+    assert '&gt;=X' in doc_xml and '&gt;=V6.0R03F00.297' in doc_xml
+    assert 'wvss-plg-V6.0R03F00.455.dat' in doc_xml
+    pdf = build_pdf(guide)
+    assert pdf.startswith(b'%PDF-') and len(pdf) > 3000
+    # 未显式传 product 时按 URL 自动识别 WVSS
+    auto = dict(guide)
+    auto.pop('product')
+    with zipfile.ZipFile(io.BytesIO(build_docx(auto))) as zf:
+        assert 'WVSS 升级包下载与升级指引' in zf.read('word/document.xml').decode('utf-8')
 
 
 def test_rsas_guide_export_pdf_font_fallback(monkeypatch):

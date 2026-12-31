@@ -45,12 +45,67 @@ _FONT_CANDIDATES = (
     '/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf',
 )
 
-_STEPS = (
+_COMMON_STEPS = (
     '复制下方「下载明细」中的本路线下载清单（含文件名与 MD5，便于核对）或纯下载链接，粘贴到下载工具（如 IDM / 迅雷 / aria2）中批量下载，并按序号保存文件。',
     '下载完成后批量校验 MD5：将「MD5SUMS.txt」与升级包放在同一目录，Linux / macOS / Git Bash 执行 md5sum -c MD5SUMS.txt（Windows 可用 PowerShell 校验脚本），全部显示 OK 后再升级。',
+)
+_RSAS_TAIL_STEPS = (
     '按「序号」顺序依次安装升级包：先安装合集包，再按序安装其后的增量包，不要跳过中间增量包。',
     '若设备当前版本不在本页历史范围内，或无法找到连续升级路径，可直接下载最新版本合集包升级。',
 )
+# 兼容旧引用：RSAS 默认步骤
+_STEPS = _COMMON_STEPS + _RSAS_TAIL_STEPS
+
+
+def _guide_texts(g):
+    """按产品（RSAS / WVSS）与路径类型生成指引标题、适用版本/类型说明、步骤与空路线提示。"""
+    product = g.get('product') or 'RSAS'
+    pt = g.get('pathType') or ''
+    title = f'{product} 升级包下载与升级指引'
+    plugin_path = pt == 'WVSS V6.0插件升级包'
+    if product != 'WVSS':
+        base_note = ('适用版本说明：合集包的适用版本为通配基线（如 V6.0R02F01.45*），可覆盖该系列下任意旧版本；'
+                     '增量包的适用版本为精确前置版本，必须从上一步版本开始依次升级。')
+        type_note = (f"类型说明：类型按当前产品路径「{pt or '所选路径'}」补全；"
+                     '升级包描述取自升级站点原始说明（已去除表头套话与注意事项）。')
+        steps = _STEPS
+        empty_note = '当前版本未匹配到连续升级路径，请在「升级路线图」中重新选择当前版本，或直接下载最新版本合集包升级。'
+    elif plugin_path:
+        base_note = ('适用版本说明：WVSS V6.0 插件升级包为累积升级，适用版本为依赖基线（>=X 表示当前插件版本不低于 X '
+                     '即可直接升级到该包，该包已包含基线之后至当前版本的全部插件变动）；路线已按依赖基线取最短升级顺序，'
+                     '无需逐个安装中间版本。')
+        type_note = (f"类型说明：类型按当前产品路径「{pt or '所选路径'}」补全，历史未标注类型的升级包在 WVSS 下统一按增量包归类；"
+                     '升级包描述取自升级站点原始说明（已去除表头套话与注意事项）。')
+        steps = _COMMON_STEPS + (
+            '按「序号」顺序依次安装升级包；WVSS V6.0 插件升级包为累积升级，路线已取最短顺序，无需逐个安装中间版本。',
+            '若设备当前版本低于最新升级包的最低依赖基线、无法找到连续升级路径，请先升级到满足基线的版本，或联系厂商获取完整升级包。',
+        )
+        empty_note = ('当前版本未匹配到连续升级路径（低于最新升级包的依赖基线或历史过渡包缺失），请在「升级路线图」中重新选择当前版本，'
+                      '或查看升级包列表选择适用基线覆盖当前版本的升级包。')
+    elif pt in ('WVSS V6.0系统升级包', '系统升级包V6'):
+        base_note = ('适用版本说明：海光 HHA 系列系统升级包的适用版本为设备当前系统版本（如 V6.0R04F00），仅当设备当前版本匹配适用版本时才可安装。'
+                     if pt == '系统升级包V6' else
+                     '适用版本说明：WVSS V6.0 系统升级包的适用版本为精确前置版本、版本区间（如 6.0.1.0~6.0.1.10）或通配；'
+                     '必须从匹配的适用版本开始按顺序依次安装。')
+        type_note = (f"类型说明：类型按当前产品路径「{pt or '所选路径'}」补全，历史未标注类型的升级包在 WVSS 下统一按增量包归类；"
+                     '升级包描述取自升级站点原始说明（已去除表头套话与注意事项）。')
+        steps = _COMMON_STEPS + (
+            '按「序号」顺序依次安装升级包，不要跳过中间版本。',
+            '若设备当前版本不在本页适用范围内，或无法找到连续升级路径，请确认设备当前版本后重新选择。',
+        )
+        empty_note = '当前版本未匹配到连续升级路径，请在「升级路线图」中重新选择当前版本。'
+    else:
+        base_note = ('适用版本说明：海光 HHA 系列插件升级包中，合集包的适用版本为通配基线（如 V6.0R04F00.38*），'
+                     '可覆盖该系列下任意旧版本；增量包的适用版本为精确前置版本，必须从上一步版本开始依次升级。')
+        type_note = (f"类型说明：类型按当前产品路径「{pt or '所选路径'}」补全，历史未标注类型的升级包在 WVSS 下统一按增量包归类；"
+                     '升级包描述取自升级站点原始说明（已去除表头套话与注意事项）。')
+        steps = _COMMON_STEPS + (
+            '按「序号」顺序依次安装升级包：先安装合集包，再按序安装其后的增量包，不要跳过中间增量包。',
+            '若设备当前版本不在本页适用范围内，或无法找到连续升级路径，请确认设备当前版本后重新选择。',
+        )
+        empty_note = '当前版本未匹配到连续升级路径，请在「升级路线图」中重新选择当前版本。'
+    return {'title': title, 'base_note': base_note, 'type_note': type_note,
+            'steps': steps, 'empty_note': empty_note}
 
 
 def _clean(value, limit=400):
@@ -118,7 +173,12 @@ def _normalize_guide(guide):
         r['_file_md5'] = f"{r['file'] or '—'}\nMD5: {r['md5'] or '—'}"
         rows.append(r)
     chain = [_clean(x, 300) for x in (guide.get('chain') or [])[:600] if x]
+    product = _clean(guide.get('product'), 20).upper()
+    if product not in ('RSAS', 'WVSS'):
+        blob = f"{guide.get('product') or ''} {guide.get('url') or ''} {guide.get('pathLabel') or ''} {guide.get('pathType') or ''}".lower()
+        product = 'WVSS' if 'wvss' in blob else 'RSAS'
     return {
+        'product': product,
         'pathLabel': _clean(guide.get('pathLabel'), 400),
         'pathType': _clean(guide.get('pathType'), 120),
         'url': _clean(guide.get('url'), 500),
@@ -267,8 +327,9 @@ def build_docx(guide):
     """生成标准 .docx 字节流（A4 横向，流程图 + 步骤 + 按序清单 + 下载明细）。"""
     g = _normalize_guide(guide)
     s = g['summary']
+    tx = _guide_texts(g)
     parts = [
-        _docx_p('RSAS 升级包下载与升级指引', size=32, bold=True, color='1E293B', space_after=140, keep_next=True),
+        _docx_p(tx['title'], size=32, bold=True, color='1E293B', space_after=140, keep_next=True),
         _docx_p(f"产品路径：{g['pathLabel']}", size=18),
         _docx_p(f"路径地址：{g['url']}", size=16, mono=True),
         _docx_p(f"当前版本：{g['start'] or '未选择'}  ·  目标版本：{g['latest'] or '—'}", size=18),
@@ -277,13 +338,11 @@ def build_docx(guide):
                 size=18, space_after=160),
         _docx_p('一、升级路径', size=24, bold=True, color='1E3A8A', space_after=80, keep_next=True),
         _docx_flow(g['flowNodes']),
-        _docx_p('适用版本说明：合集包的适用版本为通配基线（如 V6.0R02F01.45*），可覆盖该系列下任意旧版本；增量包的适用版本为精确前置版本，必须从上一步版本开始依次升级。',
-                size=16, color='64748B', space_after=60),
-        _docx_p(f"类型说明：按当前产品路径「{g['pathType'] or '所选路径'}」补全包类型；升级包描述取自升级站点原始说明（已去除表头套话与注意事项）。",
-                size=16, color='64748B', space_after=160),
+        _docx_p(tx['base_note'], size=16, color='64748B', space_after=60),
+        _docx_p(tx['type_note'], size=16, color='64748B', space_after=160),
         _docx_p('二、下载与升级步骤', size=24, bold=True, color='1E3A8A', space_after=80, keep_next=True),
     ]
-    for i, step in enumerate(_STEPS, 1):
+    for i, step in enumerate(tx['steps'], 1):
         parts.append(_docx_p(f'{i}. {step}', size=17, space_after=70))
     parts.append(_docx_p('', size=12, space_after=60))
     if g['rows']:
@@ -310,8 +369,7 @@ def build_docx(guide):
     else:
         parts += [
             _docx_p('三、升级路径不可用', size=24, bold=True, color='1E3A8A', space_after=80, keep_next=True),
-            _docx_p('当前版本未匹配到连续升级路径，请在「升级路线图」中重新选择当前版本，或直接下载最新版本合集包升级。',
-                    size=17, color='64748B', space_after=100),
+            _docx_p(tx['empty_note'], size=17, color='64748B', space_after=100),
         ]
 
     sect = ('<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>'
@@ -467,6 +525,7 @@ def build_pdf(guide):
 
     g = _normalize_guide(guide)
     s = g['summary']
+    tx = _guide_texts(g)
     font = _pdf_font()
     page_w, page_h = landscape(A4)
 
@@ -489,7 +548,7 @@ def build_pdf(guide):
     st_step = st('g_step', 8, 11.5, space_after=3)
 
     story = [
-        Paragraph(_ptext('RSAS 升级包下载与升级指引'), st_title),
+        Paragraph(_ptext(tx['title']), st_title),
         Paragraph(_ptext(f"产品路径：{g['pathLabel']}"), st_meta),
         Paragraph(_ptext(f"路径地址：{g['url']}"), st_meta),
         Paragraph(_ptext(f"当前版本：{g['start'] or '未选择'}  ·  目标版本：{g['latest'] or '—'}"), st_meta),
@@ -503,14 +562,12 @@ def build_pdf(guide):
     else:
         story.append(Paragraph(_ptext(' → '.join(g['chain']) if g['chain'] else '—'), st_body))
     story += [
-        Paragraph(_ptext('适用版本说明：合集包的适用版本为通配基线（如 V6.0R02F01.45*），可覆盖该系列下任意旧版本；'
-                         '增量包的适用版本为精确前置版本，必须从上一步版本开始依次升级。'), st_note),
-        Paragraph(_ptext(f"类型说明：按当前产品路径「{g['pathType'] or '所选路径'}」补全包类型；"
-                         '升级包描述取自升级站点原始说明（已去除表头套话与注意事项）。'), st_note),
+        Paragraph(_ptext(tx['base_note']), st_note),
+        Paragraph(_ptext(tx['type_note']), st_note),
         Spacer(1, 5),
         Paragraph(_ptext('二、下载与升级步骤'), st_h2),
     ]
-    story += [Paragraph(_ptext(f'{i}. {step}'), st_step) for i, step in enumerate(_STEPS, 1)]
+    story += [Paragraph(_ptext(f'{i}. {step}'), st_step) for i, step in enumerate(tx['steps'], 1)]
     story.append(Spacer(1, 7))
 
     def _grid_table(data_rows, widths):
@@ -554,8 +611,7 @@ def build_pdf(guide):
                   Paragraph(_ptext('Windows PowerShell 一键校验：' + _PS_TIP), st_note)]
     else:
         story += [Paragraph(_ptext('三、升级路径不可用'), st_h2),
-                  Paragraph(_ptext('当前版本未匹配到连续升级路径，请在「升级路线图」中重新选择当前版本，'
-                                   '或直接下载最新版本合集包升级。'), st_note)]
+                  Paragraph(_ptext(tx['empty_note']), st_note)]
 
     buf = io.BytesIO()
 
@@ -563,12 +619,12 @@ def build_pdf(guide):
         canvas.saveState()
         canvas.setFont(font, 7.5)
         canvas.setFillColor(colors.HexColor('#94A3B8'))
-        canvas.drawString(28, 15, 'RSAS 升级包下载与升级指引')
+        canvas.drawString(28, 15, tx['title'])
         canvas.drawRightString(page_w - 28, 15, f'第 {doc.page} 页')
         canvas.restoreState()
 
     doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=28, rightMargin=28,
-                            topMargin=28, bottomMargin=30, title='RSAS 升级包下载与升级指引',
+                            topMargin=28, bottomMargin=30, title=tx['title'],
                             author='绿盟升级监控平台')
     doc.build(story, onFirstPage=footer, onLaterPages=footer)
     return buf.getvalue()
