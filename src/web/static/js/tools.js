@@ -31,7 +31,7 @@ async function toolsPage(){
           <div class="tool-card" data-on-click="toolRsasDownloadOpen">
             <div class="tool-ico">${icon('download')}</div>
             <div class="tool-title">RSAS 漏洞库下载</div>
-            <div class="tool-desc">仅针对 RSAS 系统插件升级包 / Web 插件升级包路径, 一次获取全部升级包的下载链接, 自动标明合集包与增量包, 并按当前版本生成升级路线图, 支持批量下载或导出 CSV。</div>
+            <div class="tool-desc">仅针对 RSAS 系统插件升级包 / Web 插件升级包路径, 一次获取全部升级包的下载链接, 自动标明合集包与增量包, 按当前版本生成升级路线图, 支持复制路线链接用下载工具批量下载、导出 CSV 与生成下载指引。</div>
             <span class="tool-tag">RSAS · 升级包下载</span>
             <div class="tool-cta">进入工具 ${icon('arrow')}</div>
           </div>
@@ -1404,7 +1404,7 @@ const _RSAS_KIND_META = {
   other: {label: '未标注', cls: 'rsas-kind-other'},
 };
 const _rsas = {
-  data: null, filter: 'all', kw: '', sel: new Set(), downloading: false,
+  data: null, filter: 'all', kw: '', sel: new Set(),
   chain: '', lastUrl: '', pendingChain: '',
   view: 'list', routeStart: '', route: [],
   roadSel: '', roadRuns: {}, roadYears: {}, roadIncOpen: {},
@@ -1431,7 +1431,7 @@ async function toolRsasDownloadOpen(){
           <button class="btn btn-outline btn-sm" id="rsasRefreshBtn" data-on-click="rsasFetch" data-args='${_dataArgs(true)}' data-tip="忽略缓存，重新从升级站点拉取当前路径">${icon('refresh')} 强制刷新</button>
           <span class="rd-status" id="rsasStatus"></span>
         </div>
-        <div class="info-bar mt12"><b>💡 一次获取整条路径的全部升级包下载地址</b>：仅处理 RSAS 系统插件升级包 / Web 插件升级包，列出页面上全部历史升级包（不受本地采集保留数量限制），自动标明「合集包 / 增量包」，并可切换到「升级路线图」按当前版本生成最短升级顺序与一键批量下载。</div>
+        <div class="info-bar mt12"><b>💡 一次获取整条路径的全部升级包下载地址</b>：仅处理 RSAS 系统插件升级包 / Web 插件升级包，列出页面上全部历史升级包（不受本地采集保留数量限制），自动标明「合集包 / 增量包」，并可切换到「升级路线图」按当前版本生成最短升级顺序、复制路线链接用下载工具批量下载，或生成下载指引。</div>
         <div id="rsasBody"></div>
       </div>
     </div>
@@ -1535,7 +1535,7 @@ function rsasRender(){
         <span class="flex-1"></span>
         <button class="btn btn-outline btn-sm" data-on-click="rsasCopySelectedLinks">${icon('copy')} 复制已选链接</button>
         <button class="btn btn-outline btn-sm" data-on-click="rsasExportCsv" data-tip="导出当前筛选结果（CSV 含 BOM，Excel 可直接打开）">${icon('download')} 导出 CSV</button>
-        <button class="btn btn-primary btn-sm" id="rsasBatchBtn" data-on-click="rsasBatchDownload">${icon('download')} 批量下载已选</button>
+        <button class="btn btn-outline btn-sm" data-on-click="rsasOpenGuide" data-tip="按当前路径生成包含升级顺序、适用版本与下载路径的指引">${icon('list')} 生成下载指引</button>
       </div>
       <div class="rd-table-container rsas-table-wrap">
         <table class="rd-table rsas-table">
@@ -1547,7 +1547,7 @@ function rsasRender(){
           <tbody id="rsasTbody"></tbody>
         </table>
       </div>
-      <div class="muted-12 mt8">说明：合集包已包含其覆盖范围内的增量升级，通常只需下载最新合集包 + 之后的增量包即可；浏览器首次一次下载多个文件时会弹出「允许此站点下载多个文件」提示，请选择允许（若首次被拦截，允许后再次点击「批量下载已选」即可）。</div>
+      <div class="muted-12 mt8">说明：合集包已包含其覆盖范围内的增量升级，通常只需下载最新合集包 + 之后的增量包即可；勾选后可复制下载链接粘贴到下载工具批量下载，或点「生成下载指引」获取按升级顺序整理的版本、适用版本与下载路径清单。</div>
     </div>
     <div id="rsasRoadView" class="${_rsas.view === 'roadmap' ? '' : 'hidden'}"></div>
   `;
@@ -1970,9 +1970,10 @@ function rsasRenderRoute(){
     <div class="rsas-plan-bar">
       <span class="rsas-plan-info" id="rsasRouteInfo">从 <b class="font-mono">${escHtml(_rsasShortV(start))}</b> 升级到 <b class="font-mono">${escHtml(_rsasShortV(latest))}</b> · 共 <b>${route.length}</b> 步（合集包 ${nB} · 增量包 ${nI}）</span>
       <span class="flex-1"></span>
-      <button class="btn btn-outline btn-sm" data-on-click="rsasCopyRouteLinks">${icon('copy')} 复制本路线链接</button>
-      <button class="btn btn-primary btn-sm" id="rsasRouteDlBtn" data-on-click="rsasDownloadRoute">${icon('download')} 批量下载本路线 (${route.length})</button>
+      <button class="btn btn-outline btn-sm" data-on-click="rsasCopyRouteLinks" data-tip="按升级顺序复制下载链接，可粘贴到下载工具批量下载">${icon('copy')} 复制本路线链接</button>
+      <button class="btn btn-outline btn-sm" data-on-click="rsasOpenGuide" data-tip="生成包含升级顺序、适用版本与下载路径的指引">${icon('list')} 生成下载指引</button>
     </div>
+    <div class="muted-12 mb8">💡 复制本路线链接后，粘贴到下载工具（如 IDM / 迅雷 / aria2）即可按升级顺序批量下载；下载后请按「生成下载指引」中的顺序依次安装。</div>
     <div class="rsas-rail-scroll" id="rsasRailScroll">
       <div class="rsas-rail" id="rsasRail">${stops}</div>
     </div>
@@ -2150,8 +2151,6 @@ function rsasUpdateSelUI(){
     all.checked = rows.length > 0 && visSel === rows.length;
     all.indeterminate = visSel > 0 && visSel < rows.length;
   }
-  const btn = document.getElementById('rsasBatchBtn');
-  if (btn && !_rsas.downloading) btn.innerHTML = `${icon('download')} 批量下载已选${selCount ? ' (' + selCount + ')' : ''}`;
   document.querySelectorAll('#rsasKindChips .rsas-chip').forEach(ch => {
     ch.classList.toggle('active', ch.getAttribute('data-kind') === _rsas.filter);
   });
@@ -2189,15 +2188,8 @@ function _rsasRoutePackages(){
   return (_rsas.route || []).map(n => _rsasPkgByVersion(n.v) || n).filter(p => p && p.download_url);
 }
 
-function _rsasRefreshRouteBtn(){
-  const btn = document.getElementById('rsasRouteDlBtn');
-  if (btn && !_rsas.downloading) {
-    btn.innerHTML = `${icon('download')} 批量下载本路线 (${(_rsas.route || []).length})`;
-  }
-}
-
-function _rsasCopyText(text, okMsg){
-  const done = () => rdToast(okMsg || '已复制到剪贴板', 'success', 2200);
+function _rsasCopyText(text, okMsg, duration){
+  const done = () => rdToast(okMsg || '已复制到剪贴板', 'success', duration || 2200);
   const fallback = () => {
     const ta = document.createElement('textarea');
     ta.value = text;
@@ -2224,7 +2216,8 @@ function rsasCopyLink(url){
 function rsasCopySelectedLinks(){
   const sel = _rsasSelectedPackages();
   if (!sel.length) { rdToast('请先勾选要复制链接的升级包', 'error', 2600); return; }
-  _rsasCopyText(sel.map(p => p.download_url).join('\n'), `已复制 ${sel.length} 条下载链接`);
+  _rsasCopyText(sel.map(p => p.download_url).join('\n'),
+    `已复制 ${sel.length} 条下载链接；可粘贴到下载工具中批量下载`, 5500);
 }
 
 function rsasExportCsv(){
@@ -2240,56 +2233,211 @@ function rsasExportCsv(){
   const slug = (d.path || 'rsas').split('/').pop().replace(/[^A-Za-z0-9_-]/g, '_') || 'rsas';
   const blob = new Blob(['\ufeff' + lines.join('\r\n')], {type: 'text/csv;charset=utf-8'});
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
+  const url = URL.createObjectURL(blob);
+  a.href = url;
   a.download = `rsas_${slug}_${_rsas.filter}.csv`;
   document.body.appendChild(a); a.click(); a.remove();
-  URL.revokeObjectURL(a.href);
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
   rdToast(`已导出 ${rows.length} 条升级包记录`, 'success', 2500);
-}
-
-async function _rsasDownloadSequential(pkgs, btnId, infoId){
-  if (_rsas.downloading) return;
-  const list = (pkgs || []).filter(p => p && p.download_url);
-  if (!list.length) { rdToast('请先选择要下载的升级包', 'error', 2800); return; }
-  _rsas.downloading = true;
-  const btn = document.getElementById(btnId);
-  const info = document.getElementById(infoId);
-  if (btn) { btn.disabled = true; btn.textContent = `触发下载 0/${list.length}…`; }
-  for (let i = 0; i < list.length; i++) {
-    const p = list[i];
-    if (btn) btn.textContent = `触发下载中 ${i + 1}/${list.length}…`;
-    if (info) info.textContent = `正在触发下载 ${i + 1}/${list.length}：${p.file_name || p.package_version}`;
-    const a = document.createElement('a');
-    a.href = p.download_url;
-    a.download = p.file_name || '';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    await new Promise(r => setTimeout(r, 500));
-  }
-  _rsas.downloading = false;
-  if (btn) btn.disabled = false;
-  rsasUpdateSelUI();
-  _rsasRefreshRouteBtn();
-  rdToast(`已触发 ${list.length} 个下载任务；若浏览器提示「允许下载多个文件」请选择允许，被拦截时允许后再次点击批量下载即可`, 'success', 5500);
-}
-
-async function rsasBatchDownload(){
-  const sel = _rsasSelectedPackages().filter(p => p.download_url);
-  if (!sel.length) { rdToast('请先勾选要下载的升级包（可用「全选当前筛选」）', 'error', 3000); return; }
-  await _rsasDownloadSequential(sel, 'rsasBatchBtn', 'rsasSelInfo');
 }
 
 function rsasCopyRouteLinks(){
   const pkgs = _rsasRoutePackages();
   if (!pkgs.length) { rdToast('当前没有可复制的升级路线', 'error', 2600); return; }
-  _rsasCopyText(pkgs.map(p => p.download_url).join('\n'), `已复制本路线 ${pkgs.length} 条下载链接`);
+  _rsasCopyText(pkgs.map(p => p.download_url).join('\n'),
+    `已复制本路线 ${pkgs.length} 条下载链接（按升级顺序排列）；可粘贴到下载工具（IDM / 迅雷 / aria2 等）中批量下载，再按指引顺序升级`,
+    7000);
 }
 
-function rsasDownloadRoute(){
-  const pkgs = _rsasRoutePackages();
-  if (!pkgs.length) { rdToast('请先选择当前版本生成升级路线', 'error', 3000); return; }
-  return _rsasDownloadSequential(pkgs, 'rsasRouteDlBtn', 'rsasRouteInfo');
+// ── 升级包下载指引：按当前路径生成顺序 / 适用版本 / 下载路径清单 ──
+function _rsasKindText(n){
+  return (n && (n.kind_label || (_RSAS_KIND_META[n.kind] || {}).label)) || '未标注';
+}
+
+function _rsasGuideData(){
+  const d = _rsas.data || {};
+  const road = d.roadmap || {};
+  const nodes = road.nodes || [];
+  const pathLabel = _rsas.chain || (d.chains && d.chains[0]) || d.path || d.url || '';
+  const latest = road.latest || (nodes.length ? nodes[nodes.length - 1].v : '');
+  const start = (_rsas.routeStart && _rsasNodeByVersion(_rsas.routeStart))
+    ? _rsas.routeStart : (nodes.length ? _rsasDefaultStart(nodes) : '');
+  const route = (start && nodes.length) ? _rsasPlanRoute(start) : [];
+  const rowOf = n => _rsasPkgByVersion(n.v) || n;
+  const toRow = (n, idx) => {
+    const p = rowOf(n);
+    return {
+      no: idx,
+      kind: _rsasKindText(p),
+      version: p.package_version || n.v || '',
+      base: p.base_version || n.base || '',
+      date: p.published_at || n.published_at || '',
+      size: p.file_size_raw || '',
+      file: p.file_name || '',
+      md5: p.md5_hash || '',
+      url: p.download_url || '',
+    };
+  };
+  const chain = [start || '当前版本'];
+  route.forEach((n, i) => chain.push(`第 ${i + 1} 步 ${n.v}（${_rsasKindText(n)} · 适用版本 ${n.base || '不限'}）`));
+  chain.push(`目标 ${latest || '最新版本'}`);
+  return {
+    pathLabel: pathLabel, url: d.url || '', latest: latest, start: start,
+    route: route, routeRows: route.map((n, i) => toRow(n, i + 1)),
+    allRows: nodes.map((n, i) => toRow(n, i + 1)),
+    chain: chain, fetchedAt: _rsasFmtTime(d.fetched_at), summary: d.summary || {},
+  };
+}
+
+function _rsasGuideMarkdown(g){
+  const mdCell = v => String(v == null ? '' : v).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  const table = rows => [
+    '| 序号 | 类型 | 版本号 | 适用版本（基线） | 发布时间 | 大小 | 文件名 | MD5 | 下载路径 |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    ...rows.map(r => '| ' + [r.no, r.kind, r.version, r.base || '不限', r.date, r.size, r.file, r.md5, r.url]
+      .map(mdCell).join(' | ') + ' |'),
+  ].join('\n');
+  const linkBlock = (rows, title) => [
+    '### ' + title,
+    '',
+    '```text',
+    ...rows.filter(r => r.url).map(r => r.url),
+    '```',
+  ].join('\n');
+  const L = [
+    '# RSAS 升级包下载与升级指引',
+    '',
+    `- 产品路径：${g.pathLabel}`,
+    `- 路径地址：${g.url}`,
+    `- 当前版本：${g.start || '未选择'} · 目标版本：${g.latest || '—'}`,
+    `- 升级包总数：${g.summary.total || g.allRows.length}（合集包 ${g.summary.bundle || 0} · 增量包 ${g.summary.incremental || 0}）`,
+    `- 页面拉取时间：${g.fetchedAt}`,
+    '',
+    '## 一、升级路径',
+    '',
+    g.chain.join(' → '),
+    '',
+    '> 适用版本说明：合集包的适用版本为通配基线（如 `V6.0R02F01.45*`），可覆盖该系列下任意旧版本；增量包的适用版本为精确前置版本，必须从上一步版本开始依次升级。',
+    '',
+  ];
+  if (g.routeRows.length) {
+    L.push(`## 二、按升级顺序下载清单（共 ${g.routeRows.length} 步）`, '', table(g.routeRows), '',
+      linkBlock(g.routeRows, '本路线下载路径（按升级顺序，每行一个，可粘贴到下载工具批量下载）'), '',
+      `## 三、当前路径全部升级包清单（按版本顺序，共 ${g.allRows.length} 个）`, '');
+  } else {
+    L.push(`## 二、当前路径全部升级包清单（按版本顺序，共 ${g.allRows.length} 个）`, '');
+  }
+  L.push(table(g.allRows), '', linkBlock(g.allRows, '当前路径全部下载路径（每行一个，可粘贴到下载工具批量下载）'), '',
+    '## 下载与升级步骤', '',
+    '1. 复制上方「下载路径」列表，粘贴到下载工具（如 IDM / 迅雷 / aria2）中批量下载，并按序号保存文件。',
+    '2. 下载完成后核对 MD5 与文件大小，确认文件完整。',
+    '3. 按「序号」顺序依次安装升级包：先安装合集包，再按序安装其后的增量包，不要跳过中间增量包。',
+    '4. 若设备当前版本不在本页历史范围内，或无法找到连续升级路径，可直接下载最新版本合集包升级。',
+    '');
+  return L.join('\n');
+}
+
+function _rsasGuideHtml(g, standalone){
+  const table = rows => `<table class="rsas-guide-tb"><thead><tr>
+    <th>序号</th><th>类型</th><th>版本号</th><th>适用版本（基线）</th><th>发布时间</th>
+    <th>大小</th><th>文件名 / MD5</th><th>下载路径</th>
+  </tr></thead><tbody>${rows.map(r => `<tr>
+    <td>${r.no}</td><td>${escHtml(r.kind)}</td><td class="font-mono">${escHtml(r.version)}</td>
+    <td class="font-mono">${escHtml(r.base || '不限')}</td><td>${escHtml(r.date || '—')}</td>
+    <td>${escHtml(r.size || '—')}</td>
+    <td><div class="rsas-guide-fn">${escHtml(r.file || '—')}</div><div class="rsas-guide-md5">MD5: ${escHtml(r.md5 || '—')}</div></td>
+    <td>${r.url ? `<a href="${escHtml(r.url)}" target="_blank" rel="noopener">${escHtml(r.url)}</a>` : '—'}</td>
+  </tr>`).join('')}</tbody></table>`;
+  const links = (rows, title) => `<h3>${escHtml(title)}</h3><pre class="rsas-guide-links">${escHtml(rows.filter(r => r.url).map(r => r.url).join('\n'))}</pre>`;
+  const body = `
+    <div class="rsas-guide">
+      <h1>RSAS 升级包下载与升级指引</h1>
+      <div class="rsas-guide-meta">
+        <div><b>产品路径：</b>${escHtml(g.pathLabel)}</div>
+        <div><b>路径地址：</b>${escHtml(g.url)}</div>
+        <div><b>当前版本：</b><span class="font-mono">${escHtml(g.start || '未选择')}</span> · <b>目标版本：</b><span class="font-mono">${escHtml(g.latest || '—')}</span></div>
+        <div><b>升级包总数：</b>${g.summary.total || g.allRows.length}（合集包 ${g.summary.bundle || 0} · 增量包 ${g.summary.incremental || 0}） · <b>拉取时间：</b>${escHtml(g.fetchedAt)}</div>
+      </div>
+      <h2>一、升级路径</h2>
+      <div class="rsas-guide-chain">${g.chain.map(x => `<span>${escHtml(x)}</span>`).join('<i>→</i>')}</div>
+      <div class="rsas-guide-note">适用版本说明：合集包的适用版本为通配基线（如 V6.0R02F01.45*），可覆盖该系列下任意旧版本；增量包的适用版本为精确前置版本，必须从上一步版本开始依次升级。</div>
+      ${g.routeRows.length ? `<h2>二、按升级顺序下载清单（共 ${g.routeRows.length} 步）</h2>${table(g.routeRows)}
+      ${links(g.routeRows, '本路线下载路径（按升级顺序，可粘贴到下载工具批量下载）')}
+      <h2>三、当前路径全部升级包清单（按版本顺序，共 ${g.allRows.length} 个）</h2>` : `<h2>二、当前路径全部升级包清单（按版本顺序，共 ${g.allRows.length} 个）</h2>`}
+      ${table(g.allRows)}
+      ${links(g.allRows, '当前路径全部下载路径（每行一个，可粘贴到下载工具批量下载）')}
+      <h2>下载与升级步骤</h2>
+      <ol class="rsas-guide-steps">
+        <li>复制上方「下载路径」列表，粘贴到下载工具（如 IDM / 迅雷 / aria2）中批量下载，并按序号保存文件。</li>
+        <li>下载完成后核对 MD5 与文件大小，确认文件完整。</li>
+        <li>按「序号」顺序依次安装升级包：先安装合集包，再按序安装其后的增量包，不要跳过中间增量包。</li>
+        <li>若设备当前版本不在本页历史范围内，或无法找到连续升级路径，可直接下载最新版本合集包升级。</li>
+      </ol>
+    </div>`;
+  if (!standalone) return body;
+  const style = `body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;color:#1f2937;background:#fff;margin:0;padding:24px;line-height:1.6;font-size:13px}
+h1{font-size:20px;margin:0 0 12px}h2{font-size:15px;margin:22px 0 8px;padding-bottom:6px;border-bottom:1px solid #e5e7eb}h3{font-size:13px;margin:14px 0 6px}
+.rsas-guide-meta{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;font-size:12.5px}
+.rsas-guide-chain{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0}
+.rsas-guide-chain span{background:#eef2ff;border:1px solid #c7d2fe;border-radius:6px;padding:3px 8px;font-size:12px}
+.rsas-guide-chain i{color:#94a3b8;font-style:normal}
+.rsas-guide-note{color:#64748b;font-size:12px;margin:8px 0}
+table{width:100%;border-collapse:collapse;font-size:12px;margin:8px 0}
+th,td{border:1px solid #e2e8f0;padding:5px 7px;text-align:left;vertical-align:top;word-break:break-all;font-size:11.5px}
+th{background:#f1f5f9;white-space:nowrap}
+th:nth-child(-n+6),td:nth-child(-n+6){white-space:nowrap}
+a{color:#4361ee;text-decoration:none}
+.rsas-guide-fn{font-family:Consolas,monospace}.rsas-guide-md5{color:#94a3b8;font-size:11px;font-family:Consolas,monospace}
+.rsas-guide-links{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-all;font-size:11.5px;font-family:Consolas,monospace}
+.rsas-guide-steps{padding-left:20px;font-size:12.5px}`;
+  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>RSAS 升级包下载与升级指引</title><style>${style}</style></head><body>${body}</body></html>`;
+}
+
+function rsasOpenGuide(){
+  if (!_rsas.data || !_rsas.data.packages) { rdToast('请先获取升级包', 'error'); return; }
+  const old = document.getElementById('rsasGuideOverlay');
+  if (old) old.remove();
+  const g = _rsasGuideData();
+  const overlay = document.createElement('div');
+  overlay.id = 'rsasGuideOverlay';
+  overlay.className = 'rd-picker-overlay';
+  overlay.onclick = ev => { if (ev.target === overlay) overlay.remove(); };
+  overlay.innerHTML = `
+    <div class="rd-picker-modal rsas-guide-modal">
+      <div class="rd-picker-hd">
+        <span class="rd-picker-title">📖 RSAS 升级包下载与升级指引</span>
+        <button class="btn btn-xs btn-outline" data-on-click="_removeById" data-args='${_dataArgs('rsasGuideOverlay')}'>✕ 关闭</button>
+      </div>
+      <div class="rd-picker-bd rsas-guide-bd">${_rsasGuideHtml(g, false)}</div>
+      <div class="rd-picker-hd flex items-center gap8">
+        <span class="muted-12">按当前选择路径生成；可复制指引或下载 Markdown / HTML 文件</span>
+        <button class="btn btn-outline btn-sm" data-on-click="rsasCopyGuide">${icon('copy')} 复制指引</button>
+        <button class="btn btn-outline btn-sm" data-on-click="rsasDownloadGuide" data-args='${_dataArgs('md')}'>${icon('download')} 下载 Markdown</button>
+        <button class="btn btn-primary btn-sm" data-on-click="rsasDownloadGuide" data-args='${_dataArgs('html')}'>${icon('download')} 下载 HTML</button>
+      </div>
+    </div>`;
+  document.body.appendChild(overlay);
+}
+
+function rsasCopyGuide(){
+  const g = _rsasGuideData();
+  _rsasCopyText(_rsasGuideMarkdown(g), '升级指引已复制；其中的下载路径可粘贴到下载工具批量下载', 5000);
+}
+
+function rsasDownloadGuide(fmt){
+  const g = _rsasGuideData();
+  const slug = (g.url || 'rsas').split('/').pop().replace(/[^A-Za-z0-9_-]/g, '_') || 'rsas';
+  const isHtml = fmt === 'html';
+  const text = isHtml ? _rsasGuideHtml(g, true) : _rsasGuideMarkdown(g);
+  const blob = new Blob([isHtml ? text : ('\ufeff' + text)],
+    {type: isHtml ? 'text/html;charset=utf-8' : 'text/markdown;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `RSAS升级包下载指引_${slug}.${isHtml ? 'html' : 'md'}`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  rdToast('下载指引已生成', 'success', 2500);
 }
 
 // RSAS 产品路径：优先用发现结果，老产品/手工维护的回退到 package_type.paths

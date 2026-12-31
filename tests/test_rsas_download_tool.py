@@ -134,12 +134,12 @@ def test_rsas_tool_entry_and_picker_share_modal_shell():
     assert '_RSAS_WHITELIST' in picker
 
 
-def test_rsas_download_ui_marks_kinds_and_offers_batch_actions():
+def test_rsas_download_ui_marks_kinds_and_copies_links():
     rsas = _section('async function toolRsasDownloadOpen', 'function rsasSelectPathByUrl')
     for needle in (
         '合集包', '增量包', '全量包', '未标注',
         'rsasKindChips', 'rsasToggleAll', 'rsasCopySelectedLinks',
-        'rsasExportCsv', 'rsasBatchDownload', 'rsasCopyLink',
+        'rsasExportCsv', 'rsasOpenGuide', 'rsasCopyLink',
         'rsasSelectPathByUrl',
     ):
         assert needle in rsas
@@ -147,11 +147,15 @@ def test_rsas_download_ui_marks_kinds_and_offers_batch_actions():
     rows = _section('function rsasRenderRows', 'function rsasUpdateSelUI')
     assert 'rsas-kind' in rows
     assert 'download_url' in rows and '下载' in rows
-    # 批量下载顺序触发并提示允许多文件下载
-    batch = _section('async function _rsasDownloadSequential', '// RSAS 产品路径')
-    assert 'list[i]' in batch and 'setTimeout' in batch
-    assert '允许下载多个文件' in batch
-    assert 'rsasBatchDownload' in batch and 'rsasDownloadRoute' in batch
+    # 界面不再提供浏览器批量下载按钮/函数
+    for legacy in ('rsasBatchDownload', 'rsasDownloadRoute', '_rsasDownloadSequential',
+                   'rsasBatchBtn', 'rsasRouteDlBtn', '批量下载已选', '批量下载本路线'):
+        assert legacy not in TOOLS
+    # 复制链接时提示用下载工具批量下载
+    copy_section = _section('function rsasCopySelectedLinks', 'function rsasExportCsv')
+    assert '下载工具' in copy_section
+    route_copy = _section('function rsasCopyRouteLinks', '// ── 升级包下载指引')
+    assert '按升级顺序排列' in route_copy and '下载工具' in route_copy
 
 
 def test_rsas_picker_only_shows_system_and_web_plugin_paths():
@@ -167,17 +171,33 @@ def test_rsas_roadmap_ui_present():
     rsas = _section('async function toolRsasDownloadOpen', 'function rsasSelectPathByUrl')
     for needle in (
         '升级路线图', 'rsasSwitchView', 'rsasRenderRoadmap',
-        'rsasRenderRoute', '_rsasPlanRoute', 'rsasDownloadRoute',
-        'rsasCopyRouteLinks', 'rsasRouteStart', 'rsasTimeline',
+        'rsasRenderRoute', '_rsasPlanRoute',
+        'rsasCopyRouteLinks', 'rsasOpenGuide', 'rsasRouteStart', 'rsasTimeline',
         'rsasRail', 'rsas-detail', '版本演进主线', 'rsas-hist-scroll',
         'rsasUseAsStart', 'rsasSelectStop', 'rsasToggleRun',
         'rsasToggleSpur', 'rsasToggleYear', 'rsasToggleAllYears',
         '_rsasShortV', '_rsasGroups', '_rsasRouteSegments',
+        '复制本路线链接后，粘贴到下载工具',
     ):
         assert needle in rsas
     # 旧版「平铺卡片时间线 + 纵向步骤列表」样式不应再出现
     for legacy in ('rsas-ms-card', 'rsas-timeline', 'rsas-steps', 'rsas-step-no'):
         assert legacy not in rsas
+
+
+def test_rsas_guide_lists_order_urls_and_applicable_versions():
+    guide = _section('// ── 升级包下载指引', '// RSAS 产品路径')
+    for needle in (
+        '_rsasGuideData', '_rsasGuideMarkdown', '_rsasGuideHtml',
+        'rsasOpenGuide', 'rsasCopyGuide', 'rsasDownloadGuide',
+        '升级路径', '按升级顺序下载清单', '全部升级包清单',
+        '适用版本（基线）', '下载路径', '下载与升级步骤',
+        'MD5', '下载工具', '目标版本', '当前版本',
+    ):
+        assert needle in guide
+    # 指引弹层提供复制 / Markdown / HTML 三种导出
+    assert 'rsasCopyGuide' in guide and 'rsasDownloadGuide' in guide
+    assert '下载 Markdown' in guide and '下载 HTML' in guide
 
 
 # ── 5. 后端路由注册 & RSAS 路径白名单 ─────────────────────────

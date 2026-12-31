@@ -2351,3 +2351,25 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
   .rsas-plan-desc{display:none}
   .rsas-plan-pick select{min-width:0;flex:1 1 100%}
 }
+
+/* 升级包下载指引弹层 */
+.rsas-guide-modal{width:1180px}
+.rsas-guide-bd{padding:14px 20px}
+.rsas-guide h1{font-size:18px;margin:0 0 10px;color:var(--text)}
+.rsas-guide h2{font-size:14px;margin:18px 0 8px;padding-bottom:5px;border-bottom:1px solid var(--border);color:var(--text)}
+.rsas-guide h3{font-size:12.5px;margin:12px 0 6px;color:var(--text)}
+.rsas-guide-meta{background:var(--gray-bg);border:1px solid var(--border);border-radius:8px;padding:9px 12px;font-size:12px;color:var(--text);line-height:1.8}
+.rsas-guide-chain{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0}
+.rsas-guide-chain span{background:var(--primary-light);border:1px solid var(--border);border-radius:6px;padding:3px 8px;font-size:11.5px;color:var(--text)}
+.rsas-guide-chain i{color:var(--muted);font-style:normal}
+.rsas-guide-note{font-size:12px;color:var(--muted);margin:6px 0}
+.rsas-guide-tb{width:100%;border-collapse:collapse;font-size:11.5px}
+.rsas-guide-tb th,.rsas-guide-tb td{border:1px solid var(--border);padding:5px 7px;text-align:left;vertical-align:top;word-break:break-all}
+.rsas-guide-tb th{background:var(--gray-bg);white-space:nowrap;color:var(--text)}
+.rsas-guide-tb th:nth-child(-n+6),.rsas-guide-tb td:nth-child(-n+6){white-space:nowrap}
+.rsas-guide-tb td:nth-child(7){min-width:190px}
+.rsas-guide-tb a{color:var(--primary);text-decoration:none}
+.rsas-guide-fn{font-family:'SF Mono','Consolas',monospace}
+.rsas-guide-md5{font-size:11px;color:var(--muted);font-family:'SF Mono','Consolas',monospace}
+.rsas-guide-links{background:var(--gray-bg);border:1px solid var(--border);border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-all;font-size:11.5px;font-family:'SF Mono','Consolas',monospace;color:var(--text)}
+.rsas-guide-steps{padding-left:20px;font-size:12.5px;color:var(--text);line-height:1.8}
