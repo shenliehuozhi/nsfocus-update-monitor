@@ -22,23 +22,57 @@ _BASE_VER_RE = re.compile(r'支持(?:的)?[^，。；\n]{0,28}?版本(?:为|是)
 _PKG_TYPE_RE = re.compile(r'本升级包为([^，,。\s]+)')
 _DOWNLOAD_ID_RE = re.compile(r'/downloads(?:Vm)?/id/(\d+)')
 _PUBLISHED_RE = re.compile(r'^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})')
+# 早期（2013~2014）RSAS 插件升级包只写「新增插件 N 个。其中...」，不带「增量升级包」字样
+_LEGACY_INCREMENTAL_RE = re.compile(r'新增(?:0day)?(?:插件|漏洞|微软插件|windows插件|www插件|紧急)|增加.{0,12}插件')
+_NOTES_RE = re.compile(r'^注意事项[：:]|^注意[：:]')
 
 
-def classify_kind(description: str) -> str:
-    """按升级说明识别包类型。
+def classify_kind_detail(description: str) -> tuple:
+    """按升级说明识别包类型，返回 (kind, is_inferred)。
 
     RSAS 页面文案里 合集包 会明确写「合集升级包 / 合集包 / 该升级包是个合集升级包」，
     增量包写「增量升级包」，配置核查模板类写「全量包」。合集优先于增量，
-    避免个别描述同时出现两种词时误判为增量包。
+    避免个别描述同时出现两种词时误判为增量包。早期历史包没有显式类型词，
+    但描述为「新增插件 N 个...」时按增量包推断，并标记 is_inferred=True。
     """
     text = description or ''
     if '合集' in text:
-        return 'bundle'
+        return 'bundle', False
     if '增量' in text:
-        return 'incremental'
+        return 'incremental', False
     if '全量包' in text:
-        return 'full'
-    return 'other'
+        return 'full', False
+    if _LEGACY_INCREMENTAL_RE.search(text):
+        return 'incremental', True
+    return 'other', False
+
+
+def classify_kind(description: str) -> str:
+    """按升级说明识别包类型（兼容旧签名）。"""
+    return classify_kind_detail(description)[0]
+
+
+def clean_description(description: str, limit: int = 160) -> str:
+    """清洗升级包描述：去掉表头套话与「注意事项」，压缩为便于表格展示的纯文本。
+
+    表头「本升级包为系统插件升级包，支持的系统插件版本为...，版本变更为...」
+    与列表中的类型 / 适用版本（基线）/ 版本号列重复，去掉后只保留实际变更内容
+    （新增漏洞、新增插件数量、合集覆盖范围等）。
+    """
+    lines = []
+    for line in (description or '').splitlines():
+        s = ' '.join(line.split())
+        if not s:
+            continue
+        if _NOTES_RE.match(s):
+            break
+        lines.append(s)
+    if lines and lines[0].startswith('本升级包为') and '升级包为' in lines[0]:
+        lines = lines[1:]
+    text = ' '.join(lines).strip()
+    if limit and len(text) > limit:
+        return text[:limit].rstrip() + '…'
+    return text
 
 
 def extract_base_version(description: str) -> str:
@@ -73,15 +107,20 @@ def extract_download_id(download_url: str) -> str:
     return m.group(1) if m else ''
 
 
-def normalize_package(raw: dict, page_url: str = '') -> dict:
-    """把 parse_rule_packages_from_html 返回的单条数据补齐类型/基线/绝对链接。"""
+def normalize_package(raw: dict, page_url: str = '', path_type: str = '') -> dict:
+    """把 parse_rule_packages_from_html 返回的单条数据补齐类型/基线/绝对链接/描述。
+
+    path_type 为当前选择的产品路径叶子（系统插件升级包 / Web插件升级包）；
+    当历史包描述未写明「本升级包为XXX」时，用所选路径补全 package_type。
+    """
     desc = raw.get('description_raw') or ''
-    kind = classify_kind(desc)
+    kind, kind_inferred = classify_kind_detail(desc)
     dl = normalize_download_url(raw.get('download_url') or '', page_url or raw.get('page_url') or '')
     published = (raw.get('published_at') or '').strip()
     m = _PUBLISHED_RE.match(published)
     if m:
         published = f'{m.group(1)} {m.group(2)}'
+    path_type = (path_type or '').strip()
     return {
         'package_version': (raw.get('package_version') or '').strip(),
         'file_name': (raw.get('file_name') or '').strip(),
@@ -90,10 +129,14 @@ def normalize_package(raw: dict, page_url: str = '') -> dict:
         'published_at': published,
         'kind': kind,
         'kind_label': KIND_LABELS.get(kind, '未标注'),
+        'kind_inferred': kind_inferred,
         'base_version': extract_base_version(desc),
-        'package_type': extract_package_type(desc),
+        'path_type': path_type,
+        'package_type': extract_package_type(desc) or path_type,
         'download_url': dl,
         'download_id': extract_download_id(dl),
+        'description': clean_description(desc, limit=2000),
+        'description_short': clean_description(desc, limit=150),
         'description_raw': desc,
     }
 
@@ -146,11 +189,17 @@ def _roadmap_node(p: dict) -> dict:
     return {
         'v': p.get('package_version') or '',
         'kind': p.get('kind') or 'other',
+        'kind_label': p.get('kind_label') or '',
+        'kind_inferred': bool(p.get('kind_inferred')),
         'base': p.get('base_version') or '',
         'published_at': p.get('published_at') or '',
         'file_size': p.get('file_size_raw') or '',
         'file_name': p.get('file_name') or '',
         'download_url': p.get('download_url') or '',
+        'package_type': p.get('package_type') or '',
+        'path_type': p.get('path_type') or '',
+        'description': p.get('description') or '',
+        'description_short': p.get('description_short') or '',
     }
 
 

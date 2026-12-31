@@ -2101,7 +2101,7 @@ function _rsasFiltered(){
   d.packages.forEach((p, idx) => {
     if (_rsas.filter !== 'all' && (p.kind || 'other') !== _rsas.filter) return;
     if (kw) {
-      const hay = [p.package_version, p.file_name, p.base_version, p.kind_label, p.package_type].join(' ').toLowerCase();
+      const hay = [p.package_version, p.file_name, p.base_version, p.kind_label, p.package_type, p.description_short || p.description_raw].join(' ').toLowerCase();
       if (hay.indexOf(kw) < 0) return;
     }
     out.push({p, idx});
@@ -2123,10 +2123,12 @@ function rsasRenderRows(){
     const checked = _rsas.sel.has(idx);
     const dl = p.download_url || '';
     const linkShort = dl ? dl.replace(/^https?:\/\/[^/]+/, '') : '—';
-    const descTip = escHtml((p.description_raw || p.file_name || '').replace(/\s+/g, ' ').slice(0, 160));
+    const descTip = escHtml((p.description || p.description_short || p.description_raw || p.file_name || '').replace(/\s+/g, ' ').slice(0, 240));
+    const rowType = (_rsas.data && _rsas.data.path_type) || p.path_type || p.package_type || '';
+    const kindTip = p.kind_inferred ? '按升级包描述推断为增量包' : '';
     return `<tr class="${checked ? 'rsas-row-sel' : ''}" data-idx="${idx}">
       <td><input type="checkbox" class="rsas-cb" data-idx="${idx}" ${checked ? 'checked' : ''} data-on-change="rsasToggleSel" data-args='${_dataArgs(idx, '$checked')}'></td>
-      <td><span class="rsas-kind ${km.cls}">${escHtml(p.kind_label || km.label)}</span></td>
+      <td><span class="rsas-kind ${km.cls}"${kindTip ? ` data-tip="${escHtml(kindTip)}"` : ''}>${escHtml(p.kind_label || km.label)}</span>${rowType ? `<div class="rsas-md5">${escHtml(rowType)}</div>` : ''}</td>
       <td class="font-mono fs12">${escHtml(p.package_version || '—')}</td>
       <td class="font-mono fs12 muted-12">${escHtml(p.base_version || '—')}</td>
       <td><div class="rsas-fn" data-tip="${descTip}">${escHtml(p.file_name)}</div><div class="rsas-md5">MD5: ${escHtml(p.md5_hash || '—')}</div></td>
@@ -2249,9 +2251,19 @@ function rsasCopyRouteLinks(){
     7000);
 }
 
-// ── 升级包下载指引：按当前路径生成顺序 / 适用版本 / 下载路径清单 ──
+// ── 升级包下载指引：按当前路径生成顺序 / 类型 / 描述 / 适用版本 / 下载路径清单 ──
 function _rsasKindText(n){
   return (n && (n.kind_label || (_RSAS_KIND_META[n.kind] || {}).label)) || '未标注';
+}
+
+// 当前选择的产品路径类型（系统插件升级包 / Web插件升级包），用于补全包类型
+function _rsasPathType(d){
+  const data = d || _rsas.data || {};
+  const direct = data.path_type || (data.types && data.types[0]) || '';
+  if (direct) return direct;
+  const chain = _rsas.chain || (data.chains && data.chains[0]) || '';
+  const leaf = chain.split('›').pop().trim();
+  return _RSAS_PATH_LABEL_RE.test(leaf) ? leaf : '';
 }
 
 function _rsasGuideData(){
@@ -2259,6 +2271,7 @@ function _rsasGuideData(){
   const road = d.roadmap || {};
   const nodes = road.nodes || [];
   const pathLabel = _rsas.chain || (d.chains && d.chains[0]) || d.path || d.url || '';
+  const pathType = _rsasPathType(d);
   const latest = road.latest || (nodes.length ? nodes[nodes.length - 1].v : '');
   const start = (_rsas.routeStart && _rsasNodeByVersion(_rsas.routeStart))
     ? _rsas.routeStart : (nodes.length ? _rsasDefaultStart(nodes) : '');
@@ -2266,9 +2279,21 @@ function _rsasGuideData(){
   const rowOf = n => _rsasPkgByVersion(n.v) || n;
   const toRow = (n, idx) => {
     const p = rowOf(n);
+    const kind = _rsasKindText(p);
+    const ptype = pathType || p.path_type || p.package_type;
+    const kindText = kind && kind !== '未标注'
+      ? (ptype ? `${ptype} · ${kind}` : kind)
+      : (ptype || '未标注');
+    const desc = (p.description_short || p.description || p.description_raw || '')
+      .replace(/\s+/g, ' ').trim().slice(0, 150);
+    const descFull = (p.description || p.description_raw || '').replace(/\s+/g, ' ').trim();
     return {
       no: idx,
-      kind: _rsasKindText(p),
+      kind: kindText,
+      kindShort: kind,
+      inferred: !!(p.kind_inferred || n.kind_inferred),
+      desc: desc,
+      descFull: descFull,
       version: p.package_version || n.v || '',
       base: p.base_version || n.base || '',
       date: p.published_at || n.published_at || '',
@@ -2282,9 +2307,10 @@ function _rsasGuideData(){
   route.forEach((n, i) => chain.push(`第 ${i + 1} 步 ${n.v}（${_rsasKindText(n)} · 适用版本 ${n.base || '不限'}）`));
   chain.push(`目标 ${latest || '最新版本'}`);
   return {
-    pathLabel: pathLabel, url: d.url || '', latest: latest, start: start,
+    pathLabel: pathLabel, pathType: pathType, url: d.url || '', latest: latest, start: start,
     route: route, routeRows: route.map((n, i) => toRow(n, i + 1)),
     allRows: nodes.map((n, i) => toRow(n, i + 1)),
+    hasInferred: nodes.some(n => !!(rowOf(n).kind_inferred || n.kind_inferred)),
     chain: chain, fetchedAt: _rsasFmtTime(d.fetched_at), summary: d.summary || {},
   };
 }
@@ -2292,9 +2318,9 @@ function _rsasGuideData(){
 function _rsasGuideMarkdown(g){
   const mdCell = v => String(v == null ? '' : v).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
   const table = rows => [
-    '| 序号 | 类型 | 版本号 | 适用版本（基线） | 发布时间 | 大小 | 文件名 | MD5 | 下载路径 |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
-    ...rows.map(r => '| ' + [r.no, r.kind, r.version, r.base || '不限', r.date, r.size, r.file, r.md5, r.url]
+    '| 序号 | 类型 | 升级包描述 | 版本号 | 适用版本（基线） | 发布时间 | 大小 | 文件名 | MD5 | 下载路径 |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    ...rows.map(r => '| ' + [r.no, r.kind, r.desc || '—', r.version, r.base || '不限', r.date, r.size, r.file, r.md5, r.url]
       .map(mdCell).join(' | ') + ' |'),
   ].join('\n');
   const linkBlock = (rows, title) => [
@@ -2318,6 +2344,8 @@ function _rsasGuideMarkdown(g){
     g.chain.join(' → '),
     '',
     '> 适用版本说明：合集包的适用版本为通配基线（如 `V6.0R02F01.45*`），可覆盖该系列下任意旧版本；增量包的适用版本为精确前置版本，必须从上一步版本开始依次升级。',
+    `> 类型说明：类型按当前产品路径「${g.pathType || '所选路径'}」补全；升级包描述取自升级站点原始说明（已去除表头套话与注意事项）。`,
+    ...(g.hasInferred ? ['> 早期历史包描述未显式标注「增量升级包」，按「新增插件 / 新增漏洞」说明推断为增量包，可按版本号顺序依次升级。'] : []),
     '',
   ];
   if (g.routeRows.length) {
@@ -2338,11 +2366,18 @@ function _rsasGuideMarkdown(g){
 }
 
 function _rsasGuideHtml(g, standalone){
+  const descCell = r => {
+    const short = escHtml(r.desc || '—');
+    const full = escHtml(r.descFull || '');
+    return `<div class="rsas-guide-desc">${short}${full.length > short.length + 4
+      ? `<details><summary>完整描述</summary><div class="rsas-guide-desc-full">${full}</div></details>` : ''}</div>`;
+  };
   const table = rows => `<table class="rsas-guide-tb"><thead><tr>
-    <th>序号</th><th>类型</th><th>版本号</th><th>适用版本（基线）</th><th>发布时间</th>
+    <th>序号</th><th>类型</th><th>升级包描述</th><th>版本号</th><th>适用版本（基线）</th><th>发布时间</th>
     <th>大小</th><th>文件名 / MD5</th><th>下载路径</th>
   </tr></thead><tbody>${rows.map(r => `<tr>
-    <td>${r.no}</td><td>${escHtml(r.kind)}</td><td class="font-mono">${escHtml(r.version)}</td>
+    <td>${r.no}</td><td>${escHtml(r.kind)}${r.inferred ? '<span class="rsas-guide-inferred">（推断）</span>' : ''}</td>
+    <td>${descCell(r)}</td><td class="font-mono">${escHtml(r.version)}</td>
     <td class="font-mono">${escHtml(r.base || '不限')}</td><td>${escHtml(r.date || '—')}</td>
     <td>${escHtml(r.size || '—')}</td>
     <td><div class="rsas-guide-fn">${escHtml(r.file || '—')}</div><div class="rsas-guide-md5">MD5: ${escHtml(r.md5 || '—')}</div></td>
@@ -2361,6 +2396,7 @@ function _rsasGuideHtml(g, standalone){
       <h2>一、升级路径</h2>
       <div class="rsas-guide-chain">${g.chain.map(x => `<span>${escHtml(x)}</span>`).join('<i>→</i>')}</div>
       <div class="rsas-guide-note">适用版本说明：合集包的适用版本为通配基线（如 V6.0R02F01.45*），可覆盖该系列下任意旧版本；增量包的适用版本为精确前置版本，必须从上一步版本开始依次升级。</div>
+      <div class="rsas-guide-note">类型说明：按当前产品路径「${escHtml(g.pathType || '所选路径')}」补全包类型；升级包描述取自升级站点原始说明（已去除表头套话与注意事项）。${g.hasInferred ? '早期历史包描述未显式标注「增量升级包」，按「新增插件 / 新增漏洞」说明推断为增量包，可按版本号顺序依次升级。' : ''}</div>
       ${g.routeRows.length ? `<h2>二、按升级顺序下载清单（共 ${g.routeRows.length} 步）</h2>${table(g.routeRows)}
       ${links(g.routeRows, '本路线下载路径（按升级顺序，可粘贴到下载工具批量下载）')}
       <h2>三、当前路径全部升级包清单（按版本顺序，共 ${g.allRows.length} 个）</h2>` : `<h2>二、当前路径全部升级包清单（按版本顺序，共 ${g.allRows.length} 个）</h2>`}
@@ -2385,7 +2421,15 @@ h1{font-size:20px;margin:0 0 12px}h2{font-size:15px;margin:22px 0 8px;padding-bo
 table{width:100%;border-collapse:collapse;font-size:12px;margin:8px 0}
 th,td{border:1px solid #e2e8f0;padding:5px 7px;text-align:left;vertical-align:top;word-break:break-all;font-size:11.5px}
 th{background:#f1f5f9;white-space:nowrap}
-th:nth-child(-n+6),td:nth-child(-n+6){white-space:nowrap}
+th:nth-child(1),td:nth-child(1),th:nth-child(2),td:nth-child(2),
+th:nth-child(4),td:nth-child(4),th:nth-child(5),td:nth-child(5),
+th:nth-child(6),td:nth-child(6),th:nth-child(7),td:nth-child(7){white-space:nowrap}
+td:nth-child(3){min-width:220px;max-width:340px;white-space:normal}
+.rsas-guide-desc{line-height:1.55}
+.rsas-guide-inferred{color:#94a3b8;font-size:10.5px}
+.rsas-guide-desc details{margin-top:4px}
+.rsas-guide-desc summary{cursor:pointer;color:#4361ee;font-size:11px}
+.rsas-guide-desc-full{margin-top:4px;padding:6px 8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;white-space:pre-wrap}
 a{color:#4361ee;text-decoration:none}
 .rsas-guide-fn{font-family:Consolas,monospace}.rsas-guide-md5{color:#94a3b8;font-size:11px;font-family:Consolas,monospace}
 .rsas-guide-links{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-all;font-size:11.5px;font-family:Consolas,monospace}

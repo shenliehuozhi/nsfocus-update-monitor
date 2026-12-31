@@ -7,8 +7,10 @@
       类型（合集包 / 增量包 / 全量包 / 未标注）、适用基线、大小、发布时间、MD5、
       绝对下载地址，以及按基线依赖生成的升级路线图 roadmap。
 
-下载链接是升级站点公开的附件地址（/update/downloads/id/<id>），前端直接
-批量触发浏览器下载，后端不做代理转发，避免服务器重复消耗下载带宽。
+下载链接是升级站点公开的附件地址（/update/downloads/id/<id>），由用户复制到
+下载工具（IDM / 迅雷 / aria2 等）批量下载，后端不做代理转发，避免服务器重复
+消耗下载带宽。每条包同时按所选产品路径补全 package_type、按描述推断早期增量包
+类型，并返回清洗后的升级包描述（description / description_short）。
 """
 
 import json
@@ -197,7 +199,8 @@ def rsas_packages():
         logger.error(f'rsas packages parse failed path={path}: {e}')
         return jsonify({'code': 502, 'message': f'解析升级包页面失败: {e}'}), 502
 
-    packages = [normalize_package(p, full_url) for p in raw_packages]
+    path_type = info['types'][0] if info.get('types') else ''
+    packages = [normalize_package(p, full_url, path_type) for p in raw_packages]
     packages = dedupe_packages(packages)
     # 最新发布的排在最前；同发布时间按版本号倒序
     packages.sort(
@@ -211,6 +214,7 @@ def rsas_packages():
         'products': info['products'],
         'chains': [' › '.join(c) for c in info['chains']],
         'types': info['types'],
+        'path_type': path_type,
         'fetched_at': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
         'cache': 'miss',
         'summary': summarize_packages(packages),

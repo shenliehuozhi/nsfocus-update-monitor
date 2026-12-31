@@ -14,6 +14,8 @@ from src.core.rsas_packages import (
     base_matches,
     build_roadmap,
     classify_kind,
+    classify_kind_detail,
+    clean_description,
     dedupe_packages,
     extract_base_version,
     extract_download_id,
@@ -45,6 +47,26 @@ def test_classify_kind_distinguishes_bundle_incremental_full_other():
     assert classify_kind('') == 'other'
     # 同时出现时合集优先（合集包覆盖范围内的增量描述不应误判为增量包）
     assert classify_kind('合集升级包，包含增量升级包所需内容') == 'bundle'
+    # 早期历史包描述只写「新增插件 N 个...」，按增量包推断并标记
+    assert classify_kind_detail('新增插件700个。其中微软 116个，其他584个。') == ('incremental', True)
+    assert classify_kind_detail('新增插件1个：ELASTICSEARCH远程代码执行漏洞(CVE-2014-3120)【原理扫描】') == ('incremental', True)
+    assert classify_kind_detail('升级包为增量升级包') == ('incremental', False)
+    assert classify_kind_detail('本升级包为系统升级包，基于安装的系统版本为V6.0R04F04') == ('other', False)
+
+
+def test_clean_description_removes_header_and_notes():
+    desc = (
+        '本升级包为系统插件升级包，支持的系统插件版本为V6.0R02F01.4717。'
+        '升级包为增量升级包，升级后系统版本不变，系统插件版本变更为V6.0R02F01.4718。\n'
+        '金蝶云星空 SubmitTask 反序列化远程代码执行漏洞【原理扫描】\n'
+        'MongoDB Ops Manager密码重置漏洞（CVE-2026-155101）【原理扫描】\n'
+        '注意事项：\n1. 本升级包升级完成后自动重启引擎生效。'
+    )
+    out = clean_description(desc)
+    assert '本升级包为' not in out and '注意事项' not in out
+    assert '金蝶云星空' in out and 'CVE-2026-155101' in out
+    assert clean_description('新增插件700个。其中微软 116个，其他584个。') == '新增插件700个。其中微软 116个，其他584个。'
+    assert len(clean_description('新增插件1个。' + '漏洞描述' * 80, limit=50)) <= 51
 
 
 def test_extract_base_version_and_package_type():
@@ -89,6 +111,17 @@ def test_normalize_package_and_summary():
     assert p['download_url'] == 'https://update.nsfocus.com/update/downloads/id/123456'
     assert p['download_id'] == '123456'
     assert p['published_at'] == '2026-01-02 03:04:05'
+
+    # 按所选产品路径补全包类型 + 清洗描述 + 早期增量包标记
+    legacy = normalize_package(
+        {'file_name': 'rsas-vulsys-6.0.0.1.dat', 'package_version': '6.0.0.1',
+         'description_raw': '新增插件700个。其中微软 116个，其他584个。'},
+        'https://update.nsfocus.com/update/listRsasDetail/v/vulsys', '系统插件升级包',
+    )
+    assert legacy['kind'] == 'incremental' and legacy['kind_inferred'] is True
+    assert legacy['path_type'] == '系统插件升级包' and legacy['package_type'] == '系统插件升级包'
+    assert legacy['description'] == '新增插件700个。其中微软 116个，其他584个。'
+    assert legacy['description_short'] == legacy['description']
 
     # 重复（同文件 + 同链接）去重、缺文件名丢弃
     dup = dedupe_packages([p, dict(p), {'file_name': '', 'download_url': 'x'}])
@@ -193,8 +226,11 @@ def test_rsas_guide_lists_order_urls_and_applicable_versions():
         '升级路径', '按升级顺序下载清单', '全部升级包清单',
         '适用版本（基线）', '下载路径', '下载与升级步骤',
         'MD5', '下载工具', '目标版本', '当前版本',
+        '升级包描述', '_rsasPathType', 'path_type', 'description_short', '（推断）',
     ):
         assert needle in guide
+    assert '| 序号 | 类型 | 升级包描述 | 版本号 |' in guide
+    assert '<th>序号</th><th>类型</th><th>升级包描述</th>' in guide
     # 指引弹层提供复制 / Markdown / HTML 三种导出
     assert 'rsasCopyGuide' in guide and 'rsasDownloadGuide' in guide
     assert '下载 Markdown' in guide and '下载 HTML' in guide
