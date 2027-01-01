@@ -2249,6 +2249,18 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .pp-branch-hd.cp-opt:hover .cp-pick,.cp-all-row:hover .cp-pick{background:var(--card);border-color:var(--primary);color:var(--primary)}
 .pp-branch-hd.cp-opt.is-sel .cp-pick,.cp-all-row.is-sel .cp-pick{background:var(--primary);border-color:var(--primary);color:#fff}
 .pp-branch-hd.cp-opt .cp-pick .ico,.cp-all-row .cp-pick .ico{width:11px;height:11px;color:currentColor}
+/* 订阅路径树：强化层级缩进、引导线与分支/叶子区分，避免不同层级视觉混淆 */
+.cp-tree .pp-bsub{margin-left:16px;padding-left:22px;border-left:2px solid var(--primary-light);gap:6px}
+.cp-tree .pp-branch-hd.cp-opt{position:relative;background:var(--gray-bg);border:1px solid var(--border);border-left:3px solid var(--primary-light);padding:4px 8px 4px 6px;font-weight:600}
+.cp-tree .pp-branch-hd.cp-opt.lv1{border-left-color:var(--primary)}
+.cp-tree .pp-branch-hd.cp-opt.lv2{background:var(--card);border-left-color:var(--primary-light)}
+.cp-tree .pp-branch-hd.cp-opt:hover,.cp-tree .pp-branch-hd.cp-opt:focus-visible{background:var(--primary-fade);border-color:var(--primary-light);border-left-color:var(--primary)}
+.cp-tree .pp-row.cp-opt{position:relative;background:var(--card)}
+.cp-tree .pp-bsub > .pp-row.cp-opt::before,.cp-tree .pp-bsub > .pp-branch > .pp-branch-hd.cp-opt::before{content:'';position:absolute;left:-22px;top:50%;width:20px;border-top:1px solid var(--primary-light)}
+.cp-lvl{flex:0 0 auto;font-size:10px;font-weight:600;color:var(--primary);background:var(--primary-light);border-radius:5px;padding:1px 5px;line-height:15px;white-space:nowrap}
+.cp-shell-tag{display:flex;align-items:center;gap:8px;margin:9px 0 5px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.02em}
+.cp-shell-tag::after{content:'';flex:1;height:1px;background:var(--border)}
+.cp-shell-tag:first-child{margin-top:2px}
 .cp-opt[data-conflict="1"]{animation:chainConflict .4s ease-out;border-color:var(--danger)!important;background:var(--danger-light)!important}
 .cp-sel-item{border:1px solid var(--border);border-radius:10px;background:var(--card);padding:7px 9px;display:flex;flex-direction:column;gap:3px}
 .cp-sel-top{display:flex;align-items:center;gap:5px;min-width:0}

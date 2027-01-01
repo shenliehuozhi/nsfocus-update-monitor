@@ -33,6 +33,7 @@ def test_chain_picker_reuses_shared_modal_shell_and_tree():
         'pp-bsub', 'pp-row', 'pp-ico', 'pp-url', 'pp-chain-right', 'pp-chain-sel', 'pp-chain-ft',
         'cp-pick', 'cp-branch-arrow', 'cp-all-row', 'data-cp-chain=', 'data-cp-kind="leaf"', 'data-cp-kind="subtree"',
         'data-cp-search=', 'data-cp-bkey=', '_cpCleanSegs', '_cpBuildProductTree', '_cpNodeHtml',
+        '_cpShellLabel', 'cp-shell-tag', 'cp-lvl', 'cp-depth', 'data-cp-depth=',
         '_cpApplyFilter', '_cpApplyExpand', '_cpApplyBranches', '_cpRevealSelected', '_cpToggleBranch', '_cpPick', '_cpSyncSelection',
         'renderChainSelList', 'confirmChainSelection', 'removeChainCond',
     ):
@@ -79,5 +80,26 @@ def test_chain_picker_styles_reuse_pp_visuals():
         '.pp-row.cp-opt.is-sel{border-color:var(--primary);background:var(--primary-light)}',
         '.cp-pick-sel{display:none}',
         '.cp-opt.is-sel .cp-pick-sel{display:inline}',
+        '.cp-tree .pp-bsub{margin-left:16px;padding-left:22px;border-left:2px solid var(--primary-light);gap:6px}',
+        '.cp-tree .pp-branch-hd.cp-opt{position:relative;background:var(--gray-bg)',
+        '.cp-lvl{',
+        '.cp-shell-tag{',
     ):
         assert needle in CSS, needle
+
+
+def test_chain_picker_hierarchy_guides_and_shell_dividers():
+    for needle in (
+        "const lvText = depth === 0 ? '一级' : depth === 1 ? '二级' : '三级';",
+        '<span class="cp-lvl">${lvText}</span>',
+        'class="pp-branch cp-depth${depth}"',
+        'class="pp-row cp-opt cp-depth${depth}',
+        'data-cp-depth="${depth}"',
+        "shell: String(chain[1] || '')",
+        'const shellLabel = _cpShellLabel(shell, prodName);',
+        '<div class="cp-shell-tag" data-cp-shell="${escHtml(shell)}">',
+        "if (s.indexOf('信息技术应用创新') >= 0) return '信息技术应用创新系列';",
+        "return rest || '标准升级包列表';",
+        "grp.querySelectorAll('.cp-shell-tag').forEach(tag =>",
+    ):
+        assert needle in CHAIN, needle

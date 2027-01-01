@@ -14,6 +14,20 @@ function _cpRawTag(raw){
   return t.length <= 24 ? t : '';
 }
 
+// 原始 chain[1] 列表壳层 → 分组分隔标签，用于把「标准升级包列表」与「信息技术应用创新列表」明显分开
+function _cpShellLabel(shell, productName){
+  const s = String(shell || '').trim();
+  if (!s) return '';
+  if (s.indexOf('信息技术应用创新') >= 0) return '信息技术应用创新系列';
+  let rest = s;
+  const prod = String(productName || '').trim();
+  const bare = prod.replace(/[（(][^）)]*[）)]/g, '').replace(/列表$/, '').trim();
+  if (prod && rest.indexOf(prod) >= 0) rest = rest.replace(prod, ' ');
+  else if (bare && rest.indexOf(bare) >= 0) rest = rest.replace(bare, ' ');
+  rest = _cpTrim(rest.replace(/(?:升级包)?列表$/, ''));
+  return rest || '标准升级包列表';
+}
+
 // 原始 chain → 可读层级标签：去掉产品名段与「xxx列表」壳层段，
 // 同时记录 origLen（原 chain 前缀长度），选中时仍取原始 chain 前缀。
 function _cpCleanSegs(chain, productName){
@@ -87,6 +101,7 @@ function _cpBuildProductTree(paths, prodName){
         child = {
           key: key, label: seg.label, raw: seg.raw, tag: seg.tag || '',
           chain: origPrefix, children: new Map(), isPath: false, pathCount: 0, url: '',
+          shell: String(chain[1] || ''),
         };
         node.children.set(key, child);
       }
@@ -138,7 +153,7 @@ function _cpNodeHtml(node, depth, productName, selectedSet, plain, parentLabels)
     const urlHtml = node.url
       ? `<span class="pp-url" data-tip="${escHtml(node.url)}">${escHtml(node.url)}</span>`
       : '';
-    return `<div class="pp-row cp-opt${sel ? ' is-sel' : ''}" role="button" tabindex="0" data-cp-chain="${escHtml(chainKey)}" data-cp-kind="leaf" data-cp-search="${escHtml(search)}">
+    return `<div class="pp-row cp-opt cp-depth${depth}${sel ? ' is-sel' : ''}" role="button" tabindex="0" data-cp-depth="${depth}" data-cp-chain="${escHtml(chainKey)}" data-cp-kind="leaf" data-cp-search="${escHtml(search)}">
       <span class="pp-ico ${meta.cls}">${icon(meta.ico)}</span>
       <span class="pp-main">
         <span class="pp-name">${escHtml(label)}</span>
@@ -148,15 +163,17 @@ function _cpNodeHtml(node, depth, productName, selectedSet, plain, parentLabels)
     </div>`;
   }
   const lv = Math.min(depth + 1, 3);
+  const lvText = depth === 0 ? '一级' : depth === 1 ? '二级' : '三级';
   const lead = depth === 0 ? icon('folder') : '<span class="pp-bdot"></span>';
   const subText = plain ? '选取' : '含子级';
   const childHtml = [...node.children.values()]
     .map(c => _cpNodeHtml(c, depth + 1, productName, selectedSet, plain, labels))
     .join('');
-  return `<div class="pp-branch" data-cp-bkey="${escHtml(chainKey)}">
-    <div class="pp-branch-hd lv${lv} cp-opt${sel ? ' is-sel' : ''}" role="button" tabindex="0" aria-expanded="false" data-cp-chain="${escHtml(chainKey)}" data-cp-kind="subtree" data-cp-search="${escHtml(search)}">
+  return `<div class="pp-branch cp-depth${depth}" data-cp-bkey="${escHtml(chainKey)}" data-cp-depth="${depth}">
+    <div class="pp-branch-hd lv${lv} cp-opt${sel ? ' is-sel' : ''}" role="button" tabindex="0" aria-expanded="false" data-cp-depth="${depth}" data-cp-chain="${escHtml(chainKey)}" data-cp-kind="subtree" data-cp-search="${escHtml(search)}">
       <span class="cp-branch-arrow">▶</span>
       <span class="cp-branch-lead">${lead}</span>
+      <span class="cp-lvl">${lvText}</span>
       <span class="pp-bname">${escHtml(label)}</span>
       <span class="cp-branch-n">${node.pathCount} 条</span>
       <span class="cp-pick" role="button" tabindex="0" aria-label="选中整个分支">${icon('check')} <span class="cp-pick-on">${subText}</span><span class="cp-pick-sel">已选</span></span>
@@ -179,9 +196,17 @@ function _cpGroupHtml(sid, src, chains, plain, selectedSet){
   const rootSel = selectedSet.has(rootChainKey);
   const allSearch = [prodName, '整个产品', '全部路径'].join(' ').toLowerCase();
   const kids = [...tree.children.values()];
-  const treeHtml = kids
-    .map(c => _cpNodeHtml(c, 0, prodName, selectedSet, plain, []))
-    .join('');
+  const treeHtml = [];
+  let lastShell = null;
+  kids.forEach(c => {
+    const shell = c.shell || '';
+    if (shell !== lastShell) {
+      lastShell = shell;
+      const shellLabel = _cpShellLabel(shell, prodName);
+      if (shellLabel) treeHtml.push(`<div class="cp-shell-tag" data-cp-shell="${escHtml(shell)}">${escHtml(shellLabel)}</div>`);
+    }
+    treeHtml.push(_cpNodeHtml(c, 0, prodName, selectedSet, plain, []));
+  });
   const allRow = `<div class="cp-all-row cp-opt${rootSel ? ' is-sel' : ''}" role="button" tabindex="0" data-cp-chain="${escHtml(rootChainKey)}" data-cp-kind="subtree" data-cp-search="${escHtml(allSearch)}">
     <span class="cp-all-ico">${icon('box')}</span>
     <span class="cp-all-txt">整个产品 · 全部路径</span>
@@ -197,7 +222,7 @@ function _cpGroupHtml(sid, src, chains, plain, selectedSet){
     </div>
     <div class="pp-gbody${open ? '' : ' hidden'}">
       ${allRow}
-      <div class="pp-tree cp-tree">${treeHtml}</div>
+      <div class="pp-tree cp-tree">${treeHtml.join('')}</div>
     </div>
   </div>`;
 }
@@ -389,6 +414,16 @@ function _cpApplyFilter(){
         if (arrow) arrow.classList.add('open');
         if (hd) hd.setAttribute('aria-expanded', 'true');
       }
+    });
+    grp.querySelectorAll('.cp-shell-tag').forEach(tag => {
+      if (!kw || pMatch) { tag.classList.remove('hidden'); return; }
+      let sib = tag.nextElementSibling;
+      let hit = false;
+      while (sib && !sib.classList.contains('cp-shell-tag')) {
+        if ((sib.classList.contains('cp-opt') || sib.classList.contains('pp-branch')) && !sib.classList.contains('hidden')) { hit = true; break; }
+        sib = sib.nextElementSibling;
+      }
+      tag.classList.toggle('hidden', !hit);
     });
     if (kw) {
       const hasLeafHit = !!grp.querySelector('.pp-row.cp-opt:not(.hidden), .cp-all-row.cp-opt:not(.hidden)');
