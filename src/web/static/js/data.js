@@ -1901,10 +1901,15 @@ function dataRenderOnline() {
     <div class="feed-cell online-c-size">大小</div>
     <div class="feed-cell online-c-desc">描述</div>
     <div class="feed-cell online-c-time">发布时间</div>
+    <div class="feed-cell online-c-dl">操作</div>
   </div>`;
   const rowsHtml = items.length ? items.map((it, i) => {
     const desc = String(it.description || '').replace(/\s+/g, ' ').trim();
     const time = String(it.published_at || '').replace('T', ' ').slice(0, 16);
+    const dlHref = it.download_id ? (vendorBase() + '/update/downloads/id/' + encodeURIComponent(String(it.download_id))) : '';
+    const dlBtn = dlHref
+      ? `<a class="btn btn-xs feed-act feed-act-dl" href="${escHtml(dlHref)}" target="_blank" rel="noopener" download data-tip="从绿盟站点下载升级包文件">下载</a>`
+      : '<span class="online-dl-none"></span>';
     return `<div class="online-row" id="onr_${i}">
       <div class="feed-cell online-c-name" data-tip="${escHtml(it.file_name)}">${escHtml(it.file_name)}</div>
       <div class="feed-cell online-c-ver">${escHtml(it.version || '')}</div>
@@ -1912,6 +1917,7 @@ function dataRenderOnline() {
       <div class="feed-cell online-c-size">${escHtml(it.size ? _dataFmtSize(it.size) : '')}</div>
       <div class="feed-cell online-c-desc" data-tip="${escHtml(it.description || '')}">${escHtml(desc)}</div>
       <div class="feed-cell online-c-time">${escHtml(time)}</div>
+      <div class="feed-cell online-c-dl nowrap">${dlBtn}</div>
     </div>`;
   }).join('') : emptyStateHtml('search', '站点上没有读取到升级包', '列表页可能为空或站点会话已失效，检查会话后可重新在线读取', '<button class="btn btn-xs btn-outline" data-on-click="dataOnlineBack">返回本地数据</button>');
   const errsHtml = errs.length ? `<div class="online-errors">${icon('alert')} ${errs.length} 个页面读取失败：${escHtml(errs[0])}${errs.length > 1 ? ` 等 ${errs.length} 项` : ''}</div>` : '';

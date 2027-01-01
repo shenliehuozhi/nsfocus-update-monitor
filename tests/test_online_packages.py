@@ -17,19 +17,31 @@ def test_route_and_frontend_wiring():
     assert 'def online_packages():' in src
     assert 'collector.fetch_online_items(source_id, chain_prefix)' in src
     assert "get_active_sessions" in src
+    assert "'download_id': ti.download_id or 0" in src
     data = open('src/web/static/js/data.js', encoding='utf-8').read()
     assert "api('/latest/online-packages?source_id=' + encodeURIComponent(_dataSelectedSid))" in data
     assert 'function dataOnlineRead()' in data
     assert 'function dataOnlineBack()' in data
     assert 'function dataRenderOnline()' in data
+    # 在线列表下载按钮：与本地 feed 同款 vendor 直链
+    assert 'online-c-dl' in data
+    assert "vendorBase() + '/update/downloads/id/'" in data
+    assert 'feed-act-dl' in data
     css = open('src/web/static/css/app.css', encoding='utf-8').read()
-    for needle in ('.online-list{', '.online-row{', '.online-c-md5{', '.online-errors{'):
+    for needle in ('.online-list{', '.online-row{', '.online-c-md5{', '.online-errors{', '.online-c-dl{'):
         assert needle in css, needle
 
 
 def _paths_row(paths):
     return [{'name': '产品A', 'display_name': '产品A',
              'package_type_discovered': json.dumps(paths)}]
+
+
+def _legacy_row(paths, discovered=''):
+    """老产品行：package_type_discovered 为空，完整路径在旧 package_type 字段。"""
+    return [{'name': '产品A', 'display_name': '产品A',
+             'package_type_discovered': discovered,
+             'package_type': json.dumps(paths)}]
 
 
 def _mk_collector(monkeypatch, pages):
@@ -86,6 +98,32 @@ def test_fetch_online_items_no_discovered_paths(monkeypatch):
     c = NsfocusCollector()
     r = c.fetch_online_items(7)
     assert r['items'] == [] and r['errors'] == ['该产品还没有已发现的路径，请先执行一次采集']
+
+
+def test_fetch_online_items_fallback_to_legacy_package_type(monkeypatch):
+    """RSAS/DMS/DSG 等老产品：package_type_discovered 为空，回退旧 package_type。"""
+    paths = {'paths': [{'url': '/update/x/a', 'chain': ['产品A', 'V6', '标准列表']}]}
+    monkeypatch.setattr('src.models.database.query',
+                        lambda q, p: _legacy_row(paths))
+    c = _mk_collector(monkeypatch, {'/update/x/a': '<table></table>'})
+    r = c.fetch_online_items(7)
+    assert r['errors'] == []
+    assert len(r['items']) == 1 and r['items'][0].package_type == '标准列表'
+
+
+def test_fetch_online_items_discovered_wins_over_legacy(monkeypatch):
+    """两字段都有 paths 时优先 package_type_discovered，不重复抓取。"""
+    disc = {'paths': [{'url': '/update/new/a', 'chain': ['产品A', 'V6', '标准列表']}]}
+    legacy = {'paths': [{'url': '/update/old/a', 'chain': ['产品A', 'V6', '标准列表']}]}
+    monkeypatch.setattr('src.models.database.query', lambda q, p: [
+        {'name': '产品A', 'display_name': '产品A',
+         'package_type_discovered': json.dumps(disc),
+         'package_type': json.dumps(legacy)}])
+    c = _mk_collector(monkeypatch, {'/update/new/a': '<table></table>'})
+    r = c.fetch_online_items(7)
+    assert r['errors'] == []
+    assert len(r['items']) == 1
+    assert r['items'][0].source_url.endswith('/update/new/a')
 
 
 def test_fetch_online_items_session_error_stops(monkeypatch):

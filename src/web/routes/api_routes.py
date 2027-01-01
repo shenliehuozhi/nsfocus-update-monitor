@@ -1516,6 +1516,7 @@ def online_packages():
             'published_at': ti.published_at or '',
             'package_type': ti.package_type or '',
             'url': ti.source_url or '',
+            'download_id': ti.download_id or 0,
         })
     return jsonify({'code': 0, 'data': {
         'product': result.get('product', ''),

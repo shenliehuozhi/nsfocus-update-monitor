@@ -48,10 +48,18 @@ def test_online_read_button_and_table():
     assert 'data-on-click="dataOnlineBack"' in source
     assert 'if (_dataOnline) { dataRenderOnline(); return; }' in source
     assert '_dataOnline = null; // 清除选择同时退出在线读取视图' in source
-    for col in ('名称', '版本', 'MD5', '大小', '描述', '发布时间'):
+    for col in ('名称', '版本', 'MD5', '大小', '描述', '发布时间', '操作'):
         assert f'>{col}</div>' in source, col
-    for needle in ('.online-list{', '.online-row{', '.online-c-md5{', '.online-c-size{', '.online-errors{'):
+    for needle in ('.online-list{', '.online-row{', '.online-c-md5{', '.online-c-size{', '.online-errors{', '.online-c-dl{'):
         assert needle in CSS, needle
+
+
+def test_online_rows_have_download_button():
+    """在线列表行带「下载」按钮：vendor 直链，与本地 feed 下载一致。"""
+    source = js_source()
+    assert 'const dlHref = it.download_id ? (vendorBase() + \'/update/downloads/id/\' + encodeURIComponent(String(it.download_id))) : \'\';' in source
+    assert 'target="_blank" rel="noopener" download data-tip="从绿盟站点下载升级包文件">下载</a>' in source
+    assert '.online-c-dl{flex:0 0 64px;' in CSS
 
 
 def test_ellipsis_utilities_are_defined():

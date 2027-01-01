@@ -1044,16 +1044,28 @@ class NsfocusCollector(BaseCollector):
         import json as _json
         from src.models import database as _db
         src_rows = _db.query(
-            'SELECT name, display_name, package_type_discovered FROM content_sources WHERE id = ?',
-            (source_id,)
+            'SELECT name, display_name, package_type_discovered, package_type '
+            'FROM content_sources WHERE id = ?', (source_id,)
         )
-        if not src_rows or not (src_rows[0].get('package_type_discovered') or '').strip():
-            return {'product': '', 'items': [], 'errors': ['该产品还没有已发现的路径，请先执行一次采集']}
+        if not src_rows:
+            return {'product': '', 'items': [], 'errors': ['产品不存在']}
         product_name = src_rows[0].get('name') or src_rows[0].get('display_name') or str(source_id)
-        try:
-            paths = _json.loads(src_rows[0]['package_type_discovered']).get('paths', [])
-        except Exception:
-            paths = []
+        # 路径来源双兼容（与 release_watch / rsas_routes 一致）：优先
+        # package_type_discovered（新版发现扫描写入）；部分老产品（RSAS/DMS/DSG
+        # 等）从未重跑发现扫描，完整路径还在旧 package_type 字段里，同样可用。
+        paths = []
+        for col in ('package_type_discovered', 'package_type'):
+            raw = src_rows[0].get(col) or ''
+            if not raw.strip():
+                continue
+            try:
+                paths = _json.loads(raw).get('paths', []) or []
+            except Exception:
+                paths = []
+            if paths:
+                break
+        if not paths:
+            return {'product': product_name, 'items': [], 'errors': ['该产品还没有已发现的路径，请先执行一次采集']}
         prefix = [str(s) for s in (chain_prefix or [])]
         urls, seen = [], set()
         for p in paths:

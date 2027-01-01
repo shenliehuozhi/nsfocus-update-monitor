@@ -2560,5 +2560,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .online-c-size{flex:0 0 72px;text-align:right}
 .online-c-desc{flex:1.6 1 220px;color:var(--muted)}
 .online-c-time{flex:0 0 130px}
+.online-c-dl{flex:0 0 64px;display:flex;align-items:center;justify-content:center}
+.online-dl-none{display:inline-block}
 .online-errors{display:flex;align-items:center;gap:6px;padding:7px 12px;margin-bottom:8px;background:var(--warn-light);border:1px solid var(--warn-mid);border-radius:8px;font-size:12px;color:#92400e}
 .online-errors .ico{width:13px;height:13px;flex:0 0 auto}
