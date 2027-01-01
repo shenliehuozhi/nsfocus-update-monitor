@@ -173,14 +173,18 @@ def test_rsas_tool_entry_and_picker_share_modal_shell():
     assert 'rsasSelectPathByUrl(url, chain.join' in picker
     assert '_RSAS_WHITELIST' in picker
     assert '/static/js/rsas_picker.js' in (ROOT / 'src' / 'web' / 'templates' / 'index.html').read_text(encoding='utf-8')
-    # 扁平卡片列表，不再使用多级嵌套路径树
+    # 层级路径列表：产品 → 版本 / 系列分支逐级缩进，叶子行为升级包类型卡片
+    assert 'rsas-pk-tree' in picker and 'rsas-pk-branch' in picker and 'rsas-pk-sub' in picker
+    assert 'rsas-pk-bhd' in picker
+    # 不再使用旧版多级路径树组件与旧按钮样式
     for legacy in ('buildDataTreeHtml', 'rd-picker-product', 'rd-picker-select-btn', '✅ 选取'):
         assert legacy not in picker
-    # 路径上下文精简 / 单条卡片渲染 / 归一 URL 辅助函数
+    # 路径上下文精简 / 层级段拆分 / 路径树构建 / 叶子行渲染 / 归一 URL 辅助函数
     helpers = PICKER[:PICKER.index('async function rsasOpenPicker')]
-    for needle in ('_rsasPathCtx', '_rsasMergeCtx', '_rsasLeafMeta', '_rsasPathRowHtml', '_rsasFullUrl',
+    for needle in ('_rsasPathCtx', '_rsasMergeCtx', '_rsasCtxSegs', '_rsasCtxTree', '_rsasTreeHtml',
+                   '_rsasLeafMeta', '_rsasPathRowHtml', '_rsasFullUrl',
                    '信息技术应用创新系列', 'data-search=', 'rsas-pk-row', 'rsas-pk-pick',
-                   'rsas-pk-cur'):
+                   'rsas-pk-cur', 'rsas-pk-branch', 'rsas-pk-sub'):
         assert needle in helpers
 
 

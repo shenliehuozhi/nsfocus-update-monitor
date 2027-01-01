@@ -1,5 +1,5 @@
 // RSAS / WVSS 漏洞库下载 · 产品路径选择弹层
-// 扁平卡片列表：按产品分组展示支持的插件升级包路径，点击卡片即获取全部升级包。
+// 层级路径列表：按产品 → 版本 / 系列分支逐级缩进展示，点击最末级路径即获取全部升级包。
 // 依赖全局 icon / escHtml / api / vendorBase / _dataArgs，以及 tools.js 中的
 // _RSAS_WHITELIST / _RSAS_PATH_LABEL_RE / _rsasProductPaths / rsasSelectPathByUrl
 // （仅在用户点击事件后执行，跨文件引用无需关心加载先后；本文件在 tools.js 之前加载）。
@@ -60,19 +60,62 @@ function _rsasLeafMeta(leaf){
   return {ico: 'box', cls: 'pkg'};
 }
 
-// 单条路径卡片：类型 + 精简上下文 + URL + 选取（pth.ctx 由调用方合并好）
+// 路径上下文拆成层级段：'RSAS 6.0 › 信息技术应用创新系列 › 飞腾系列' → ['RSAS 6.0', ...]
+function _rsasCtxSegs(ctx){
+  return String(ctx || '').split(' › ').map(s => s.trim()).filter(Boolean);
+}
+
+// 按上下文层级段构建路径树：产品 → 版本 / 系列分支 → … → 升级包类型（叶子）
+function _rsasCtxTree(items){
+  const root = {name: '', children: [], rows: []};
+  (items || []).forEach(it => {
+    let node = root;
+    _rsasCtxSegs(it.ctx).forEach(seg => {
+      let child = node.children.find(c => c.name === seg);
+      if (!child) {
+        child = {name: seg, children: [], rows: []};
+        node.children.push(child);
+      }
+      node = child;
+    });
+    node.rows.push(it);
+  });
+  return root;
+}
+
+// 层级路径树：分支标题逐级缩进（带引导线），最末级为可点击的升级包类型行
+function _rsasTreeHtml(items, productName, curUrl){
+  const root = _rsasCtxTree(items);
+  const isCurOf = it => !!curUrl && _rsasFullUrl(it.url) === curUrl;
+  const renderNode = (node, depth) => {
+    const rows = node.rows.map(it => _rsasPathRowHtml(it, productName, isCurOf(it))).join('');
+    const branches = node.children.map(child => {
+      const inner = renderNode(child, depth + 1);
+      if (!inner) return '';
+      const lv = Math.min(depth + 1, 3);
+      const lead = depth === 0 ? icon('folder') : '<span class="rsas-pk-bdot"></span>';
+      return `<div class="rsas-pk-branch">
+        <div class="rsas-pk-bhd lv${lv}">${lead}<span class="rsas-pk-bname">${escHtml(child.name)}</span></div>
+        <div class="rsas-pk-sub">${inner}</div>
+      </div>`;
+    }).join('');
+    return rows + branches;
+  };
+  return `<div class="rsas-pk-tree">${renderNode(root, 0)}</div>`;
+}
+
+// 叶子路径行：升级包类型 + URL + 选取（层级上下文由上方分支标题给出，搜索串仍包含完整路径）
 function _rsasPathRowHtml(pth, productName, isCur){
   const chain = (pth && pth.chain) || [];
   const leaf = String((pth && pth.leaf) || chain[chain.length - 1] || '').trim();
   const ctx = pth && typeof pth.ctx === 'string' ? pth.ctx : _rsasPathCtx(chain, productName);
   const url = String((pth && pth.url) || '').trim();
   const meta = _rsasLeafMeta(leaf);
-  const search = [leaf, ctx, url].join(' ').toLowerCase();
+  const search = [productName, leaf, ctx, url].join(' ').toLowerCase();
   return `<div class="rsas-pk-row${isCur ? ' is-cur' : ''}" data-url="${escHtml(url)}" data-chain="${escHtml(JSON.stringify(chain))}" data-search="${escHtml(search)}" role="button" tabindex="0">
     <span class="rsas-pk-ico ${meta.cls}">${icon(meta.ico)}</span>
     <span class="rsas-pk-main">
       <span class="rsas-pk-name">${escHtml(leaf)}${isCur ? '<span class="rsas-pk-cur">当前</span>' : ''}</span>
-      ${ctx ? `<span class="rsas-pk-chain" data-tip="${escHtml(ctx)}">${escHtml(ctx)}</span>` : ''}
       <span class="rsas-pk-url" data-tip="${escHtml(url)}">${escHtml(url)}</span>
     </span>
     <span class="rsas-pk-pick">${icon('check')} 选取</span>
@@ -106,7 +149,7 @@ async function rsasOpenPicker(){
       </div>
       <div class="rd-picker-bd rsas-pk-bd" id="rsasPickerList"><div class="rd-picker-loading">加载产品目录中...</div></div>
       <div class="rd-picker-hd rsas-pk-ft">
-        <span class="muted-12">点击任意路径卡片，即获取该路径全部升级包及下载地址</span>
+        <span class="muted-12">展开到最末级路径后点击类型行，即获取该路径全部升级包及下载地址</span>
         <button class="btn btn-outline btn-sm ml-auto" data-on-click="_removeById" data-args='${_dataArgs('rsasPickerOverlay')}'>关闭</button>
       </div>
     </div>`;
@@ -157,11 +200,13 @@ async function rsasOpenPicker(){
   const curUrl = _rsasFullUrl((document.getElementById('rsasUrl') || {}).value);
   list.innerHTML = products.map(p => {
     const allPaths = filterPaths(_rsasProductPaths(p), p.name);
-    const rows = allPaths.map(pth => _rsasPathRowHtml(pth, p.name, !!curUrl && _rsasFullUrl(pth.url) === curUrl)).join('');
+    const body = allPaths.length
+      ? _rsasTreeHtml(allPaths, p.name, curUrl)
+      : '<div class="rsas-pk-empty">该产品下没有可用的插件升级包路径</div>';
     return `<div class="rsas-pk-group" data-rsas-name="${escHtml(p.name)}">
       <div class="rsas-pk-group-hd">${icon('database')}<span>${escHtml(p.name)}</span>
         <span class="rsas-pk-group-n">${allPaths.length} 条路径</span></div>
-      ${rows || '<div class="rsas-pk-empty">该产品下没有可用的插件升级包路径</div>'}
+      ${body}
     </div>`;
   }).join('');
 
@@ -169,14 +214,20 @@ async function rsasOpenPicker(){
   if (filter) filter.addEventListener('input', () => {
     const kw = filter.value.trim().toLowerCase();
     list.querySelectorAll('.rsas-pk-group').forEach(grp => {
-      const name = (grp.getAttribute('data-rsas-name') || '').toLowerCase();
+      const pname = (grp.getAttribute('data-rsas-name') || '').toLowerCase();
+      const pMatch = !!kw && pname.indexOf(kw) >= 0;
       let shown = 0;
       grp.querySelectorAll('.rsas-pk-row').forEach(row => {
-        const hit = !kw || name.indexOf(kw) >= 0 || (row.getAttribute('data-search') || '').indexOf(kw) >= 0;
+        const hit = !kw || pMatch || (row.getAttribute('data-search') || '').indexOf(kw) >= 0;
         row.classList.toggle('hidden', !hit);
         if (hit) shown++;
       });
-      grp.classList.toggle('hidden', !!kw && !shown && name.indexOf(kw) < 0);
+      // 由深到浅收起没有命中路径的分支
+      [...grp.querySelectorAll('.rsas-pk-branch')].reverse().forEach(b => {
+        const has = [...b.querySelectorAll('.rsas-pk-row')].some(r => !r.classList.contains('hidden'));
+        b.classList.toggle('hidden', !has);
+      });
+      grp.classList.toggle('hidden', !!kw && shown === 0);
     });
   });
 
