@@ -1426,7 +1426,7 @@ function _dataApplyTreeSearch() {
       while (parent && !parent.classList.contains('card-bd')) {
         if (parent.classList.contains('tree-children') && parent.classList.contains('hidden')) {
           parent.classList.remove('hidden');
-          const ar = parent.previousElementSibling && parent.previousElementSibling.querySelector('.tree-arrow');
+          const ar = parent.previousElementSibling && parent.previousElementSibling.querySelector('.tree-arrow, .tree-toggle');
           if (ar) ar.innerHTML = '&#9660;';
         }
         parent = parent.parentElement;
@@ -1541,7 +1541,7 @@ function dataTreeNodeClick(sid, chain, url, isLeaf, snapIds, node, verHint, pkgH
   while (parent && !parent.classList.contains('card-bd')) {
     if (parent.classList.contains('tree-children') && parent.classList.contains('hidden')) {
       parent.classList.remove('hidden');
-      const arrow = parent.previousElementSibling?.querySelector('.tree-arrow');
+      const arrow = parent.previousElementSibling?.querySelector('.tree-arrow, .tree-toggle');
       if (arrow) arrow.innerHTML = '&#9660;';
     }
     parent = parent.parentElement;

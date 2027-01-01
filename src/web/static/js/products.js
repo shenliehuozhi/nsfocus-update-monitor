@@ -96,78 +96,144 @@ const PKG_TYPE_OPTIONS=[
 ];
 
 
-// 从 paths 数组构建可折叠目录树 HTML
+// ── 统一路径层级清洗：复用 chain_picker.js 的 _cpCleanSegs（去产品名/列表壳层、[标签]归一）──
+function _prodCleanSegs(chain, prodName){
+  const arr = (chain || []).map(s => String(s || '').trim()).filter(Boolean);
+  if (typeof _cpCleanSegs === 'function') {
+    const segs = _cpCleanSegs(arr, prodName) || [];
+    if (segs.length) return segs;
+  }
+  return arr.map((s, i) => ({origLen: i + 1, raw: s, label: s, tag: ''}));
+}
+
+// 按原始 chain 前缀建清洗后的路径树（保留原始前缀，供点击筛选按 chain 前缀匹配）
+function _prodCleanChainTree(paths, prodName){
+  const root = {__children: {}, __pathCount: 0, __label: '', __raw: '', __tag: '', __disp: '',
+    __chain: [], __isPkg: false, __pathIdx: -1, __pathObj: null, __pathId: '', __backendPathId: '',
+    __hint: null, __snapshots: []};
+  let prod = String(prodName || '').trim();
+  (paths || []).forEach((p, idx) => {
+    const chain = (p && p.chain) || [];
+    if (!Array.isArray(chain) || !chain.length) return;
+    if (!prod) prod = String(chain[0] || '').trim();
+    const segs = _prodCleanSegs(chain, prod);
+    if (!segs.length) return;
+    let node = root;
+    root.__pathCount++;
+    segs.forEach((seg, i) => {
+      const prefix = chain.slice(0, seg.origLen);
+      const key = prefix.join('\u0001');
+      if (!node.__children[key]) {
+        node.__children[key] = {__children: {}, __pathCount: 0, __label: seg.label, __raw: seg.raw,
+          __tag: seg.tag || '', __disp: seg.label, __chain: prefix, __isPkg: false, __pathIdx: idx,
+          __pathObj: null, __pathId: '', __backendPathId: '', __hint: null, __snapshots: []};
+      }
+      node = node.__children[key];
+      node.__pathCount++;
+      if (i === segs.length - 1) {
+        node.__isPkg = true;
+        node.__pathIdx = idx;
+        node.__pathObj = p;
+        node.__pathId = p.url || '';
+        node.__backendPathId = p.path_id || '';
+        node.__hint = p.hint || null;
+      }
+    });
+  });
+  _prodNameCleanChildren(root);
+  return root;
+}
+
+// 清洗后同父同名分支用原始括号标签/原段区分（如「标准版本（UTS）」）
+function _prodNameCleanChildren(node){
+  const kids = Object.values(node.__children || {});
+  const counts = {};
+  kids.forEach(c => { counts[c.__label] = (counts[c.__label] || 0) + 1; });
+  kids.forEach(c => {
+    c.__disp = c.__label;
+    if (counts[c.__label] > 1) {
+      const tag = c.__tag || (typeof _cpRawTag === 'function' ? _cpRawTag(c.__raw) : '');
+      c.__disp = tag ? `${c.__label}（${tag}）` : (c.__raw || c.__label);
+    }
+    _prodNameCleanChildren(c);
+  });
+}
+
+// 从 paths 数组构建可折叠目录树 HTML（包类型设置 / 变更确认弹窗）
+// 与共享路径选择器一致的清洗层级 + .pp-* 折叠分支视觉；叶子行保留包类型标签与采集模式下拉。
 function buildTreeHtml(pt, MAP) {
   const paths = pt.paths || [];
   if (paths.length === 0) return '<span class="text-disabled">无路径数据</span>';
+  const first = paths.find(p => p && Array.isArray(p.chain) && p.chain[0]);
+  const prodName = first ? first.chain[0] : '';
+  const root = _prodCleanChainTree(paths, prodName);
+  const modes = pt.modes || {};
 
-  const root = {};
-  paths.forEach(p => {
-    const chain = p.chain || [];
-    if (chain.length === 0) return;
-    let node = root;
-    chain.forEach((name, idx) => {
-      if (!node._children) node._children = {};
-      if (!node._children[name]) node._children[name] = { _children: {}, _types: [], _isPkg: false };
-      node = node._children[name];
-      if (idx === chain.length - 1) { node._isPkg = true; node._types = p.types || []; }
-    });
-  });
-
-  function renderNode(node, name, depth) {
-    const children = node._children ? Object.entries(node._children) : [];
+  function renderNode(node, depth) {
+    const children = Object.values(node.__children || {});
     const hasChildren = children.length > 0;
-    const isPkg = node._isPkg;
-    const types = node._types || [];
-
-    let html = `<div class="tree-node tree-row tree-row-gap4 ti-${depth}">`;
-
-    if (hasChildren) {
-      html += `<span class="tree-toggle tree-toggle-14" data-on-click="treeToggle" data-args='${_dataArgs('$el')}'>&#9658;</span>`;
-    } else {
-      html += `<span class="w18 shrink0"></span>`;
-    }
-
-    const icon = isPkg ? '&#128196;' : (hasChildren ? '&#128193;' : '&#128196;');
-    const label = MAP[name] || name;
-    const childCount = hasChildren ? ` <span class="disabled-11">(${children.length})</span>` : '';
-    html += `<span class="tree-name" data-tip="${escHtml(label)}">${icon} ${escHtml(label)}</span>`;
-    html += `<span class="tree-meta">${childCount}</span>`;
-
-    if (isPkg && types.length > 0) {
-      const badges = types.map(t => `<span class="pkg-type-tag">${MAP[t]||escHtml(t)}</span>`).join('');
-      html += badges;
-      const modeKey = types[0];
-      const mode = (pt.modes && pt.modes[modeKey]) || 'auto';
-      html += `<select class="sel-sm dd ml-auto fixed-80" data-type="${escHtml(modeKey)}" data-on-change="_setPtMode" data-args='${_dataArgs(modeKey, '$value')}'>
+    const isPkg = node.__isPkg;
+    const label = node.__disp || node.__label;
+    const rawTypes = (node.__pathObj && node.__pathObj.types) || [];
+    const typeTags = rawTypes.length
+      ? `<span class="pt-tags">${rawTypes.map(t => `<span class="pkg-type-tag">${escHtml(MAP[t] || t)}</span>`).join('')}</span>`
+      : '';
+    let modeSel = '';
+    if (isPkg && rawTypes.length) {
+      const modeKey = rawTypes[0];
+      const mode = modes[modeKey] || 'auto';
+      modeSel = `<select class="sel-sm dd pt-mode" data-type="${escHtml(modeKey)}" data-on-change="_setPtMode" data-args='${_dataArgs(modeKey, '$value')}' aria-label="采集模式">
         <option value="auto" ${mode==='auto'?'selected':''}>自动</option>
         <option value="full" ${mode==='full'?'selected':''}>全量</option>
         <option value="incremental" ${mode==='incremental'?'selected':''}>增量</option>
       </select>`;
-    } else if (!hasChildren) {
-      html += `<span class="ml-auto disabled-11 shrink0">—</span>`;
-    } else {
-      html += `<span class="ml-auto disabled-11 shrink0">&#9658;</span>`;
     }
-    html += `</div>`;
-
     if (hasChildren) {
-      html += `<div class="tree-children hidden">`;
-      children.forEach(([childName, childNode]) => { html += renderNode(childNode, childName, depth + 1); });
-      html += `</div>`;
+      const lv = Math.min(depth + 1, 3);
+      const lead = depth === 0 ? icon('folder') : '<span class="pp-bdot"></span>';
+      const childHtml = children.map(c => renderNode(c, depth + 1)).join('');
+      return `<div class="pp-branch">
+        <div class="pp-branch-hd lv${lv} pt-br-hd" role="button" tabindex="0" aria-expanded="false" data-on-click="ptTreeToggle" data-on-keydown="ptTreeToggle" data-args='${_dataArgs('$el', '$event')}'>
+          <span class="cp-branch-arrow">▶</span>
+          <span class="cp-branch-lead">${lead}</span>
+          <span class="pp-bname">${escHtml(label)}</span>
+          <span class="cp-branch-n">${node.__pathCount} 条</span>
+          ${isPkg ? typeTags + modeSel : ''}
+        </div>
+        <div class="pp-bsub hidden">${childHtml}</div>
+      </div>`;
     }
-    return html;
+    const meta = typeof _ppLeafMeta === 'function' ? _ppLeafMeta(label) : {ico: 'file', cls: ''};
+    return `<div class="pp-row pt-row">
+      <span class="pp-ico ${meta.cls}">${icon(meta.ico)}</span>
+      <span class="pp-main">
+        <span class="pp-name" data-tip="${escHtml(label)}">${escHtml(label)}</span>
+        ${typeTags}
+        ${node.__pathId ? `<span class="pp-url" data-tip="${escHtml(node.__pathId)}">${escHtml(node.__pathId)}</span>` : ''}
+      </span>
+      ${modeSel}
+    </div>`;
   }
 
-  let treeHtml = '<div class="font-system">';
-  const rootChildren = root._children ? Object.entries(root._children).sort(([a],[b]) => {
-    const aV = /\d/.test(a); const bV = /\d/.test(b);
-    if (aV && !bV) return -1; if (!aV && bV) return 1;
-    return a.localeCompare(b, 'zh');
-  }) : [];
-  rootChildren.forEach(([name, node]) => { treeHtml += renderNode(node, name, 0); });
-  treeHtml += '</div>';
-  return treeHtml;
+  const kids = Object.values(root.__children || {});
+  return `<div class="pp-tree pt-tree">${kids.map(c => renderNode(c, 0)).join('')}</div>`;
+}
+
+// 包类型设置树：点击分支标题/Enter/Space 展开收起
+function ptTreeToggle(el, ev){
+  if (ev && ev.type === 'keydown') {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    if (ev.preventDefault) ev.preventDefault();
+  }
+  const br = el && el.closest ? el.closest('.pp-branch') : null;
+  if (!br) return;
+  const sub = br.querySelector(':scope > .pp-bsub');
+  if (!sub) return;
+  const open = sub.classList.contains('hidden');
+  sub.classList.toggle('hidden', !open);
+  const arrow = el.querySelector('.cp-branch-arrow');
+  if (arrow) arrow.classList.toggle('open', open);
+  el.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 
 // Build data tree: renders snapshots using paths chain as directory structure.
@@ -180,44 +246,17 @@ function buildDataTreeHtml(pt, snapshotsMap, MAP, verTypeMap, alias, sid) {
   const paths = pt.paths || [];
   if (paths.length === 0) return '<span class="text-disabled">无路径数据</span>';
 
-  // Build tree structure from paths
-  const root = {};
-  paths.forEach((p, pathIdx) => {
-    const chain = p.chain || [];
-    if (chain.length < 2) return;
-    let node = root;
-    // Track accumulated chain for intermediate nodes
-    let accChain = [];
-    chain.forEach((name, idx) => {
-      if (!node.__children) node.__children = {};
-      if (!node.__children[name]) node.__children[name] = { __children: {}, __isPkg: false, __pkgKey: null, __snapshots: [], __pathId: '', __chain: [], __pathIdx: -1, __hint: null };
-      node = node.__children[name];
-      // Set __chain for ALL nodes (not just leaves) so intermediate clicks work
-      node.__chain = accChain.concat([name]);
-      node.__pathIdx = pathIdx;
-      if (idx === chain.length - 1) {
-        node.__isPkg = true;
-        const rawType = (p.types || [])[0] || '';
-        node.__pkgKey = chain[chain.length - 1] || (ver + '|' + rawType);
-        node.__pathId = p.url || '';
-        // Store the backend-computed path_id on the leaf node so tree clicks can
-        // pass it directly to _dataSelectedPathId (avoids the verHint/pkgHint
-        // ambiguity when several chains share one URL — see propagateHints).
-        if (p.path_id) node.__backendPathId = p.path_id;
-        // Backend leaf-only hint: {state: overdue|suspected_eol|never_collected,
-        // days, expected_days, severity}. Rendered as an icon on the leaf only.
-        node.__hint = p.hint || null;
-      }
-      accChain = node.__chain;
-    });
-  });
+  // 按统一清洗后的层级建树（去产品名 / xxx列表壳层 / [标签]归一；
+  // 节点 __chain 仍保留原始 chain 前缀，点击筛选照旧按原始前缀匹配）
+  const validPaths = paths.filter(p => p && Array.isArray(p.chain) && p.chain.length >= 2);
+  const root = _prodCleanChainTree(validPaths, alias || '');
 
   // Attach snapshots to matching leaf nodes
   // snapshotsMap key = source_url (relative path, stripped of BASE_URL)
   // tree node __pathId = p.url (relative path from product management)
   // Direct URL comparison — no version/type matching needed
   Object.entries(snapshotsMap || {}).forEach(([urlKey, snaps]) => {
-function attach(node) {
+    function attach(node) {
       if (node.__isPkg && node.__pathId) {
         // Normalize both URLs: strip protocol/host, ensure single leading /
         // node.__pathId may or may not have leading /, urlKey may or may not
@@ -306,16 +345,16 @@ function attach(node) {
     //   - 仍收集 children freshness
     const verHint = nodeDepth >= 1 ? nodeChain[nodeDepth - 1] : '';
 
-    // pkgHint: 仅当 children 子节点 pkg 名全一致时设
-    const childPkgNames = Object.entries(node.__children)
-      .filter(([, c]) => c.__isPkg)
-      .map(([n]) => n);
+    // pkgHint: 仅当 children 子节点 pkg 名全一致时设（用原始 chain 末段，对齐 snap.package_type）
+    const childPkgNames = Object.values(node.__children || {})
+      .filter(c => c.__isPkg)
+      .map(c => (c.__chain || []).slice(-1)[0] || '');
     const uniquePkgName = childPkgNames.length > 0 && childPkgNames.every(n => n === childPkgNames[0])
       ? childPkgNames[0] : '';
     const pkgHint = uniquePkgName;
 
     let childFreshness = 'idle';
-    for (const [, child] of Object.entries(node.__children)) {
+    for (const [, child] of Object.entries(node.__children || {})) {
       const childHints = propagateHints(child);
       // Don't recurse through children's snap-derived verHint, but USE its freshness
       if (!childHints) continue;
@@ -334,8 +373,8 @@ function attach(node) {
   // 一串下划线，同层不同分支（如“系统升级包”/“规则升级包”）直接撞 id，
   // 点箭头会展开到别的分支。
   let childUid = 0;
-  function renderNode(node, name, depth) {
-    const children = node.__children ? Object.entries(node.__children) : [];
+  function renderNode(node, depth) {
+    const children = Object.values(node.__children || {});
     const hasChildren = children.length > 0;
     const isPkg = node.__isPkg;
     const snaps = node.__snapshots || [];
@@ -357,9 +396,7 @@ function attach(node) {
     // Empty when this is an intermediate (non-leaf) node or the path has no
     // backend path_id yet.
     const nodePathId = node.__backendPathId || '';
-
-    const icon = isPkg ? '&#128196;' : (hasChildren ? '&#128193;' : '&#128196;');
-    const label = isPkg ? name : (MAP[name] || name);
+    const label = node.__disp || node.__label || '';
     const childCount = hasChildren ? ` <span class="tree-count">${children.length}</span>` : '';
     const snapCount = isPkg ? (
       snaps.length > 0
@@ -386,58 +423,46 @@ function attach(node) {
     // Arrow: toggle children visibility via data-action="treeToggle" (handled by event delegation)
     // Uses a generated children ID stored in data-target on the arrow
     const childDivId = hasChildren ? ('tcd_' + sid + '_' + (childUid++)) : null;
-    const arrow = hasChildren || isPkg
+    const arrow = hasChildren
       ? `<span class="tree-toggle" data-on-click="treeToggleById" data-stop data-args='${_dataArgs(childDivId, '$el')}'>&#9658;</span>`
-      : `<span class="tree-indent"></span>`;
-    let html = `<div class="tree-node tree-row tree-row-click ti-${depth}" data-action="treeNode" data-sid="${sid}" data-chain="${chainJson}" data-url="${nodeUrl}" data-isleaf="${isLeaf}" data-snapids="${leafSnapIds}" data-verhint="${escHtml(verHint)}" data-pkghint="${escHtml(pkgHint)}" data-pathid="${escHtml(nodePathId)}">`;
+      : '';
+    let innerIcon;
+    if (hasChildren) {
+      innerIcon = `<span class="cp-branch-lead">${depth === 0 ? icon('folder') : '<span class="pp-bdot"></span>'}</span>`;
+    } else {
+      const meta = typeof _ppLeafMeta === 'function' ? _ppLeafMeta(label) : {ico: 'file', cls: ''};
+      innerIcon = `<span class="pp-ico ${meta.cls}">${icon(meta.ico)}</span>`;
+    }
+    const cls = 'tree-node tree-row tree-row-click ' + (hasChildren ? ('pp-dt-branch lv' + Math.min(depth + 1, 3)) : 'pp-dt-leaf');
+    let html = `<div class="${cls}" data-action="treeNode" data-sid="${sid}" data-chain="${chainJson}" data-url="${nodeUrl}" data-isleaf="${isLeaf}" data-snapids="${leafSnapIds}" data-verhint="${escHtml(verHint)}" data-pkghint="${escHtml(pkgHint)}" data-pathid="${escHtml(nodePathId)}">`;
     html += arrow;
-    html += `<span class="tree-name" data-tip="${escHtml(label)}">${icon} ${escHtml(label)}</span>`;
+    html += innerIcon;
+    html += `<span class="tree-name" data-tip="${escHtml(label)}">${escHtml(label)}</span>`;
     html += `<span class="tree-meta">${childCount}${snapCount}${freshBadge}${hintBadge}</span>`;
     html += `</div>`;
 
     if (hasChildren) {
       html += `<div id="${childDivId}" class="tree-children hidden" data-target="${childDivId}">`;
-      children.forEach(([childName, childNode]) => { html += renderNode(childNode, childName, depth + 1); });
+      children.forEach(childNode => { html += renderNode(childNode, depth + 1); });
       html += `</div>`;
     }
 
     // Snapshot table for leaf nodes — NO LONGER rendered here.
     // Clicking a leaf node now filters the right panel to that URL and expands the row there.
     // Empty leaves still show the placeholder div so tree height is consistent.
-    if (isPkg) {
-      if (snaps.length === 0) {
-        // Snapshot content is rendered into the right panel on click, not into the tree.
-        // Keep a minimal placeholder so tree height is stable — uses a fixed non-conflicting id.
-        html += `<div class="tree-children hidden ti-${depth + 1} mb8">
-          <div class="muted-box">
-            暂无采集数据<div class="fs11 mt2">页面可能返回登录页或无数据包</div>
-          </div></div>`;
-      }
-      // When snaps.length > 0: no placeholder div needed — clicking the leaf node
-      // directly populates the right panel via dataBuildFeed().
+    if (isPkg && snaps.length === 0) {
+      html += `<div class="tree-children hidden mb8">
+        <div class="muted-box">
+          暂无采集数据<div class="fs11 mt2">页面可能返回登录页或无数据包</div>
+        </div></div>`;
     }
 
     return html;
   }
 
   let treeHtml = '<div class="font-system">';
-  const rootChildren = root.__children ? Object.entries(root.__children).sort(([a],[b]) => {
-    const aV = /\d/.test(a); const bV = /\d/.test(b);
-    if (aV && !bV) return -1; if (!aV && bV) return 1;
-    return a.localeCompare(b, 'zh');
-  }) : [];
-  // Skip the top-level product name node if it's the only child (duplicates card title)
-  if (rootChildren.length === 1) {
-    const [, topNode] = rootChildren[0];
-    const topChildren = topNode.__children ? Object.entries(topNode.__children).sort(([a],[b]) => {
-      const aV = /\d/.test(a); const bV = /\d/.test(b);
-      if (aV && !bV) return -1; if (!aV && bV) return 1;
-      return a.localeCompare(b, 'zh');
-    }) : [];
-    topChildren.forEach(([childName, childNode]) => { treeHtml += renderNode(childNode, childName, 0); });
-  } else {
-    rootChildren.forEach(([name, node]) => { treeHtml += renderNode(node, name, 0); });
-  }
+  const rootChildren = Object.values(root.__children || {});
+  rootChildren.forEach(node => { treeHtml += renderNode(node, 0); });
   treeHtml += '</div>';
   return treeHtml;
 }
@@ -488,7 +513,7 @@ function editPkgType(id){
   const p=prods.find(x=>x.id===id);
   if(!p){toast('产品不存在','error');return;}
 
-  const MAP={sys:'系统',rule:'规则',nti:'威胁情报',av:'病毒库',apprule:'应用规则',url:'URL库',wcs:'恶意站点',judge:'研判',geo:'地理库',interface:'接口',special:'特殊',other:'其他',merge:'合并',client:'客户端',av_stream:'流式病毒库',test:'测试'};
+  const MAP={sys:'系统',rule:'规则',nti:'威胁情报',av:'病毒库',apprule:'应用规则',url:'URL库',wcs:'恶意站点',judge:'研判',geo:'地理库',interface:'接口',special:'特殊',other:'其他',merge:'合并',client:'客户端',av_stream:'流式病毒库',test:'测试',engine:'引擎'};
 
   // 解析 package_type（新格式 {types:[], paths:[], modes:{}} 或旧格式 [...]）
   let pt={types:[], paths:[], modes:{}};
@@ -584,7 +609,7 @@ function editPkgType(id){
       // 用 disc 的 modes 渲染树
       const discPt = { types: disc.types, paths: disc.paths, modes: disc.modes || {} };
       const discTreeHtml = buildTreeHtml(discPt, MAP);
-      pathTreeHtml = `<div class="mt12 fs11 text-gray-muted mb6">${icon('folder')} 采集到的目录结构</div><div class="list-box-240">${discTreeHtml}</div>`;
+      pathTreeHtml = `<div class="mt12 fs11 text-gray-muted mb6">${icon('folder')} 采集到的目录结构</div><div class="pt-list pt-list-sm" id="pt-type-list">${discTreeHtml}</div>`;
     }
 
     // 智能警告
@@ -650,14 +675,12 @@ function editPkgType(id){
   // 构建目录树（使用独立函数）
   const treeHtml = buildTreeHtml(pt, MAP);
 
-  // 弹窗内容：目录树 + mode 选择 + 保存/取消
+  // 弹窗内容：清洗后的可折叠路径树 + 每包采集模式 + 保存/取消
   _showModal('pkgtype');
   modalBody('pkgtype',`<div class="modal-body">
     <div class="title-15">${icon('box')} 包类型设置 <span class="gray-muted-12-400">「${escHtml(p.name)}」</span></div>
-    <div class="info-purple-note">
-      共 ${pt.types.length} 种包类型，${(pt.paths||[]).length} 条路径
-    </div>
-    <div class="list-box-320">
+    <div class="pp-chain-tip pt-summary">共 ${pt.types.length} 种包类型，${(pt.paths||[]).length} 条路径 · 点击分支标题展开/收起</div>
+    <div class="pt-list">
       ${treeHtml}
     </div>
     <div class="modal-form-actions">
@@ -941,11 +964,43 @@ function _prodRelTime(t){
   return fmtTZ(t,false);
 }
 
+// 产品列表「监控包类型」列：复用路径选择的清洗层级，按顶层路径分组汇总（如「信息技术应用创新系列 9」）；
+// 没有可用 chain 时回退旧的包类型汇总，保持历史数据兼容。
+function _prodPkgPathSummary(p){
+  if (!p || typeof _cpBuildProductTree !== 'function') return null;
+  let pt = p.package_type;
+  if (typeof pt === 'string') {
+    try { pt = JSON.parse(pt); } catch(e) { return null; }
+  }
+  if (!pt || !Array.isArray(pt.paths) || !pt.paths.length) return null;
+  const valid = pt.paths.filter(x => x && Array.isArray(x.chain) && x.chain.length >= 2);
+  if (!valid.length) return null;
+  const prodName = String(p.name || p.display_name || valid[0].chain[0] || '');
+  const tree = _cpBuildProductTree(valid, prodName);
+  if (!tree || !tree.pathCount) return null;
+  const kids = [...tree.children.values()].map(c => ({
+    label: c.disp || c.label || '',
+    count: c.pathCount || 0,
+    hasChildren: !!(c.children && c.children.size),
+  }));
+  if (!kids.length) return null;
+  return {total: tree.pathCount, kids};
+}
+
 function _prodPkgChips(p){
   const full=fmtPkgTypes(p.package_type);
   const parts=full?full.split(/,\s*/).filter(Boolean):[];
+  const summary=_prodPkgPathSummary(p);
   let h='';
-  if(!parts.length){
+  if(summary && summary.kids.length){
+    const max=2;
+    const kids=summary.kids.slice().sort((a,b)=>b.count-a.count);
+    kids.slice(0,max).forEach(k=>{
+      const meta=k.hasChildren ? {ico:'folder', cls:''} : (typeof _ppLeafMeta==='function' ? _ppLeafMeta(k.label) : {ico:'file', cls:''});
+      h+=`<span class="prod-pkg-chip"><span class="prod-pkg-ico">${icon(meta.ico)}</span><span class="prod-pkg-lbl">${escHtml(k.label)}</span><b>${escHtml(String(k.count))}</b></span>`;
+    });
+    if(kids.length>max)h+=`<span class="prod-pkg-chip is-more">+${kids.length-max}</span>`;
+  }else if(!parts.length){
     h='<span class="prod-pkg-chip is-empty">未设置</span>';
   }else{
     const max=2;
@@ -962,7 +1017,9 @@ function _prodPkgChips(p){
 
 function _prodPkgCell(p){
   const full=fmtPkgTypes(p.package_type)||'未设置';
-  return `<button type="button" class="prod-pkg-btn" data-on-click="editPkgType" data-args='${_dataArgs(p.id)}' data-tip="${escHtml('点击设置包类型：'+full)}" aria-label="设置 ${escHtml(p.name)} 的包类型">${_prodPkgChips(p)}</button>`;
+  const summary=_prodPkgPathSummary(p);
+  const tip=summary ? ('点击设置包类型与路径（共 '+summary.total+' 条路径）：'+full) : ('点击设置包类型：'+full);
+  return `<button type="button" class="prod-pkg-btn" data-on-click="editPkgType" data-args='${_dataArgs(p.id)}' data-tip="${escHtml(tip)}" aria-label="设置 ${escHtml(p.name)} 的包类型">${_prodPkgChips(p)}</button>`;
 }
 
 function _renderProductPager(total){
