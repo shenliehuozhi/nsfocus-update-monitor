@@ -33,7 +33,7 @@ def test_chain_picker_reuses_shared_modal_shell_and_tree():
         'pp-bsub', 'pp-row', 'pp-ico', 'pp-url', 'pp-chain-right', 'pp-chain-sel', 'pp-chain-ft',
         'cp-pick', 'cp-branch-arrow', 'cp-all-row', 'data-cp-chain=', 'data-cp-kind="leaf"', 'data-cp-kind="subtree"',
         'data-cp-search=', 'data-cp-bkey=', '_cpCleanSegs', '_cpBuildProductTree', '_cpNodeHtml',
-        '_cpShellLabel', 'cp-shell-tag', 'cp-lvl', 'cp-depth', 'data-cp-depth=',
+        'pt-tree', 'pt-row',
         '_cpApplyFilter', '_cpApplyExpand', '_cpApplyBranches', '_cpRevealSelected', '_cpToggleBranch', '_cpPick', '_cpSyncSelection',
         'renderChainSelList', 'confirmChainSelection', 'removeChainCond',
     ):
@@ -80,26 +80,23 @@ def test_chain_picker_styles_reuse_pp_visuals():
         '.pp-row.cp-opt.is-sel{border-color:var(--primary);background:var(--primary-light)}',
         '.cp-pick-sel{display:none}',
         '.cp-opt.is-sel .cp-pick-sel{display:inline}',
-        '.cp-tree .pp-bsub{margin-left:16px;padding-left:22px;border-left:2px solid var(--primary-light);gap:6px}',
-        '.cp-tree .pp-branch-hd.cp-opt{position:relative;background:var(--gray-bg)',
-        '.cp-lvl{',
-        '.cp-shell-tag{',
+        '.pt-tree .pp-branch-hd{',
+        '.pt-tree .pp-row.pt-row{',
+        '.pp-bsub{display:flex;flex-direction:column;gap:4px;margin-left:7px;padding:0 0 1px 13px;border-left:1px dashed #c3cddd}',
     ):
         assert needle in CSS, needle
+    for legacy in ('.cp-lvl{', '.cp-shell-tag{', '.cp-tree .pp-branch-hd.cp-opt{position:relative', '.cp-tree .pp-bsub{margin-left:16px'):
+        assert legacy not in CSS, legacy
 
 
-def test_chain_picker_hierarchy_guides_and_shell_dividers():
+def test_chain_picker_shares_product_tree_style():
     for needle in (
-        "const lvText = depth === 0 ? '一级' : depth === 1 ? '二级' : '三级';",
-        '<span class="cp-lvl">${lvText}</span>',
-        'class="pp-branch cp-depth${depth}"',
-        'class="pp-row cp-opt cp-depth${depth}',
-        'data-cp-depth="${depth}"',
-        "shell: String(chain[1] || '')",
-        'const shellLabel = _cpShellLabel(shell, prodName);',
-        '<div class="cp-shell-tag" data-cp-shell="${escHtml(shell)}">',
-        "if (s.indexOf('信息技术应用创新') >= 0) return '信息技术应用创新系列';",
-        "return rest || '标准升级包列表';",
-        "grp.querySelectorAll('.cp-shell-tag').forEach(tag =>",
+        '<div class="pp-tree pt-tree cp-tree">',
+        'class="pp-row cp-opt pt-row',
+        '<span class="cp-pick"><span class="cp-pick-on">',
+        '<span class="cp-branch-n">${node.pathCount} 项</span>',
+        "const lead = depth === 0 ? icon('folder') : '<span class=\"pp-bdot\"></span>';",
     ):
         assert needle in CHAIN, needle
+    for legacy in ('cp-lvl', 'cp-shell-tag', '_cpShellLabel', 'cp-depth', 'data-cp-depth=', "const lvText ="):
+        assert legacy not in CHAIN, legacy
