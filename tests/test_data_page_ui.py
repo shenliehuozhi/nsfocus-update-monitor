@@ -100,6 +100,7 @@ def test_detail_panel_neutral_copy_and_selection_distinction():
     assert '.feed-detail{background:#f8fafc' in CSS
     assert '.feed-row.feed-expanded.feed-row-selected' in CSS
     assert '.feed-row.feed-expanded .feed-arrow{transform:rotate(90deg)}' in CSS
+    assert '.data-prod-arrow,.feed-arrow,.feed-arrow-hd,.feed-arrow-w{display:none}' in CSS
 
 
 def test_activity_legend_moved_into_left_panel():

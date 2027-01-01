@@ -2288,6 +2288,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .data-left .tree-node.pp-dt-branch .tree-name{flex:1 1 auto;font-size:12px;font-weight:600;color:var(--text)}
 .data-left .tree-node.pp-dt-branch.lv2 .tree-name{font-weight:500}
 .data-left .tree-node.pp-dt-branch.lv3 .tree-name{font-weight:500;color:var(--muted)}
+/* 产品行与升级包行不显示展开箭头占位，点击整行仍可展开/收起 */
+.data-prod-arrow,.feed-arrow,.feed-arrow-hd,.feed-arrow-w{display:none}
 .data-left .tree-node.pp-dt-leaf{align-items:center;gap:6px;min-height:32px;margin:0;padding:4px 7px;border:1px solid var(--border);border-radius:8px;background:var(--card);transition:border-color .12s,background .12s}
 .data-left .tree-node.pp-dt-leaf:hover{border-color:var(--primary);background:var(--primary-fade)}
 .data-left .tree-node.pp-dt-leaf .pp-ico{width:16px;height:16px;border-radius:0;background:transparent;color:var(--muted)}
