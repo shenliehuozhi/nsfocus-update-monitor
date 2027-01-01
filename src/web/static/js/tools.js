@@ -31,7 +31,7 @@ async function toolsPage(){
           <div class="tool-card" data-on-click="toolRsasDownloadOpen">
             <div class="tool-ico">${icon('download')}</div>
             <div class="tool-title">RSAS / WVSS 漏洞库下载</div>
-            <div class="tool-desc">仅针对 RSAS、WVSS 的系统 / 插件升级包路径（含海光 HHA 系列）, 一次获取全部升级包的下载链接, 自动标明合集包与增量包, 按当前版本生成升级路线图, 支持复制路线链接用下载工具批量下载、导出 CSV 与生成下载指引。</div>
+            <div class="tool-desc">仅针对 RSAS、WVSS 的插件升级包路径（RSAS 系统插件 / Web 插件升级包, WVSS V6.0 插件升级包与海光 HHA 插件升级包V6）, 一次获取全部升级包的下载链接, 自动标明合集包与增量包, 按当前版本生成升级路线图, 支持复制路线链接用下载工具批量下载、导出 CSV 与生成下载指引。</div>
             <span class="tool-tag">RSAS · WVSS · 升级包下载</span>
             <div class="tool-cta">进入工具 ${icon('arrow')}</div>
           </div>
@@ -1395,9 +1395,10 @@ function tcsExportCsv(){
 
 // ── RSAS / WVSS 漏洞库下载：按产品路径批量获取全部升级包下载链接 ──
 // 仅处理「远程安全评估系统(RSAS)」的系统插件 / Web 插件升级包，以及
-// 「WEB应用漏洞扫描系统(WVSS)」的 V6.0 系统 / 插件升级包与海光 HHA 系列（系统升级包V6 / 插件升级包V6）
+// 「WEB应用漏洞扫描系统(WVSS)」的 V6.0 插件升级包与海光 HHA 插件升级包V6
+// （WVSS 系统升级包 / 特殊升级包、RSAS 系统升级包 / 补丁 / 规则包均不展示）
 const _RSAS_WHITELIST = new Set(['远程安全评估系统(RSAS)', 'WEB应用漏洞扫描系统(WVSS)']);
-const _RSAS_PATH_LABEL_RE = /^(系统插件升级包|web插件升级包|WVSS V6\.0系统升级包|WVSS V6\.0插件升级包|系统升级包V6|插件升级包V6)$/i;
+const _RSAS_PATH_LABEL_RE = /^(系统插件升级包|web插件升级包|WVSS V6\.0插件升级包|插件升级包V6)$/i;
 const _RSAS_WVSS_PLUGIN_PATH = 'WVSS V6.0插件升级包';
 const _RSAS_KIND_META = {
   bundle: {label: '合集包', cls: 'rsas-kind-bundle'},
@@ -1428,12 +1429,12 @@ async function toolRsasDownloadOpen(){
       <div class="card-bd">
         <div class="rd-toolbar">
           <input type="text" id="rsasUrl" placeholder="https://update.nsfocus.com/update/listRsasDetail/v/vulsys2 （RSAS 或 WVSS 升级包路径 URL）" data-tip="可手动编辑 URL，或点「选择产品路径」从 RSAS / WVSS 产品目录选取">
-          <button class="btn btn-outline" id="rsasPickerBtn" data-on-click="rsasOpenPicker" data-tip="从 RSAS / WVSS 产品目录选择系统 / 插件升级包路径">${icon('folder')} 选择产品路径</button>
+          <button class="btn btn-outline" id="rsasPickerBtn" data-on-click="rsasOpenPicker" data-tip="从 RSAS / WVSS 产品目录选择插件升级包路径">${icon('folder')} 选择产品路径</button>
           <button class="btn btn-primary" id="rsasFetchBtn" data-on-click="rsasFetch" data-args='${_dataArgs(false)}'>${icon('download')} 获取升级包</button>
           <button class="btn btn-outline btn-sm" id="rsasRefreshBtn" data-on-click="rsasFetch" data-args='${_dataArgs(true)}' data-tip="忽略缓存，重新从升级站点拉取当前路径">${icon('refresh')} 强制刷新</button>
           <span class="rd-status" id="rsasStatus"></span>
         </div>
-        <div class="info-bar mt12"><b>💡 一次获取整条路径的全部升级包下载地址</b>：仅处理 RSAS 系统插件 / Web 插件升级包，以及 WVSS V6.0 系统 / 插件升级包与海光 HHA 系列（系统升级包V6 / 插件升级包V6），列出页面上全部历史升级包（不受本地采集保留数量限制），自动标明「合集包 / 增量包」，并可切换到「升级路线图」按当前版本生成最短升级顺序、复制路线链接用下载工具批量下载，或生成下载指引。</div>
+        <div class="info-bar mt12"><b>💡 一次获取整条路径的全部升级包下载地址</b>：仅处理 RSAS 系统插件 / Web 插件升级包，以及 WVSS V6.0 插件升级包与海光 HHA 插件升级包V6（不展示系统升级包），列出页面上全部历史升级包（不受本地采集保留数量限制），自动标明「合集包 / 增量包」，并可切换到「升级路线图」按当前版本生成最短升级顺序、复制路线链接用下载工具批量下载，或生成下载指引。</div>
         <div id="rsasBody"></div>
       </div>
     </div>
@@ -2791,139 +2792,6 @@ function _rsasProductPaths(p){
   return (base && Array.isArray(base.paths)) ? base.paths : [];
 }
 
-async function rsasOpenPicker(){
-  const existing = document.getElementById('rsasPickerOverlay');
-  if (existing) existing.remove();
-  const overlay = document.createElement('div');
-  overlay.id = 'rsasPickerOverlay';
-  overlay.className = 'rd-picker-overlay';
-  overlay.onclick = ev => { if (ev.target === overlay) overlay.remove(); };
-  overlay.innerHTML = `
-    <div class="rd-picker-modal">
-      <div class="rd-picker-hd">
-        <span class="rd-picker-title">📂 选择产品路径 · RSAS / WVSS 漏洞库下载</span>
-        <button class="btn btn-xs btn-outline" data-on-click="_removeById" data-args='${_dataArgs('rsasPickerOverlay')}'>✕ 关闭</button>
-      </div>
-      <div class="rd-picker-bd">
-        <div class="muted-11 p8x18" id="rsasPickerHint">加载 RSAS / WVSS 产品目录…</div>
-        <div class="p8x18"><input type="text" id="rsasPickerFilter" class="input-sm w-full-center" placeholder="筛选产品名…"></div>
-        <div id="rsasPickerList"><div class="rd-picker-loading">加载产品目录中...</div></div>
-      </div>
-      <div class="rd-picker-hd flex items-center gap8">
-        <span class="muted-12">展开产品并点击产品路径右侧「✅ 选取」，自动获取该路径全部升级包及下载地址</span>
-        <button class="btn btn-outline btn-sm ml-auto" data-on-click="_removeById" data-args='${_dataArgs('rsasPickerOverlay')}'>关闭</button>
-      </div>
-    </div>`;
-  document.body.appendChild(overlay);
-
-  let products;
-  try {
-    const r = await api('/system/products');
-    if (r.code !== 0) throw new Error(r.message || '加载失败');
-    const dataObj = r.data || {};
-    const all = Array.isArray(dataObj) ? dataObj : (dataObj.products || []);
-    products = all.filter(p => p.is_active && _RSAS_WHITELIST.has(p.name));
-  } catch (e) {
-    const listEl = overlay.querySelector('#rsasPickerList');
-    if (listEl) listEl.innerHTML = `<div class="rd-picker-error">⚠️ 加载失败: ${escHtml(e.message || String(e))}<br><span class="muted-11">请手动输入 URL 或重试</span></div>`;
-    return;
-  }
-
-  const list = overlay.querySelector('#rsasPickerList');
-  const hint = overlay.querySelector('#rsasPickerHint');
-  if (!list) return;
-  if (!products.length) {
-    if (hint) hint.innerHTML = `仅列出已启用的 <b>RSAS / WVSS</b> 产品（白名单：${escHtml([..._RSAS_WHITELIST].join(' / '))}）`;
-    list.innerHTML = `<div class="rd-picker-error">⚠️ 当前没有可用的 RSAS / WVSS 产品<br><span class="muted-11">请先到「产品」页启用 RSAS 或 WVSS 产品并完成包路径发现</span></div>`;
-    return;
-  }
-  if (hint) hint.innerHTML = `仅列出已启用的 <b>RSAS / WVSS</b> 产品：RSAS 的系统插件 / Web 插件升级包，WVSS 的 V6.0 系统 / 插件升级包与海光 HHA 系列（系统升级包V6 / 插件升级包V6）；展开产品后点击路径右侧「✅ 选取」即可一次获取该路径全部升级包的下载地址。`;
-
-  // 只展示支持的系统 / 插件升级包路径，其他类型路径隐藏；同一 URL 只保留一条
-  const filterPaths = paths => {
-    const seen = new Set();
-    const out = [];
-    (paths || []).forEach(pth => {
-      const chain = pth.chain || [];
-      const leaf = String(chain[chain.length - 1] || '').trim();
-      if (!_RSAS_PATH_LABEL_RE.test(leaf)) return;
-      const u = String(pth.url || '').trim();
-      if (!u || seen.has(u)) return;
-      seen.add(u);
-      out.push(pth);
-    });
-    return out;
-  };
-  const rdpKind = 'rsas_p';
-  list.innerHTML = products.map((p, idx) => {
-    const allPaths = filterPaths(_rsasProductPaths(p));
-    const cardId = `${rdpKind}_card_${idx}`;
-    const bodyId = cardId + '_body';
-    let treeHtml;
-    if (!allPaths.length) {
-      treeHtml = '<div class="muted-12 p8x12">该产品下没有支持的系统 / 插件升级包路径</div>';
-    } else {
-      treeHtml = buildDataTreeHtml({paths: allPaths}, {}, typeCN, {}, '', `${rdpKind}_${idx}`);
-    }
-    return `<div class="rd-picker-product" id="${cardId}" data-rsas-name="${escHtml(p.name)}">
-      <div class="rd-picker-prod-hd" data-on-click="toolDiffToggleProduct" data-args='${_dataArgs('$el')}'>
-        <span class="rd-picker-arrow">▶</span>
-        <span>${escHtml(p.name)}</span>
-        <span class="rd-picker-count">${allPaths.length} paths</span>
-      </div>
-      <div class="rd-picker-paths-wrap hidden" id="${bodyId}">${treeHtml}</div>
-    </div>`;
-  }).join('');
-
-  // 路径数量很少（最多 6 条），默认展开产品卡片与树形层级，减少点击
-  list.querySelectorAll('.rd-picker-prod-hd').forEach(h => h.classList.add('open'));
-  list.querySelectorAll('.rd-picker-paths-wrap').forEach(w => w.classList.remove('hidden'));
-  list.querySelectorAll('.tree-children').forEach(c => {
-    if (c.querySelector('.tree-node')) c.classList.remove('hidden');
-  });
-  list.querySelectorAll('.tree-node').forEach(n => {
-    const ch = n.nextElementSibling;
-    if (!ch || !ch.classList.contains('tree-children') || !ch.querySelector('.tree-node')) return;
-    const toggle = [...n.children].find(c => c.classList.contains('tree-toggle'));
-    if (toggle) toggle.innerHTML = '&#9660;';
-  });
-
-  const filter = overlay.querySelector('#rsasPickerFilter');
-  if (filter) filter.addEventListener('input', () => {
-    const kw = filter.value.trim().toLowerCase();
-    list.querySelectorAll('.rd-picker-product').forEach(item => {
-      item.classList.toggle('hidden', !!kw && (item.getAttribute('data-rsas-name') || '').toLowerCase().indexOf(kw) < 0);
-    });
-  });
-
-  list.querySelectorAll('.tree-node[data-isleaf="1"]').forEach(leaf => {
-    if (leaf.querySelector('.rd-picker-select-btn')) return;
-    const url = leaf.getAttribute('data-url') || '';
-    const chainJson = leaf.getAttribute('data-chain') || '[]';
-    const btn = document.createElement('button');
-    btn.className = 'rd-picker-select-btn btn btn-xs btn-primary';
-    btn.textContent = '✅ 选取';
-    btn.onclick = ev => {
-      ev.stopPropagation();
-      let chainStr = '';
-      try { chainStr = JSON.parse(chainJson).join(' › '); } catch (e) {}
-      rsasSelectPathByUrl(url, chainStr);
-    };
-    leaf.appendChild(btn);
-  });
-
-  overlay.addEventListener('click', function(ev){
-    if (ev.target.closest('.rd-picker-select-btn')) return;
-    const leafNode = ev.target.closest('.tree-node[data-isleaf="1"]');
-    if (!leafNode) return;
-    ev.preventDefault();
-    const url = leafNode.getAttribute('data-url') || '';
-    const chainJson = leafNode.getAttribute('data-chain') || '[]';
-    let chainStr = '';
-    try { chainStr = JSON.parse(chainJson).join(' › '); } catch (e) {}
-    rsasSelectPathByUrl(url, chainStr);
-  });
-}
 
 function rsasSelectPathByUrl(url, chainStr){
   if (!url) { rdToast('该路径没有 URL，无法获取升级包', 'error'); return; }

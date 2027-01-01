@@ -457,14 +457,12 @@ def plan_upgrade_route(start_version: str, packages_or_roadmap) -> list:
 
 # 升级包下载工具支持的产品与路径叶子类型：
 # - RSAS：系统插件升级包 / Web 插件升级包
-# - WVSS：V6.0 系统升级包 / 插件升级包，以及海光 HHA 系列的系统升级包V6 / 插件升级包V6
-#   （特殊升级包 / 定制包不纳入，与 RSAS 不处理系统升级包 / 补丁 / 规则包一致）
+# - WVSS：只处理插件升级包（WVSS V6.0插件升级包 / 海光 HHA 插件升级包V6）
+#   （系统升级包、特殊升级包 / 定制包不展示不处理，与 RSAS 不处理系统升级包 /
+#   补丁 / 规则包一致）
 ALLOWED_PRODUCT_PATHS = {
     '远程安全评估系统(RSAS)': ('系统插件升级包', 'web插件升级包'),
-    'WEB应用漏洞扫描系统(WVSS)': (
-        'WVSS V6.0系统升级包', 'WVSS V6.0插件升级包',
-        '系统升级包V6', '插件升级包V6',
-    ),
+    'WEB应用漏洞扫描系统(WVSS)': ('WVSS V6.0插件升级包', '插件升级包V6'),
 }
 # 兼容旧常量：RSAS 允许的路径类型
 TARGET_PATH_LABELS = ALLOWED_PRODUCT_PATHS['远程安全评估系统(RSAS)']

@@ -1,8 +1,9 @@
 """RSAS 漏洞库下载 API — /api/tools/rsas/*
 
-  GET /api/tools/rsas/packages?url=<RSAS 产品路径 URL>[&refresh=1]
-      校验 URL 是否属于已启用的 RSAS 产品下的「系统插件升级包 / Web 插件升级包」
-      路径（其他产品与路径类型不处理）→ 用采集 Session 实时拉取该路径页面 →
+  GET /api/tools/rsas/packages?url=<RSAS / WVSS 产品路径 URL>[&refresh=1]
+      校验 URL 是否属于已启用的 RSAS / WVSS 产品下的插件升级包路径
+      （RSAS 系统插件 / Web 插件升级包，WVSS 插件升级包；其他产品与路径类型不处理，
+      系统升级包 / 特殊升级包均不放行）→ 用采集 Session 实时拉取该路径页面 →
       解析页面表格得到全部历史升级包（不受快照保留窗口限制）→ 返回每条包的版本、
       类型（合集包 / 增量包 / 全量包 / 未标注）、适用基线、大小、发布时间、MD5、
       绝对下载地址，以及按基线依赖生成的升级路线图 roadmap。
@@ -71,11 +72,11 @@ def _known_rsas_paths() -> dict:
     返回 {path: {'products': [...], 'chains': [[...]], 'types': [...]}}。
     白名单（ALLOWED_PRODUCT_PATHS）：
     - 远程安全评估系统(RSAS)：系统插件升级包 / Web 插件升级包
-    - WEB应用漏洞扫描系统(WVSS)：WVSS V6.0系统升级包 / WVSS V6.0插件升级包 /
-      系统升级包V6 / 插件升级包V6（海光 HHA 系列）
-    RSASM、RSAS-AAS、RSAS 5.0、RSAS 系统升级包 / 补丁 / 规则包，WVSS 特殊升级包 /
-    定制包及其他产品一律不进入白名单。路径来源同时兼容 package_type 与
-    package_type_discovered，两者任一包含即可通过校验。
+    - WEB应用漏洞扫描系统(WVSS)：WVSS V6.0插件升级包 / 插件升级包V6（海光 HHA 系列）
+    RSASM、RSAS-AAS、RSAS 5.0、RSAS 系统升级包 / 补丁 / 规则包，WVSS 系统升级包
+    （WVSS V6.0系统升级包 / 系统升级包V6）、特殊升级包 / 定制包及其他产品一律不进入
+    白名单。路径来源同时兼容 package_type 与 package_type_discovered，两者任一包含
+    即可通过校验。
     """
     from src.models.database import query
 

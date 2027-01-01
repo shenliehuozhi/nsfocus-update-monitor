@@ -34,7 +34,9 @@ from src.core.rsas_packages import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOLS = (ROOT / 'src' / 'web' / 'static' / 'js' / 'tools.js').read_text(encoding='utf-8')
+JS_DIR = ROOT / 'src' / 'web' / 'static' / 'js'
+TOOLS = (JS_DIR / 'tools.js').read_text(encoding='utf-8')
+PICKER = (JS_DIR / 'rsas_picker.js').read_text(encoding='utf-8')
 ROUTES_INIT = (ROOT / 'src' / 'web' / 'routes' / '__init__.py').read_text(encoding='utf-8')
 
 
@@ -160,16 +162,26 @@ def test_rsas_tool_entry_and_picker_share_modal_shell():
     assert 'toolRsasDownloadOpen' in home
     assert 'RSAS / WVSS 漏洞库下载' in home
 
-    picker = _section('async function rsasOpenPicker', 'function rsasSelectPathByUrl')
-    assert 'class="rd-picker-modal"' in picker
+    # picker 拆到独立文件 rsas_picker.js（tools.js 保持 3000 行以内）
+    picker = PICKER
+    assert 'rd-picker-modal rsas-pk-modal' in picker
     assert 'class="rd-picker-hd"' in picker
-    assert 'placeholder="筛选产品名…"' in picker
-    assert 'rd-picker-product' in picker
-    assert 'rd-picker-select-btn' in picker
-    assert '✅ 选取' in picker
-    assert 'flex items-center gap8' in picker  # 底部操作栏
-    assert 'rsasSelectPathByUrl(url, chainStr)' in picker
+    assert 'placeholder="筛选产品或路径…"' in picker
+    assert 'rsas-pk-group' in picker
+    assert 'rsas-pk-row' in picker
+    assert 'rsas-pk-ft' in picker                   # 底部操作栏
+    assert 'rsasSelectPathByUrl(url, chain.join' in picker
     assert '_RSAS_WHITELIST' in picker
+    assert '/static/js/rsas_picker.js' in (ROOT / 'src' / 'web' / 'templates' / 'index.html').read_text(encoding='utf-8')
+    # 扁平卡片列表，不再使用多级嵌套路径树
+    for legacy in ('buildDataTreeHtml', 'rd-picker-product', 'rd-picker-select-btn', '✅ 选取'):
+        assert legacy not in picker
+    # 路径上下文精简 / 单条卡片渲染 / 归一 URL 辅助函数
+    helpers = PICKER[:PICKER.index('async function rsasOpenPicker')]
+    for needle in ('_rsasPathCtx', '_rsasMergeCtx', '_rsasLeafMeta', '_rsasPathRowHtml', '_rsasFullUrl',
+                   '信息技术应用创新系列', 'data-search=', 'rsas-pk-row', 'rsas-pk-pick',
+                   'rsas-pk-cur'):
+        assert needle in helpers
 
 
 def test_rsas_download_ui_marks_kinds_and_copies_links():
@@ -178,9 +190,10 @@ def test_rsas_download_ui_marks_kinds_and_copies_links():
         '合集包', '增量包', '全量包', '未标注',
         'rsasKindChips', 'rsasToggleAll', 'rsasCopySelectedLinks',
         'rsasExportCsv', 'rsasOpenGuide', 'rsasCopyLink',
-        'rsasSelectPathByUrl',
     ):
         assert needle in rsas
+    # 选中路径后的入库/拉取入口由 tools.js 提供，picker 在 rsas_picker.js 中调用它
+    assert 'function rsasSelectPathByUrl(' in TOOLS and 'rsasSelectPathByUrl(' in PICKER
     # 行渲染里标注类型徽章 + 下载链接
     rows = _section('function rsasRenderRows', 'function rsasUpdateSelUI')
     assert 'rsas-kind' in rows
@@ -197,15 +210,15 @@ def test_rsas_download_ui_marks_kinds_and_copies_links():
 
 
 def test_rsas_picker_only_shows_supported_rsas_wvss_paths():
-    picker = _section('async function rsasOpenPicker', 'function rsasSelectPathByUrl')
+    picker = PICKER
     assert "_RSAS_WHITELIST = new Set(['远程安全评估系统(RSAS)', 'WEB应用漏洞扫描系统(WVSS)'])" in TOOLS
     assert 'RSASM' not in _section('// ── RSAS / WVSS 漏洞库下载', 'async function toolRsasDownloadOpen')
     assert '_RSAS_PATH_LABEL_RE' in picker
     assert 'filterPaths' in picker
     assert '系统插件 / Web 插件升级包' in picker
-    assert 'V6.0 系统 / 插件升级包' in picker
-    # 只展示升级包路径：WVSS 特殊升级包 / 定制包不纳入白名单
-    for bad in ('特殊升级包', 'WVSS V6.0特殊升级包'):
+    assert 'V6.0 插件升级包与海光 HHA 插件升级包V6' in picker
+    # 只展示插件升级包路径：WVSS 系统升级包 / 特殊升级包 / 定制包均不纳入白名单
+    for bad in ('特殊升级包', 'WVSS V6.0特殊升级包', '系统升级包V6', 'WVSS V6.0系统升级包'):
         assert bad not in _section('const _RSAS_PATH_LABEL_RE', 'const _RSAS_KIND_META')
 
 
@@ -339,19 +352,17 @@ def test_known_rsas_paths_only_accepts_system_and_web_plugin_paths(monkeypatch):
         '/update/listRsasDetail/v/rsassys', '/update/listRsasDetail/v/vulca',
         '/update/listAas/v/v5', '/update/listRsasScDetail/v/vulsys',
         '/update/listRsasmDetail/v/2021101401', '/update/listWafV69Detail/v/rule',
-        # WVSS 特殊升级包不纳入，只放行 V6.0 系统 / 插件升级包与海光 HHA 系列系统 / 插件升级包
+        # WVSS 只放行插件升级包，系统升级包 / 特殊升级包均不纳入
+        '/update/listWvssDetail/v/6/t/sys', '/update/listWvssSpecialDetail/v/hha-sys',
         '/update/listWvssSpecialDetail/v/ctm', '/update/listWvssSpecialDetail/v/hha-spl',
     ):
         assert bad not in known
     for good in (
-        '/update/listWvssDetail/v/6/t/sys', '/update/listWvssDetail/v/6/t/plg',
-        '/update/listWvssSpecialDetail/v/hha-sys', '/update/listWvssSpecialDetail/v/hha-plg',
+        '/update/listWvssDetail/v/6/t/plg', '/update/listWvssSpecialDetail/v/hha-plg',
     ):
         assert good in known
         assert known[good]['products'] == ['WEB应用漏洞扫描系统(WVSS)']
-    assert known['/update/listWvssDetail/v/6/t/sys']['types'] == ['WVSS V6.0系统升级包']
     assert known['/update/listWvssDetail/v/6/t/plg']['types'] == ['WVSS V6.0插件升级包']
-    assert known['/update/listWvssSpecialDetail/v/hha-sys']['types'] == ['系统升级包V6']
     assert known['/update/listWvssSpecialDetail/v/hha-plg']['types'] == ['插件升级包V6']
 
 
@@ -382,15 +393,15 @@ def test_wvss_product_and_path_detection():
     assert is_wvss_standard_plugin_path('WVSS V6.0插件升级包')
     assert not is_wvss_standard_plugin_path('插件升级包V6')
     # 带 product 时按产品白名单校验
-    assert is_target_path(['WEB应用漏洞扫描系统(WVSS)', 'WVSS V6.0系统升级包'], 'WEB应用漏洞扫描系统(WVSS)')
+    assert not is_target_path(['WEB应用漏洞扫描系统(WVSS)', 'WVSS V6.0系统升级包'], 'WEB应用漏洞扫描系统(WVSS)')
     assert is_target_path(['WEB应用漏洞扫描系统(WVSS)', 'WVSS V6.0插件升级包'], 'WEB应用漏洞扫描系统(WVSS)')
-    assert is_target_path(['[信息技术应用创新系列]', 'WEB应用漏洞扫描系统（WVSS）列表', '海光系列', 'HHA系列', '系统升级包V6'],
-                          'WEB应用漏洞扫描系统(WVSS)')
+    assert not is_target_path(['[信息技术应用创新系列]', 'WEB应用漏洞扫描系统（WVSS）列表', '海光系列', 'HHA系列', '系统升级包V6'],
+                              'WEB应用漏洞扫描系统(WVSS)')
     assert is_target_path(['WEB应用漏洞扫描系统(WVSS)', '插件升级包V6'], 'WEB应用漏洞扫描系统(WVSS)')
     assert not is_target_path(['WEB应用漏洞扫描系统(WVSS)', 'WVSS V6.0特殊升级包'], 'WEB应用漏洞扫描系统(WVSS)')
     assert not is_target_path(['WEB应用漏洞扫描系统(WVSS)', '特殊升级包'], 'WEB应用漏洞扫描系统(WVSS)')
     assert not is_target_path(['WEB应用漏洞扫描系统(WVSS)', '系统插件升级包'], 'WEB应用漏洞扫描系统(WVSS)')
-    assert is_target_path(['WEB应用漏洞扫描系统(WVSS)', 'WVSS V6.0系统升级包'])  # 兼容不传 product 的旧调用
+    assert is_target_path(['WEB应用漏洞扫描系统(WVSS)', 'WVSS V6.0插件升级包'])  # 兼容不传 product 的旧调用
 
 
 def test_wvss_version_and_base_parsing():
@@ -626,8 +637,12 @@ def test_rsas_guide_export_pdf_and_docx():
 def test_wvss_frontend_support():
     consts = _section('const _RSAS_WHITELIST', 'const _RSAS_KIND_META')
     assert "'WEB应用漏洞扫描系统(WVSS)'" in consts
-    for lbl in ('WVSS V6\\.0系统升级包', 'WVSS V6\\.0插件升级包', '系统升级包V6', '插件升级包V6'):
+    for lbl in ('WVSS V6\\.0插件升级包', '插件升级包V6'):
         assert lbl in consts
+    # WVSS 仅展示插件升级包，系统升级包不再纳入白名单
+    for drop in ('WVSS V6\\.0系统升级包', '系统升级包V6'):
+        assert drop not in consts
+    assert '系统升级包' not in _section('const _RSAS_PATH_LABEL_RE', 'const _RSAS_KIND_META')
     # 路线规划与后端一致的基线匹配：>= 累积基线 / lo~hi 区间
     base = _section('function _rsasBaseMatch', 'function _rsasPkgByVersion')
     assert "indexOf('>=')" in base and "indexOf('~')" in base

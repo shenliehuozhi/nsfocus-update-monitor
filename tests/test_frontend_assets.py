@@ -24,7 +24,7 @@ from tests.frontend_source import INDEX_HTML, WEB, js_source, script_paths
 EXPECTED_ORDER = [
     'core.js', 'data.js', 'data_push.js', 'pages.js', 'history.js',
     'products.js', 'log_viewer.js', 'collection.js', 'events_center.js', 'observability.js',
-    'account.js', 'tools.js', 'bootstrap.js',
+    'account.js', 'rsas_picker.js', 'tools.js', 'bootstrap.js',
 ]
 MAX_HTML_LINES = 80
 MAX_JS_LINES = 3000

@@ -11,7 +11,7 @@ STATIC = WEB / 'static'
 EXPECTED_JS = [
     'core.js', 'data.js', 'data_push.js', 'pages.js', 'history.js',
     'products.js', 'log_viewer.js', 'collection.js', 'events_center.js', 'observability.js',
-    'account.js', 'tools.js', 'bootstrap.js',
+    'account.js', 'rsas_picker.js', 'tools.js', 'bootstrap.js',
 ]
 
 
