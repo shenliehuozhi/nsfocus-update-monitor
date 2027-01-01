@@ -1600,10 +1600,10 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .data-left-empty .empty-state-icon{width:36px;height:36px;margin-bottom:8px}
 .data-left-empty .empty-state-title{font-size:13px}
 .data-left-empty .empty-state-desc{font-size:11.5px}
-.data-prod{margin-bottom:2px;border-radius:6px;border-color:transparent;background:transparent;box-shadow:none}
-.data-prod:hover{border-color:var(--border);background:var(--card)}
+.data-prod{margin-bottom:4px;border:1px solid var(--border);border-radius:8px;background:var(--card);box-shadow:none}
+.data-prod:hover{border-color:var(--primary-light)}
 .data-prod.card-selected{border-color:#bfd0ff!important;background:var(--primary-light);box-shadow:0 0 0 1px rgba(67,97,238,.18)}
-.data-prod-hd{gap:6px;padding:3px 8px;min-height:26px;border-radius:6px;flex-wrap:nowrap}
+.data-prod-hd{gap:6px;padding:3px 8px;min-height:26px;border-radius:8px;flex-wrap:nowrap}
 .data-prod-hd:hover{background:var(--gray-bg)}
 .data-prod-arrow{font-size:9px;color:var(--gray-disabled);width:10px;text-align:center;transition:color .12s;flex-shrink:0}
 .data-prod-name{font-size:12.5px;font-weight:600;color:var(--text)}
@@ -2289,7 +2289,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .data-left .tree-node.pp-dt-branch.lv2 .tree-name{font-weight:500}
 .data-left .tree-node.pp-dt-branch.lv3 .tree-name{font-weight:500;color:var(--muted)}
 /* 产品行与升级包行保留极窄的小箭头指示，尽量少占横向空间 */
-.data-prod-hd{gap:3px}
+.data-prod-hd{gap:5px}
 .data-prod-arrow{display:inline-flex;align-items:center;justify-content:center;width:6px;flex:0 0 6px;font-size:7px;text-align:center;padding:0}
 .feed-arrow{width:10px;flex:0 0 10px;padding:4px 0;font-size:8px}
 .feed-arrow-w,.feed-arrow-hd{width:12px;flex:0 0 12px}

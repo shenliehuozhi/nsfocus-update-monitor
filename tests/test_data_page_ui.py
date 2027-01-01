@@ -14,6 +14,20 @@ def test_product_card_title_is_single_line_ellipsis():
     assert 'const prodName = src.display_name || src.name || String(sid);' in source
 
 
+def test_product_card_dot_left_and_rounded_box():
+    """产品卡：状态点在左侧替代三角指示，卡片为圆角矩形框；单击展开/再点收起。"""
+    source = js_source()
+    # 左侧产品卡头部不再有三角箭头，状态点挪到名称左侧
+    assert 'tree-arrow data-prod-arrow' not in source
+    assert '<span class="data-prod-dot data-prod-dot-${freshness}" data-tip="${freshTip}"></span>\n        <span class="flex-1 min-w0 ellipsis data-prod-name"' in source
+    # 圆角矩形卡片
+    assert '.data-prod{margin-bottom:4px;border:1px solid var(--border);border-radius:8px;background:var(--card);box-shadow:none}' in CSS
+    assert '.data-prod:hover{border-color:var(--primary-light)}' in CSS
+    # 单击展开/再点收起：cardToggle 委托 + productCardToggle 懒渲染
+    assert 'data-action="cardToggle" data-body-id="${treeBodyId}"' in source
+    assert 'function productCardToggle(bodyId)' in source
+
+
 def test_ellipsis_utilities_are_defined():
     assert '.ellipsis{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' in CSS
     assert '.min-w0{min-width:0}' in CSS

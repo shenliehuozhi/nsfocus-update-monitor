@@ -1423,9 +1423,8 @@ function dataRenderLeft() {
     const isSel = _dataSelectedSid != null && String(_dataSelectedSid) === String(sid);
     html += `<div class="card data-prod${isSel ? ' card-selected' : ''}" id="${cardId}">
       <div class="card-hd data-prod-hd pointer" data-action="cardToggle" data-body-id="${treeBodyId}">
-        <span class="tree-arrow data-prod-arrow">&#9656;</span>
-        <span class="flex-1 min-w0 ellipsis data-prod-name" data-tip="${escHtml(prodName)}">${escHtml(prodName)}</span>
         <span class="data-prod-dot data-prod-dot-${freshness}" data-tip="${freshTip}"></span>
+        <span class="flex-1 min-w0 ellipsis data-prod-name" data-tip="${escHtml(prodName)}">${escHtml(prodName)}</span>
       </div>
       <div class="card-bd pt0 data-prod-bd hidden" id="${treeBodyId}">
         <div class="py8-4" id="${cardId}_tree" data-tree-sid="${escHtml(String(sid))}"></div>
