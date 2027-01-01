@@ -162,7 +162,9 @@ def test_digest_weekly_enqueues_with_week_period():
     mock_digest.assert_called_once()
     args = mock_digest.call_args.args
     period_key = args[2]
-    assert period_key.startswith(str(datetime.now().year)) and '-W' in period_key
+    # weekly 周期键按 ISO 周年份（跨年边界时与日历年不同），与 digest_period_key 实现保持一致
+    iso_year = datetime.now().isocalendar()[0]
+    assert period_key.startswith(f'{iso_year}-W') and '-W' in period_key
     mock_send.assert_not_called()
 
 
