@@ -1,21 +1,21 @@
-"""产品管理包类型树与采集数据产品树统一复用共享 .pp-* 层级路径视觉。"""
-from tests.frontend_source import WEB, js_source
+"""产品管理包类型树与采集数据产品树统一复用共享 .pp-* 层级路径视觉（保留完整原始路径）。"""
+from tests.frontend_source import WEB
 
-JS = js_source()
 PRODUCTS = (WEB / 'static' / 'js' / 'products.js').read_text(encoding='utf-8')
 DATA = (WEB / 'static' / 'js' / 'data.js').read_text(encoding='utf-8')
 CSS = (WEB / 'static' / 'css' / 'app.css').read_text(encoding='utf-8')
 
 
-def test_pkgtype_tree_uses_shared_pp_visuals():
-    """包类型设置弹窗的目录树复用 chain_picker 的清洗层级与 .pp-* 折叠分支。"""
+def test_pkgtype_tree_uses_shared_pp_visuals_on_full_path():
+    """包类型设置弹窗保留采集到的完整原始 chain，只升级 .pp-* 折叠分支视觉。"""
+    # 绝不调用 chain_picker 的路径清洗（去产品名/列表壳层）
+    assert '_cpCleanSegs' not in PRODUCTS
+    assert '_prodCleanChainTree' not in PRODUCTS
+    assert 'const label = MAP[name] || name;' in PRODUCTS
+    assert 'if (idx === chain.length - 1) { node._isPkg = true; node._types = p.types || []; node._url = p.url || \'\'; }' in PRODUCTS
     for needle in (
-        'function _prodCleanSegs(chain, prodName)',
-        'function _prodCleanChainTree(paths, prodName)',
-        'function _prodNameCleanChildren(node)',
         'function buildTreeHtml(pt, MAP)',
         'function ptTreeToggle(el, ev)',
-        "typeof _cpCleanSegs === 'function'",
         "typeof _ppLeafMeta === 'function'",
         'class="pp-tree pt-tree"',
         'class="pp-branch-hd lv${lv} pt-br-hd"',
@@ -23,12 +23,11 @@ def test_pkgtype_tree_uses_shared_pp_visuals():
         'class="pp-bsub hidden"',
         'class="pp-row pt-row"',
         'class="pp-ico ${meta.cls}"',
-        'class="pp-name"',
+        'class="pp-name" data-tip="${escHtml(label)}"',
         'data-on-click="ptTreeToggle"',
         'data-on-keydown="ptTreeToggle"',
     ):
         assert needle in PRODUCTS, needle
-    assert '.list-box-320' not in PRODUCTS
     assert '<div class="pt-list">' in PRODUCTS
     assert '点击分支标题展开/收起' in PRODUCTS
     for needle in (
@@ -47,10 +46,14 @@ def test_pkgtype_diff_tree_reuses_new_renderer():
     assert '.pt-list-sm{max-height:260px}' in CSS
 
 
-def test_data_tree_uses_shared_pp_visuals_and_keeps_raw_chain():
-    """采集数据左侧产品树用清洗后的层级展示，但点击仍按原始 chain 前缀筛选。"""
+def test_data_tree_uses_shared_pp_visuals_and_keeps_full_chain():
+    """采集数据左侧产品树完整保留原 chain 与筛选语义，只升级视觉。"""
+    assert 'const chain = p.chain || [];' in PRODUCTS
+    assert 'if (chain.length < 2) return;' in PRODUCTS
+    assert 'node.__chain = accChain.concat([name]);' in PRODUCTS
+    # 原有产品名唯一根节点跳过逻辑保持不变
+    assert 'Skip the top-level product name node if it\'s the only child' in PRODUCTS
     for needle in (
-        'const root = _prodCleanChainTree(validPaths, alias || \'\');',
         'pp-dt-branch lv\' + Math.min(depth + 1, 3)',
         'pp-dt-leaf',
         'class="cp-branch-lead"',
@@ -68,9 +71,6 @@ def test_data_tree_uses_shared_pp_visuals_and_keeps_raw_chain():
         '.data-left .tree-node.tree-node-selected{',
     ):
         assert needle in CSS, needle
-    # 节点仍保留原始 chain 末段作为 verHint / pkgHint，对齐 snap 字段
-    assert "const childPkgNames = Object.values(node.__children || {})" in PRODUCTS
-    assert "c.__chain || []).slice(-1)[0]" in PRODUCTS
 
 
 def test_data_tree_arrow_sync_supports_both_toggle_classes():
