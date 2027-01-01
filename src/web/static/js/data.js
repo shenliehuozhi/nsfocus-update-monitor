@@ -1355,8 +1355,8 @@ function _dataEnsureTree(cardBody) {
   }
 }
 
-// 左侧产品树宽度自适应：按当前可见的最长路径（含缩进与右侧徽标）自动撑开，
-// 上限为视口 42% / 620px，既不截断路径又为右侧表格留出足够空间。
+// 左侧产品树宽度自适应：按当前可见的最长路径（含缩进与右侧徽标）按需撑开，
+// 默认 240px，上限为视口 32% / 440px，既不截断路径又尽量少占右侧表格空间。
 let _dataFitRaf = 0;
 function _dataFitLeftWidth(){
   if (_dataFitRaf) return;
@@ -1367,7 +1367,7 @@ function _dataFitLeftWidth(){
     const body = document.getElementById('dataLeftBody');
     if (!layout || !panel || !body) return;
     if (window.innerWidth <= 900 || layout.classList.contains('data-left-collapsed')) return;
-    layout.style.setProperty('--data-left-width', '300px');
+    layout.style.setProperty('--data-left-width', '240px');
     const panelW = panel.getBoundingClientRect().width;
     let grow = 0;
     body.querySelectorAll('.data-prod-hd, .tree-row').forEach(row => {
@@ -1377,8 +1377,8 @@ function _dataFitLeftWidth(){
       const delta = name.scrollWidth - name.clientWidth;
       if (delta > grow) grow = delta;
     });
-    const max = Math.min(620, Math.round(window.innerWidth * 0.42));
-    const width = Math.max(300, Math.min(max, Math.ceil(panelW + grow)));
+    const max = Math.min(440, Math.round(window.innerWidth * 0.32));
+    const width = Math.max(240, Math.min(max, Math.ceil(panelW + grow)));
     layout.style.setProperty('--data-left-width', width + 'px');
   });
 }
