@@ -1264,7 +1264,7 @@ function buildFlatVerTreeHtml(snapshots) {
     }
     const verLabel = escHtml(ver) + badge + freshBadge;
     html += `<div class="ver-bar mb4" data-on-click="verBarToggle" data-args='${_dataArgs('$el', blockId)}'>
-      <span class="tree-arrow mr4">&#9658;</span>
+      <span class="tree-arrow mr4">&#9656;</span>
       <span class="fw600 fs13">${verLabel}</span>
       <span class="ml-auto muted-11">${snaps.length} 个包</span>
     </div>`;
@@ -1311,7 +1311,7 @@ function verBarToggle(el, blockId) {
   const hidden = block.classList.contains('hidden');
   block.classList.toggle('hidden', !hidden);
   const arrow = el.querySelector('.tree-arrow');
-  if (arrow) arrow.innerHTML = hidden ? '&#9660;' : '&#9658;';
+  if (arrow) arrow.innerHTML = hidden ? '&#9662;' : '&#9656;';
 }
 
 // 单产品树内容按需生成（卡片首次展开时才构建）。
@@ -1423,7 +1423,7 @@ function dataRenderLeft() {
     const isSel = _dataSelectedSid != null && String(_dataSelectedSid) === String(sid);
     html += `<div class="card data-prod${isSel ? ' card-selected' : ''}" id="${cardId}">
       <div class="card-hd data-prod-hd pointer" data-action="cardToggle" data-body-id="${treeBodyId}">
-        <span class="tree-arrow data-prod-arrow">&#9658;</span>
+        <span class="tree-arrow data-prod-arrow">&#9656;</span>
         <span class="flex-1 min-w0 ellipsis data-prod-name" data-tip="${escHtml(prodName)}">${escHtml(prodName)}</span>
         <span class="data-prod-dot data-prod-dot-${freshness}" data-tip="${freshTip}"></span>
       </div>
@@ -1452,7 +1452,7 @@ function _dataApplyTreeSearch() {
     _dataEnsureTree(bd);
     bd.classList.remove('hidden');
     const arrow = card.querySelector('.tree-arrow');
-    if (arrow) arrow.innerHTML = '&#9660;';
+    if (arrow) arrow.innerHTML = '&#9662;';
     bd.querySelectorAll('.tree-node').forEach(node => {
       const nm = node.querySelector('.tree-name');
       const txt = nm ? nm.textContent : '';
@@ -1464,7 +1464,7 @@ function _dataApplyTreeSearch() {
         if (parent.classList.contains('tree-children') && parent.classList.contains('hidden')) {
           parent.classList.remove('hidden');
           const ar = parent.previousElementSibling && parent.previousElementSibling.querySelector('.tree-arrow, .tree-toggle');
-          if (ar) ar.innerHTML = '&#9660;';
+          if (ar) ar.innerHTML = '&#9662;';
         }
         parent = parent.parentElement;
       }
@@ -1502,7 +1502,7 @@ function treeToggleById(childrenId, arrowEl) {
   const arrow = treeNode.querySelector('span[data-toggle-arrow], .tree-arrow, .tree-toggle');
   const isHidden = children.classList.contains('hidden');
   children.classList.toggle('hidden', !isHidden);
-  if (arrow) arrow.innerHTML = isHidden ? '&#9660;' : '&#9658;';
+  if (arrow) arrow.innerHTML = isHidden ? '&#9662;' : '&#9656;';
   if (children._wasHidden === undefined) children._wasHidden = isHidden;
   _dataFitLeftWidth();
 }
@@ -1521,7 +1521,7 @@ function productCardToggle(bodyId) {
   var hd = card.querySelector('.card-hd');
   if (!hd) return;
   var arrow = hd.querySelector('.tree-arrow');
-  if (arrow) arrow.innerHTML = isOpen ? '&#9658;' : '&#9660;';
+  if (arrow) arrow.innerHTML = isOpen ? '&#9656;' : '&#9662;';
   _dataFitLeftWidth();
 }
 
@@ -1582,7 +1582,7 @@ function dataTreeNodeClick(sid, chain, url, isLeaf, snapIds, node, verHint, pkgH
     if (parent.classList.contains('tree-children') && parent.classList.contains('hidden')) {
       parent.classList.remove('hidden');
       const arrow = parent.previousElementSibling?.querySelector('.tree-arrow, .tree-toggle');
-      if (arrow) arrow.innerHTML = '&#9660;';
+      if (arrow) arrow.innerHTML = '&#9662;';
     }
     parent = parent.parentElement;
   }
@@ -1893,7 +1893,7 @@ function dataRenderRight(sch, p, info) {
     const rid = 'fr_' + r.id;
     const dlHref = r.download_id ? (vendorBase() + '/update/downloads/id/' + encodeURIComponent(String(r.download_id))) : '';
     html += `<div class="feed-row ${rowClass}" id="${rid}" data-sid="${escHtml(r._sid)}" data-id="${r.id}" data-snap-id="${r.id}" tabindex="0" aria-expanded="false">
-  <div class="feed-cell feed-arrow feed-arrow-w" aria-hidden="true">&#9658;</div>
+  <div class="feed-cell feed-arrow feed-arrow-w" aria-hidden="true">&#9656;</div>
   <div class="feed-cell feed-c-type ellipsis"><span class="feed-type-tag" data-tip="${escHtml(typeLabel)}">${escHtml(typeLabel)}</span></div>
   <div class="feed-cell feed-c-urg">${urgencyCell}</div>
   <div class="feed-cell feed-c-st">${_rowStatusHtml(r.status)}</div>
@@ -2574,7 +2574,7 @@ async function dataShowDrill(sid, url, verHint, pkgHint) {
 
     drillHtml += `<div class="data-ver-block ${isHighlight ? 'data-ver-highlight' : ''}" id="dvb_anchor_${escHtml(verKey)}">
       <div class="data-ver-hd" data-on-click="dataToggleVer" data-args='${_dataArgs('$el', verKey)}'>
-        <span class="data-prod-arrow">${isHighlight ? '&#9660;' : '&#9658;'}</span>
+        <span class="data-prod-arrow">${isHighlight ? '&#9662;' : '&#9656;'}</span>
         <span class="data-ver-label">${ver}</span>
         <div class="flex gap6 items-center ml-auto">${verFlags.join('')}</div>
         <span class="muted-11 ml8">采集 ${latestCollected}</span>
@@ -2663,7 +2663,7 @@ function dataToggleVer(el, key) {
   const arrow = el.querySelector('.data-prod-arrow');
   if (!body) return;
   const open = body.classList.toggle('hidden');
-  if (arrow) arrow.innerHTML = open ? '&#9658;' : '&#9660;';
+  if (arrow) arrow.innerHTML = open ? '&#9656;' : '&#9662;';
 }
 
 function dataToggleSnapDetail(el) {

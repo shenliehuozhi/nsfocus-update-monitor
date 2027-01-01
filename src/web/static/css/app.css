@@ -2281,8 +2281,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .data-left .tree-children{display:flex;flex-direction:column;gap:3px;margin:3px 0 2px 8px;padding-left:8px;border-left:1px dashed #c3cddd}
 .data-left .tree-node.pp-dt-branch{align-items:center;gap:5px;min-height:26px;margin:0;padding:3px 6px;border:1px solid transparent;border-radius:7px;background:transparent}
 .data-left .tree-node.pp-dt-branch:hover{background:var(--primary-fade);border-color:var(--primary-light)}
-.data-left .tree-node.pp-dt-branch .tree-toggle{width:10px;text-align:center;font-size:9px;color:var(--muted);margin-right:0}
-.data-left .tree-node.pp-dt-leaf .tree-indent{width:10px;margin-right:0}
+.data-left .tree-node.pp-dt-branch .tree-toggle{width:6px;text-align:center;font-size:8px;color:var(--muted);margin-right:0}
+.data-left .tree-node.pp-dt-leaf .tree-indent{width:6px;margin-right:0}
 .data-left .tree-node.pp-dt-branch .cp-branch-lead{display:inline-flex;align-items:center;flex:0 0 auto}
 .data-left .tree-node.pp-dt-branch .cp-branch-lead .ico{width:14px;height:14px;color:var(--primary)}
 .data-left .tree-node.pp-dt-branch .tree-name{flex:1 1 auto;font-size:12px;font-weight:600;color:var(--text)}
@@ -2290,9 +2290,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .data-left .tree-node.pp-dt-branch.lv3 .tree-name{font-weight:500;color:var(--muted)}
 /* 产品行与升级包行保留极窄的小箭头指示，尽量少占横向空间 */
 .data-prod-hd{gap:3px}
-.data-prod-arrow{display:inline-flex;align-items:center;justify-content:center;width:8px;flex:0 0 8px;font-size:8px;text-align:center;padding:0}
-.feed-arrow{width:14px;flex:0 0 14px;padding:4px 0;font-size:9px}
-.feed-arrow-w,.feed-arrow-hd{width:16px;flex:0 0 16px}
+.data-prod-arrow{display:inline-flex;align-items:center;justify-content:center;width:6px;flex:0 0 6px;font-size:7px;text-align:center;padding:0}
+.feed-arrow{width:10px;flex:0 0 10px;padding:4px 0;font-size:8px}
+.feed-arrow-w,.feed-arrow-hd{width:12px;flex:0 0 12px}
 .data-left .tree-node.pp-dt-leaf{align-items:center;gap:6px;min-height:32px;margin:0;padding:4px 7px;border:1px solid var(--border);border-radius:8px;background:var(--card);transition:border-color .12s,background .12s}
 .data-left .tree-node.pp-dt-leaf:hover{border-color:var(--primary);background:var(--primary-fade)}
 .data-left .tree-node.pp-dt-leaf .pp-ico{width:16px;height:16px;border-radius:0;background:transparent;color:var(--muted)}

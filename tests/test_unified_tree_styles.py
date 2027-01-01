@@ -82,4 +82,4 @@ def test_data_tree_uses_shared_pp_visuals_and_keeps_full_chain():
 def test_data_tree_arrow_sync_supports_both_toggle_classes():
     """数据页展开父级/搜索定位时同步更新两种箭头符号。"""
     assert DATA.count("'.tree-arrow, .tree-toggle'") >= 2
-    assert 'arrow.innerHTML = isHidden ? \'&#9660;\' : \'&#9658;\';' in DATA
+    assert 'arrow.innerHTML = isHidden ? \'&#9662;\' : \'&#9656;\';' in DATA

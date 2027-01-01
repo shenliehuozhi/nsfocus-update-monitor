@@ -404,7 +404,7 @@ function attach(node) {
     // Uses a generated children ID stored in data-target on the arrow
     const childDivId = hasChildren ? ('tcd_' + sid + '_' + (childUid++)) : null;
     const arrow = hasChildren
-      ? `<span class="tree-toggle" data-on-click="treeToggleById" data-stop data-args='${_dataArgs(childDivId, '$el')}'>&#9658;</span>`
+      ? `<span class="tree-toggle" data-on-click="treeToggleById" data-stop data-args='${_dataArgs(childDivId, '$el')}'>&#9656;</span>`
       : `<span class="tree-indent"></span>`;
     // 完整原始路径层级不变，仅统一为共享路径选择器的 .pp-* 视觉（分支文件夹/圆点、叶子线性图标）
     let innerIcon;
@@ -476,7 +476,7 @@ function pkgTableToggle(el) {
   if (!target) return;
   var isOpen = !target.classList.contains('hidden');
   target.classList.toggle('hidden', isOpen);
-  el.innerHTML = isOpen ? '&#9658;' : '&#9660;';
+  el.innerHTML = isOpen ? '&#9656;' : '&#9662;';
 }
 
 function pkgTableToggleById(targetId) {
@@ -489,7 +489,7 @@ function pkgTableToggleById(targetId) {
   var node = target.previousElementSibling;
   if (node && node.classList.contains('tree-node')) {
     var arrow = node.querySelector('.tree-arrow');
-    if (arrow) arrow.innerHTML = isOpen ? '&#9658;' : '&#9660;';
+    if (arrow) arrow.innerHTML = isOpen ? '&#9656;' : '&#9662;';
   }
 }
 
@@ -507,7 +507,7 @@ function treeToggle(el, extraTargetId) {
   }
   // Update arrow inside this node
   var arrow = node.querySelector('.tree-arrow');
-  if (arrow) arrow.innerHTML = isOpen ? '&#9658;' : '&#9660;';
+  if (arrow) arrow.innerHTML = isOpen ? '&#9656;' : '&#9662;';
 }
 
 function editPkgType(id){
