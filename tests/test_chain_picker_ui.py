@@ -83,6 +83,7 @@ def test_chain_picker_styles_reuse_pp_visuals():
         '.pt-tree .pp-branch-hd{',
         '.pt-tree .pp-row.pt-row{',
         '.pp-bsub{display:flex;flex-direction:column;gap:4px;margin-left:7px;padding:0 0 1px 13px;border-left:1px dashed #c3cddd}',
+        '.cp-tree{gap:4px;margin-left:7px;padding:0 0 1px 13px;border-left:1px dashed #c3cddd}',
     ):
         assert needle in CSS, needle
     for legacy in ('.cp-lvl{', '.cp-shell-tag{', '.cp-tree .pp-branch-hd.cp-opt{position:relative', '.cp-tree .pp-bsub{margin-left:16px'):

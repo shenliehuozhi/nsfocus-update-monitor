@@ -2220,7 +2220,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .pp-chain-tip{font-size:11px;color:var(--muted);line-height:1.55}
 .pp-chain-ft{display:flex;align-items:center;gap:10px;padding:10px 18px;border-top:1px solid var(--border)}
 .pp-chain-ft-btns{margin-left:auto;display:flex;gap:8px;flex:0 0 auto}
-.cp-tree{gap:4px}
+.cp-tree{gap:4px;margin-left:7px;padding:0 0 1px 13px;border-left:1px dashed #c3cddd}
 .cp-all-row{display:flex;align-items:center;gap:7px;margin:0 0 6px;padding:5px 8px;border:1px dashed var(--border);border-radius:8px;background:var(--gray-bg);cursor:pointer;font-size:12px;color:var(--muted);transition:border-color .12s,background .12s}
 .cp-all-row:hover,.cp-all-row:focus-visible{border-color:var(--primary);background:var(--primary-fade);color:var(--text);outline:none}
 .cp-all-row.is-sel{border-style:solid;border-color:var(--primary);background:var(--primary-light);color:var(--text)}
