@@ -2226,6 +2226,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .cp-all-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cp-all-n{flex:0 0 auto;font-size:10.5px;color:var(--muted);white-space:nowrap}
 .pp-branch-hd.cp-opt{cursor:pointer;user-select:none;gap:6px;padding:3px 8px 3px 5px;border:1px solid transparent;border-radius:8px;transition:background .12s,border-color .12s}
+.cp-branch-arrow{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:10px;font-size:9px;color:var(--muted);transition:transform .12s}
+.cp-branch-arrow.open{transform:rotate(90deg)}
+.cp-pick:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
 .pp-branch-hd.cp-opt:hover,.pp-branch-hd.cp-opt:focus-visible{background:var(--primary-fade);border-color:var(--primary-light);outline:none}
 .pp-branch-hd.cp-opt.is-sel{background:var(--primary-light);border-color:var(--primary)}
 .pp-branch-hd.cp-opt.lv3{color:var(--text)}

@@ -153,14 +153,15 @@ function _cpNodeHtml(node, depth, productName, selectedSet, plain, parentLabels)
   const childHtml = [...node.children.values()]
     .map(c => _cpNodeHtml(c, depth + 1, productName, selectedSet, plain, labels))
     .join('');
-  return `<div class="pp-branch">
-    <div class="pp-branch-hd lv${lv} cp-opt${sel ? ' is-sel' : ''}" role="button" tabindex="0" data-cp-chain="${escHtml(chainKey)}" data-cp-kind="subtree" data-cp-search="${escHtml(search)}">
+  return `<div class="pp-branch" data-cp-bkey="${escHtml(chainKey)}">
+    <div class="pp-branch-hd lv${lv} cp-opt${sel ? ' is-sel' : ''}" role="button" tabindex="0" aria-expanded="false" data-cp-chain="${escHtml(chainKey)}" data-cp-kind="subtree" data-cp-search="${escHtml(search)}">
+      <span class="cp-branch-arrow">▶</span>
       <span class="cp-branch-lead">${lead}</span>
       <span class="pp-bname">${escHtml(label)}</span>
       <span class="cp-branch-n">${node.pathCount} 条</span>
-      <span class="cp-pick">${icon('check')} <span class="cp-pick-on">${subText}</span><span class="cp-pick-sel">已选</span></span>
+      <span class="cp-pick" role="button" tabindex="0" aria-label="选中整个分支">${icon('check')} <span class="cp-pick-on">${subText}</span><span class="cp-pick-sel">已选</span></span>
     </div>
-    <div class="pp-bsub">${childHtml}</div>
+    <div class="pp-bsub hidden">${childHtml}</div>
   </div>`;
 }
 
@@ -203,13 +204,13 @@ function _cpGroupHtml(sid, src, chains, plain, selectedSet){
 
 function _cpRightHtml(chains){
   const count = (chains || []).length;
-  return `<div class="pp-chain-right-hd"><span>已选路径（${count}）</span><span class="muted-11">点击左侧节点添加 / 取消</span></div>
+  return `<div class="pp-chain-right-hd"><span>已选路径（${count}）</span><span class="muted-11">点击左侧路径行或按钮添加 / 取消</span></div>
     <div class="pp-chain-sel" id="chainSelList">${renderChainSelList(chains, window._chainSelPlain)}</div>`;
 }
 
 function renderChainSelList(chains, plain){
   if (!chains || chains.length === 0) {
-    return '<div class="pp-chain-empty">未选择路径<br><span class="muted-11">展开左侧产品，点击路径行或分支即可添加</span></div>';
+    return '<div class="pp-chain-empty">未选择路径<br><span class="muted-11">展开左侧产品与分支，点击路径行或右侧按钮即可添加</span></div>';
   }
   return chains.map((c, i) => {
     const info = _cpPrettyChain(c.chain);
@@ -304,6 +305,65 @@ function _cpApplyExpand(){
   });
 }
 
+// 分支层级展开状态：默认全部收起，点击分支标题展开/收起；筛选时临时展开命中分支
+function _cpApplyBranches(){
+  const modal = document.getElementById('chainSelModal');
+  if (!modal) return;
+  const openSet = window._cpBranchOpen || new Set();
+  modal.querySelectorAll('#chainTreeBody .pp-branch').forEach(branch => {
+    const key = branch.getAttribute('data-cp-bkey') || '';
+    const open = openSet.has(key);
+    const hd = branch.querySelector(':scope > .pp-branch-hd');
+    const sub = branch.querySelector(':scope > .pp-bsub');
+    const arrow = hd ? hd.querySelector('.cp-branch-arrow') : null;
+    if (sub) sub.classList.toggle('hidden', !open);
+    if (arrow) arrow.classList.toggle('open', open);
+    if (hd) hd.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+}
+
+// 打开弹层时自动展开已选路径所在的所有祖先分支，保证选中节点可见
+function _cpRevealSelected(){
+  const modal = document.getElementById('chainSelModal');
+  if (!modal) return;
+  if (!window._cpBranchOpen) window._cpBranchOpen = new Set();
+  modal.querySelectorAll('#chainTreeBody .cp-opt.is-sel').forEach(el => {
+    let p = el.parentElement;
+    if (el.classList.contains('pp-branch-hd') && p) p = p.parentElement;
+    while (p && p.id !== 'chainTreeBody') {
+      if (p.classList && p.classList.contains('pp-branch')) {
+        const key = p.getAttribute('data-cp-bkey');
+        if (key) window._cpBranchOpen.add(key);
+      }
+      p = p.parentElement;
+    }
+  });
+  _cpApplyBranches();
+}
+
+function _cpToggleBranch(hd){
+  if (!hd) return;
+  const branch = hd.closest('.pp-branch');
+  if (!branch) return;
+  const inputEl = document.getElementById('chainSelFilter');
+  const kw = inputEl ? inputEl.value.trim() : '';
+  const sub = branch.querySelector(':scope > .pp-bsub');
+  const arrow = hd.querySelector('.cp-branch-arrow');
+  // 筛选时只临时切换当前分支的显示，不改写手动展开状态
+  if (kw) {
+    const open = sub ? sub.classList.contains('hidden') : false;
+    if (sub) sub.classList.toggle('hidden', !open);
+    if (arrow) arrow.classList.toggle('open', open);
+    hd.setAttribute('aria-expanded', open ? 'true' : 'false');
+    return;
+  }
+  const key = branch.getAttribute('data-cp-bkey') || '';
+  if (!window._cpBranchOpen) window._cpBranchOpen = new Set();
+  if (window._cpBranchOpen.has(key)) window._cpBranchOpen.delete(key);
+  else window._cpBranchOpen.add(key);
+  _cpApplyBranches();
+}
+
 function _cpApplyFilter(){
   const modal = document.getElementById('chainSelModal');
   if (!modal) return;
@@ -318,10 +378,17 @@ function _cpApplyFilter(){
       el.classList.toggle('hidden', !hit);
     });
     [...grp.querySelectorAll('.pp-branch')].reverse().forEach(b => {
-      const hd = b.querySelector(':scope > .pp-branch-hd');
-      const hdHit = !kw || pMatch || !!(hd && (hd.getAttribute('data-cp-search') || '').indexOf(kw) >= 0);
       const childVisible = !!(kw && b.querySelector(':scope > .pp-bsub > .cp-opt:not(.hidden), :scope > .pp-bsub > .pp-branch:not(.hidden)'));
-      b.classList.toggle('hidden', !( !kw || hdHit || childVisible ));
+      const show = !kw || pMatch || childVisible;
+      b.classList.toggle('hidden', !show);
+      if (show && kw) {
+        const hd = b.querySelector(':scope > .pp-branch-hd');
+        const sub = b.querySelector(':scope > .pp-bsub');
+        const arrow = hd ? hd.querySelector('.cp-branch-arrow') : null;
+        if (sub) sub.classList.remove('hidden');
+        if (arrow) arrow.classList.add('open');
+        if (hd) hd.setAttribute('aria-expanded', 'true');
+      }
     });
     if (kw) {
       const hasLeafHit = !!grp.querySelector('.pp-row.cp-opt:not(.hidden), .cp-all-row.cp-opt:not(.hidden)');
@@ -340,7 +407,7 @@ function _cpApplyFilter(){
   });
   const emptyEl = document.getElementById('chainSelEmpty');
   if (emptyEl) emptyEl.classList.toggle('hidden', !kw || visibleGroups > 0);
-  if (!kw) _cpApplyExpand();
+  if (!kw) { _cpApplyExpand(); _cpApplyBranches(); }
 }
 
 function _cpToggleProduct(grp){
@@ -374,6 +441,7 @@ async function openChainSelectorModal(existingChains, opts){
 
   const selectedSet = new Set(chains.map(c => JSON.stringify(c.chain)));
   window._cpExpanded = new Set();
+  window._cpBranchOpen = new Set();
   chains.forEach(c => {
     if (c && c.chain && c.chain.length) window._cpExpanded.add(String(c.chain[0] || ''));
   });
@@ -387,8 +455,8 @@ async function openChainSelectorModal(existingChains, opts){
     groupsHtml = '<div class="pp-empty">无产品数据，请先完成产品发现与采集</div>';
   }
   const hintText = plain
-    ? '可多选；选中路径即确定产品与当前版本，同一产品可添加多个版本'
-    : '左侧按产品展开路径：点击叶子行按「精确」匹配该包，点击分支或「整个产品」按「含子级」匹配其下全部路径；再次点击取消';
+    ? '可多选；点击分支标题展开/收起，点击叶子行或分支「选取」确定产品与当前版本，同一产品可添加多个版本'
+    : '点击分支标题展开/收起；点击叶子行按「精确」匹配该包，点击分支「含子级」或「整个产品」匹配其下全部路径；再次点击取消';
 
   const modal = document.createElement('div');
   modal.id = 'chainSelModal';
@@ -426,21 +494,38 @@ async function openChainSelectorModal(existingChains, opts){
   if (filterEl) filterEl.addEventListener('input', _cpApplyFilter);
   if (body) {
     body.addEventListener('click', ev => {
+      const pickEl = ev.target.closest('.cp-pick');
+      if (pickEl) {
+        const pickOpt = pickEl.closest('.cp-opt');
+        if (pickOpt) { ev.preventDefault(); _cpPick(pickOpt); }
+        return;
+      }
       const hd = ev.target.closest('.pp-group-hd.is-toggle');
       if (hd) { ev.preventDefault(); _cpToggleProduct(hd); return; }
+      const brHd = ev.target.closest('.pp-branch-hd.cp-opt');
+      if (brHd) { ev.preventDefault(); _cpToggleBranch(brHd); return; }
       const optEl = ev.target.closest('.cp-opt');
       if (optEl) { ev.preventDefault(); _cpPick(optEl); }
     });
     body.addEventListener('keydown', ev => {
       if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      const pickEl = ev.target.closest ? ev.target.closest('.cp-pick') : null;
+      if (pickEl) {
+        const pickOpt = pickEl.closest('.cp-opt');
+        if (pickOpt) { ev.preventDefault(); _cpPick(pickOpt); }
+        return;
+      }
       const hd = ev.target.closest('.pp-group-hd.is-toggle');
       if (hd) { ev.preventDefault(); _cpToggleProduct(hd); return; }
+      const brHd = ev.target.closest('.pp-branch-hd.cp-opt');
+      if (brHd) { ev.preventDefault(); _cpToggleBranch(brHd); return; }
       const optEl = ev.target.closest('.cp-opt');
       if (optEl) { ev.preventDefault(); _cpPick(optEl); }
     });
   }
   modal.addEventListener('keydown', ev => { if (ev.key === 'Escape') modal.remove(); });
   _cpApplyExpand();
+  _cpRevealSelected();
   if (filterEl) setTimeout(() => { try { filterEl.focus(); } catch (e) { /* noop */ } }, 30);
 }
 

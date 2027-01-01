@@ -119,7 +119,7 @@ def test_customer_path_picker_reuses_subscription_tree():
     assert 'window._chainSelPlain = !!opt.plain;' in source
     assert 'if (cb) cb(chains);' in source
     assert 'renderChainSelList(chains, window._chainSelPlain)' in source
-    assert "可多选；选中路径即确定产品与当前版本，同一产品可添加多个版本" in source
+    assert "可多选；点击分支标题展开/收起，点击叶子行或分支「选取」确定产品与当前版本" in source
     # plain 模式复用 subscription 的多选与父子冲突逻辑，不再按产品替换
     assert 'c.chain[0] !== root' not in source
 

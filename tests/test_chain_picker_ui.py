@@ -1,7 +1,8 @@
 """订阅规则「+ 添加路径」/ 客户「+ 添加产品」链路径选择器 UI 回归。
 
 选择器统一复用共享 product 路径选择器（path_picker.js）的弹层与 .pp-* 层级树视觉：
-产品分组 → 版本 / 系列分支 → 叶子路径行，支持筛选、多选、精确 / 含子级匹配。
+产品分组 → 版本 / 系列分支 → 叶子路径行，分支默认收起、点击标题展开/收起，
+支持筛选、多选、精确 / 含子级匹配。
 """
 from pathlib import Path
 
@@ -30,9 +31,9 @@ def test_chain_picker_reuses_shared_modal_shell_and_tree():
         'pp-filter',
         'pp-group', 'pp-gbody', 'pp-prod-arrow', 'pp-tree', 'pp-branch', 'pp-branch-hd',
         'pp-bsub', 'pp-row', 'pp-ico', 'pp-url', 'pp-chain-right', 'pp-chain-sel', 'pp-chain-ft',
-        'cp-pick', 'cp-all-row', 'data-cp-chain=', 'data-cp-kind="leaf"', 'data-cp-kind="subtree"',
-        'data-cp-search=', '_cpCleanSegs', '_cpBuildProductTree', '_cpNodeHtml',
-        '_cpApplyFilter', '_cpApplyExpand', '_cpPick', '_cpSyncSelection',
+        'cp-pick', 'cp-branch-arrow', 'cp-all-row', 'data-cp-chain=', 'data-cp-kind="leaf"', 'data-cp-kind="subtree"',
+        'data-cp-search=', 'data-cp-bkey=', '_cpCleanSegs', '_cpBuildProductTree', '_cpNodeHtml',
+        '_cpApplyFilter', '_cpApplyExpand', '_cpApplyBranches', '_cpRevealSelected', '_cpToggleBranch', '_cpPick', '_cpSyncSelection',
         'renderChainSelList', 'confirmChainSelection', 'removeChainCond',
     ):
         assert needle in CHAIN, needle
@@ -41,10 +42,16 @@ def test_chain_picker_reuses_shared_modal_shell_and_tree():
     assert 'window._chainSelPlain = !!opt.plain;' in CHAIN
     assert 'renderChainSelList(chains, window._chainSelPlain)' in CHAIN
     assert 'if (cb) cb(chains);' in CHAIN
-    assert '可多选；选中路径即确定产品与当前版本，同一产品可添加多个版本' in CHAIN
+    assert '可多选；点击分支标题展开/收起' in CHAIN
+    assert '点击分支「含子级」或「整个产品」匹配其下全部路径' in CHAIN
     assert 'JSON.stringify(chain.slice(0, existing.chain.length)) === existKey' in CHAIN
     assert 'chainWarnBadge' in CHAIN and 'isChainStale' in CHAIN
     assert 'Escape' in CHAIN and '_ppLeafMeta' in CHAIN
+    # 分支默认收起（.pp-bsub hidden），点击分支标题切换展开，含子级选取走 .cp-pick
+    assert '<div class="pp-bsub hidden">' in CHAIN
+    assert "const brHd = ev.target.closest('.pp-branch-hd.cp-opt');" in CHAIN
+    assert "if (brHd) { ev.preventDefault(); _cpToggleBranch(brHd); return; }" in CHAIN
+    assert "const pickEl = ev.target.closest('.cp-pick');" in CHAIN
 
 
 def test_legacy_chain_tree_removed_from_pages():
@@ -67,6 +74,8 @@ def test_chain_picker_styles_reuse_pp_visuals():
         '.pp-chain-right{flex:0 0 300px',
         '.cp-sel-item{',
         '.pp-branch-hd.cp-opt{cursor:pointer',
+        '.cp-branch-arrow{',
+        '.cp-branch-arrow.open{transform:rotate(90deg)}',
         '.pp-row.cp-opt.is-sel{border-color:var(--primary);background:var(--primary-light)}',
         '.cp-pick-sel{display:none}',
         '.cp-opt.is-sel .cp-pick-sel{display:inline}',
