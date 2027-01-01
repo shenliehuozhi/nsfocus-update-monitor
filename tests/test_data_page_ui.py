@@ -28,6 +28,14 @@ def test_product_card_dot_left_and_rounded_box():
     assert 'function productCardToggle(bodyId)' in source
 
 
+def test_branch_row_click_toggles_children():
+    """有下一级目录的分支行：单击整行即展开/收起，选中语义不变。"""
+    source = js_source()
+    assert 'const kids = node.nextElementSibling;' in source
+    assert "if (kids && kids.classList.contains('tree-children')) {" in source
+    assert 'treeToggleById(kids.id, null);' in source
+
+
 def test_ellipsis_utilities_are_defined():
     assert '.ellipsis{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' in CSS
     assert '.min-w0{min-width:0}' in CSS

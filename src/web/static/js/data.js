@@ -895,6 +895,12 @@ async function dataPage() {
     // Backend-computed path_id for exact chain match (preferred over verHint).
     const pathId = node.getAttribute('data-pathid') || '';
     dataTreeNodeClick(sid, chain, url, isLeaf, snapIds, node, verHint, pkgHint, pathId);
+    // 有下一级目录的分支：单击整行即展开/收起（再次点击收起），
+    // 选中语义不变；点小三角（data-stop）仍只切换不选中。
+    const kids = node.nextElementSibling;
+    if (kids && kids.classList.contains('tree-children')) {
+      treeToggleById(kids.id, null);
+    }
   });
 }
 
