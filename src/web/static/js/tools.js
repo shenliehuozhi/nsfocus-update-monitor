@@ -180,153 +180,54 @@ function rdToast(msg, type='info', timeout=4000){
   t._tm = setTimeout(()=>{ t.classList.add('hidden'); }, timeout);
 }
 
-// ── DIFF 工具:产品路径 picker ───────────────────────────────
-// 打开 picker 弹层:从 /api/products 拉 active 产品,按白名单过滤,按 chain 末项分组
+// ── DIFF 工具:产品路径选择（复用共享层级路径选择器 path_picker.js） ──
 async function toolDiffOpenPicker(expectedKind){
-  // 已有弹层则先关掉
-  const existing = document.getElementById('rdPickerOverlay');
-  if (existing) existing.remove();
   const whitelist = _DIFF_WHITELIST[expectedKind];
   if (!whitelist) { rdToast('未知工具类型: ' + expectedKind, 'error'); return; }
   const kindLabel = _DIFF_KIND_LABEL[expectedKind] || expectedKind;
-
-  const overlay = document.createElement('div');
-  overlay.id = 'rdPickerOverlay';
-  overlay.className = 'rd-picker-overlay';
-  overlay.onclick = (ev) => { if (ev.target === overlay) overlay.remove(); };
-  overlay.innerHTML = `
-    <div class="rd-picker-modal" >
-      <div class="rd-picker-hd">
-        <span class="rd-picker-title">📂 选择产品或规则库路径 · ${kindLabel} 规则库 Diff</span>
-        <button class="btn btn-xs btn-outline" data-on-click="_removeById" data-args='${_dataArgs('rdPickerOverlay')}'>✕ 关闭</button>
-      </div>
-      <div class="rd-picker-bd">
-        <div class="muted-11 p8x18" id="rdPickerHint">加载 ${kindLabel} 产品目录…</div>
-        <div class="p8x18"><input type="text" id="rdPickerFilter" class="input-sm w-full-center" placeholder="筛选产品名…"></div>
-        <div id="rdPickerList"><div class="rd-picker-loading">加载产品目录中...</div></div>
-      </div>
-      <div class="rd-picker-hd flex items-center gap8">
-        <span class="muted-12">展开产品并点击规则库路径右侧「✅ 选取」，自动填入 URL 并提取版本列表</span>
-        <button class="btn btn-outline btn-sm ml-auto" data-on-click="_removeById" data-args='${_dataArgs('rdPickerOverlay')}'>关闭</button>
-      </div>
-    </div>
-  `;
-  document.body.appendChild(overlay);
-
-  // 加载 (有缓存直接用)
-  let products;
-  try {
-    if (_toolDiffProductsCache[expectedKind]) {
-      products = _toolDiffProductsCache[expectedKind];
-    } else {
-      const r = await api('/system/products');
-      if (r.code !== 0) throw new Error(r.message || '加载失败', { cause: e });
-      // /api/system/products 返回 {code, data:{products:[], total, ...}}, data 是包装对象
-      const dataObj = r.data || {};
-      const all = Array.isArray(dataObj) ? dataObj : (dataObj.products || []);
-      products = all.filter(p => p.is_active && whitelist.has(p.name));
-      _toolDiffProductsCache[expectedKind] = products;
-    }
-  } catch (e) {
-    const listEl = overlay.querySelector('#rdPickerList');
-    if (listEl) {
-      listEl.innerHTML = `<div class="rd-picker-error">⚠️ 加载失败: ${escHtml(e.message || String(e))}<br><span class="muted-11">请手动输入 URL 或重试</span></div>`;
-    }
-    // 保留弹层,用户可手动关闭或重试
-    return;
-  }
-
-  const list = overlay.querySelector('#rdPickerList');
-  const hint = overlay.querySelector('#rdPickerHint');
-  if (!list) return;
-  const bhint = hint;
-  if (products.length === 0) {
-    if (bhint) {
-      bhint.innerHTML = `仅列出已启用的 <b>${kindLabel}</b> 产品（白名单：${escHtml([...whitelist].join(' / '))}）`;
-    }
-    list.innerHTML = `<div class="rd-picker-error">⚠️ 当前没有可用的 ${kindLabel} 产品<br><span class="muted-11">请先到「产品」页启用相应产品并完成包路径发现</span></div>`;
-    return;
-  }
-  if (bhint) {
-    bhint.innerHTML = `仅列出已启用的 <b>${kindLabel}</b> 产品 <b>${products.length}</b> 个；展开产品后点击规则库路径右侧「✅ 选取」即可自动填入 URL 并提取版本列表。`;
-  }
-
-  // 渲染:每个白名单产品一张卡片,卡片 body 用 buildDataTreeHtml 渲染规则库路径树
-  // (跟采集数据左侧产品目录同款树形,只是过滤后只显示"规则升级包/规则库升级包"路径)
-  const rdpKind = 'rdp_' + expectedKind;
-  list.innerHTML = products.map((p, idx) => {
-    let ptd = p.package_type_discovered;
-    if (typeof ptd === 'string') { try { ptd = JSON.parse(ptd); } catch (e) { ptd = {}; } }
-    const allPaths = (ptd && ptd.paths) || [];
-    // DIFF 工具只关心规则库对比 → 过滤 chain 任一段含"规则升级/规则库升级/研判规则包/攻击识别规则包"
-    // 兼容三种命名:规则升级包(标准) / 规则库升级包(IDPS) / 规则升级(信创海光,无"包"字)
-    const ruleLibPaths = allPaths.filter(pth => {
-      const chain = pth.chain || [];
-      return chain.some(seg => /规则(?:库)?(?:升级)?包|规则(?:库)?升级/.test(seg));
-    });
-    const cardId = `${rdpKind}_card_${idx}`;
-    const bodyId = cardId + '_body';
-    let treeHtml;
-    if (allPaths.length === 0) {
-      treeHtml = `<div class="muted-12 p8x12">该产品尚未完成包路径发现,请先到「产品」页执行「发现」</div>`;
-    } else if (ruleLibPaths.length === 0) {
-      treeHtml = `<div class="muted-12 p8x12">该产品下没有规则库路径 (共 ${allPaths.length} 条 path, 无匹配)</div>`;
-    } else {
-      // 复用采集数据左侧目录的 buildDataTreeHtml 渲染树形结构
-      // sid 用独立 namespace 避免跟正常采集数据页冲突; snapshotsMap 传空 (DIFF 不需要快照)
-      treeHtml = buildDataTreeHtml({paths: ruleLibPaths}, {}, typeCN, {}, '', `${rdpKind}_${idx}`);
-    }
-    return `<div class="rd-picker-product" id="${cardId}" data-rd-name="${escHtml(p.name)}">
-      <div class="rd-picker-prod-hd" data-on-click="toolDiffToggleProduct" data-args='${_dataArgs('$el')}'>
-        <span class="rd-picker-arrow">▶</span>
-        <span>${escHtml(p.name)}</span>
-        <span class="rd-picker-count">${ruleLibPaths.length} / ${allPaths.length} paths</span>
-      </div>
-      <div class="rd-picker-paths-wrap hidden" id="${bodyId}">${treeHtml}</div>
-    </div>`;
-  }).join('');
-
-  // 产品名筛选（与 CVE 漏洞搜索选择器交互一致）
-  const filter = overlay.querySelector('#rdPickerFilter');
-  if (filter) filter.addEventListener('input', () => {
-    const kw = filter.value.trim().toLowerCase();
-    list.querySelectorAll('.rd-picker-product').forEach(item => {
-      item.classList.toggle('hidden', !!kw && (item.getAttribute('data-rd-name') || '').toLowerCase().indexOf(kw) < 0);
-    });
-  });
-
-  // 给所有 tree leaf 节点追加一个明显的「✅ 选取」按钮(推到右侧)
-  // buildDataTreeHtml 内置的 leaf 只有 span 文字,视觉上不可点;加按钮让选择行为明确
-  list.querySelectorAll('.tree-node[data-isleaf="1"]').forEach(leaf => {
-    // 防止重复注入 (再次打开弹层时)
-    if (leaf.querySelector('.rd-picker-select-btn')) return;
-    const url = leaf.getAttribute('data-url') || '';
-    const chainJson = leaf.getAttribute('data-chain') || '[]';
-    const btn = document.createElement('button');
-    btn.className = 'rd-picker-select-btn btn btn-xs btn-primary';
-    btn.textContent = '✅ 选取';
-    btn.onclick = (ev) => {
-      ev.stopPropagation();  // 阻止 leaf div 上的 click 委托
-      let chainStr = '';
-      try { chainStr = JSON.parse(chainJson).join(' › '); } catch (e) {}
-      toolDiffSelectPathByUrl(expectedKind, url, chainStr);
-    };
-    leaf.appendChild(btn);
-  });
-
-  // 拦截 tree leaf 节点的 click (默认行为是弹右边面板/pktbl_*),改为"选这条路径"
-  // 用事件委托绑到弹层容器 (点 leaf 文字部分触发,点按钮不会被触发因为 stopPropagation)
-  overlay.addEventListener('click', function(ev){
-    // 忽略按钮自身的 click (它已经 stopPropagation)
-    if (ev.target.closest('.rd-picker-select-btn')) return;
-    const leafNode = ev.target.closest('.tree-node[data-isleaf="1"]');
-    if (!leafNode) return;
-    ev.preventDefault();
-    const url = leafNode.getAttribute('data-url') || '';
-    const chainJson = leafNode.getAttribute('data-chain') || '[]';
-    let chainStr = '';
-    try { chainStr = JSON.parse(chainJson).join(' › '); } catch (e) {}
-    toolDiffSelectPathByUrl(expectedKind, url, chainStr);
+  return ppOpen({
+    overlayId: 'rdPickerOverlay',
+    filterId: 'rdPickerFilter',
+    hintId: 'rdPickerHint',
+    listId: 'rdPickerList',
+    title: `📂 选择产品或规则库路径 · ${kindLabel} 规则库 Diff`,
+    filterPlaceholder: '筛选产品或路径…',
+    loadingHint: `加载 ${kindLabel} 产品目录…`,
+    footerHint: '展开到最末级规则库路径后点击类型行，自动填入 URL 并提取版本列表',
+    errorExtra: '请手动输入 URL 或重试',
+    currentUrl: () => {
+      const input = document.getElementById('rdUrl');
+      return input ? input.value : '';
+    },
+    load: async () => {
+      let products;
+      if (_toolDiffProductsCache[expectedKind]) {
+        products = _toolDiffProductsCache[expectedKind];
+      } else {
+        const r = await api('/system/products');
+        if (r.code !== 0) throw new Error(r.message || '加载失败');
+        // /api/system/products 返回 {code, data:{products:[], total, ...}}, data 是包装对象
+        const dataObj = r.data || {};
+        const all = Array.isArray(dataObj) ? dataObj : (dataObj.products || []);
+        products = all.filter(p => p.is_active && whitelist.has(p.name));
+        _toolDiffProductsCache[expectedKind] = products;
+      }
+      const hintHtml = products.length
+        ? `仅列出已启用的 <b>${kindLabel}</b> 产品 <b>${products.length}</b> 个；展开到最末级规则库路径后点击类型行即可自动填入 URL 并提取版本列表。`
+        : `仅列出已启用的 <b>${kindLabel}</b> 产品（白名单：${escHtml([...whitelist].join(' / '))}）`;
+      return {
+        products: products,
+        hintHtml: hintHtml,
+        emptyHtml: `当前没有可用的 ${kindLabel} 产品<br><span class="muted-11">请先到「产品」页启用相应产品并完成包路径发现</span>`,
+      };
+    },
+    // DIFF 工具只关心规则库对比 → 过滤 chain 任一段含「规则升级/规则库升级/研判规则包/攻击识别规则包」的路径
+    pathsOf: p => (ppPathsOf(p) || []).filter(ppIsRulePath),
+    emptyText: (p, prep) => prep.allCount === 0
+      ? '该产品尚未完成包路径发现,请先到「产品」页执行「发现」'
+      : `该产品下没有规则库路径 (共 ${prep.allCount} 条 path, 无匹配)`,
+    badgeHtml: (p, prep) => `${prep.shownCount} / ${prep.allCount} paths`,
+    onPick: (url, chainStr) => toolDiffSelectPathByUrl(expectedKind, url, chainStr),
   });
 }
 
@@ -343,31 +244,6 @@ function toolDiffSelectPathByUrl(expectedKind, url, chainStr){
   rdFetch(false);
   // 顺便刷新一下链路反查 hint (rdFetch 不显示链路,rdUrlValidate 会异步覆盖)
   setTimeout(() => { if (typeof rdUrlValidate === 'function') rdUrlValidate(); }, 50);
-}
-
-// 旧版 from cache:保留作兼容,新 picker 走 tree 事件委托不再调它
-function toolDiffSelectPath(expectedKind, prodIdx, pathIdx){
-  const products = _toolDiffProductsCache[expectedKind] || [];
-  const p = products[prodIdx];
-  if (!p) return;
-  const paths = (p.package_type_discovered && p.package_type_discovered.paths) || [];
-  const pth = paths[pathIdx];
-  if (!pth) return;
-  const url = pth.url || '';
-  const fullUrl = url.startsWith('http') ? url : (vendorBase() + (url.startsWith('/') ? url : '/' + url));
-  document.getElementById('rdUrl').value = fullUrl;
-  // 关弹层 + 触发 fetch
-  const overlay = document.getElementById('rdPickerOverlay');
-  if (overlay) overlay.remove();
-  rdFetch(false);
-}
-
-// 展开/折叠单个产品的 paths 列表
-function toolDiffToggleProduct(hdEl){
-  hdEl.classList.toggle('open');
-  const product = hdEl.parentElement;
-  const wrap = product && product.querySelector('.rd-picker-paths-wrap');
-  if (wrap) wrap.classList.toggle('hidden');
 }
 
 async function rdFetch(force){
@@ -891,7 +767,7 @@ async function toolCveSearchOpen(){
       <div class="card-bd">
         <div class="rd-toolbar">
           <input type="text" id="tcsQ" class="flex-1" placeholder="输入 CVE 编号，如 CVE-2025-30208；也支持 CNVD / 漏洞名 / 关键词" data-on-keydown="tcsSearchEnter" data-key="Enter">
-          <button class="btn btn-outline" data-on-click="tcsOpenPicker" data-tip="同 IDPS / WAF 的产品路径树：勾选产品，或点树叶「✅ 选取」指定规则库路径">${icon('folder')} 选择产品路径</button>
+          <button class="btn btn-outline" data-on-click="tcsOpenPicker" data-tip="与 IDPS / WAF Diff 共用同一套产品路径选择器：勾选产品，或点击路径行指定规则库路径">${icon('folder')} 选择产品路径</button>
           <select id="tcsPkgKind" class="dd sel-sm" data-on-change="tcsFilterChange" data-args='${_dataArgs('pkg_kind', '$value')}'>
             <option value="rule">仅防护规则包</option>
             <option value="all">全部升级包</option>
@@ -908,7 +784,7 @@ async function toolCveSearchOpen(){
           <button class="btn btn-primary" data-on-click="tcsSearchEnter">🔍 搜索</button>
           <button class="btn btn-outline" data-on-click="tcsReset">重置</button>
         </div>
-        <div class="info-bar mt12"><b>💡 实时在线查询 CVE 需先指定具体产品</b>：点「📂 选择产品路径」勾选目标产品（或点树叶选取规则库路径），勾选后即实时在线检索该产品的 CVE 与规则包匹配情况；未指定产品时仅查询本地已采集的全量数据。</div>
+        <div class="info-bar mt12"><b>💡 实时在线查询 CVE 需先指定具体产品</b>：点「📂 选择产品路径」勾选目标产品（或点击路径行选取规则库路径），勾选后即实时在线检索该产品的 CVE 与规则包匹配情况；未指定产品时仅查询本地已采集的全量数据。</div>
         <div id="tcsScopeBar" class="rd-url-hint"></div>
         <div id="tcsSummary" class="flex items-center gap8 mt12 mb8"></div>
         <div id="tcsResult"></div>
@@ -1133,181 +1009,107 @@ function tcsFullUrl(url){
   return url.startsWith('http') ? url : (vendorBase() + (url.startsWith('/') ? url : '/' + url));
 }
 
-// 产品/路径 picker：与 IDPS / WAF 路径选择统一（同一套 rd-picker 卡片 + buildDataTreeHtml 路径树）
-// 差异：CVE 搜索额外支持多产品勾选（卡片头部 checkbox + 底部「应用范围」）；点树叶「✅ 选取」立即按该路径查询
+// 产品/路径选择：复用共享层级路径选择器 path_picker.js（与 IDPS / WAF Diff、RSAS / WVSS 下载同一套设计）
+// CVE 搜索的差异：产品头部带 checkbox 支持多产品勾选（勾选即实时在线搜索），底部提供「清空 / 完成」
 async function tcsOpenPicker(){
-  const existing = document.getElementById('tcsPickerOverlay');
-  if (existing) existing.remove();
-  const overlay = document.createElement('div');
-  overlay.id = 'tcsPickerOverlay';
-  overlay.className = 'rd-picker-overlay';
-  overlay.onclick = ev => { if (ev.target === overlay) overlay.remove(); };
-  overlay.innerHTML = `
-    <div class="rd-picker-modal">
-      <div class="rd-picker-hd">
-        <span class="rd-picker-title">📂 选择产品或规则库路径 · CVE 漏洞搜索</span>
-        <button class="btn btn-xs btn-outline" data-on-click="_removeById" data-args='${_dataArgs('tcsPickerOverlay')}'>✕ 关闭</button>
-      </div>
-      <div class="rd-picker-bd">
-        <div class="muted-11 p8x18" id="tcsPickerHint">按历史 CVE 规则包关联数据加载支持的产品…</div>
-        <div class="p8x18"><input type="text" id="tcsPickerFilter" class="input-sm w-full-center" placeholder="筛选产品名…"></div>
-        <div id="tcsPickerList"><div class="rd-picker-loading">加载支持 CVE 搜索的产品目录中...</div></div>
-      </div>
-      <div class="rd-picker-hd flex items-center gap8">
-        <span class="muted-12" id="tcsPickerSelInfo">勾选产品后会立即实时在线搜索，无需再点「完成」</span>
-        <button class="btn btn-outline btn-sm ml-auto" data-on-click="tcsPickerClear">清空</button>
-        <button class="btn btn-primary btn-sm" data-on-click="tcsPickerApply">完成</button>
-      </div>
-    </div>`;
-  document.body.appendChild(overlay);
-  overlay._selProducts = _tcs.products.slice();
-  overlay._selUrl = _tcs.source_url;
-  overlay._selLabel = _tcs.source_label;
-
-  let products = _tcs.catalog;
-  let catalogMeta = null;
-  if (!products){
-    try {
-      const r = await api('/cve/searchable-products');
-      if (r.code !== 0) throw new Error(r.message || '加载失败', { cause: e });
-      const d = r.data || {};
-      catalogMeta = d;
-      products = d.products || [];
-      _tcs.catalog = products;
-    } catch (e) {
-      // 接口不可用时回退：只列历史白名单内的启用产品
-      try {
-        const r = await api('/system/products');
-        if (r.code !== 0) throw new Error(r.message || '加载失败', { cause: e });
-        const d = r.data || {};
-        products = (Array.isArray(d) ? d : (d.products || []))
-          .filter(p => p.is_active && _CVE_WHITELIST.has(p.name))
-          .map(p => ({...p, cve_count: 0, rule_matches: 0}));
-        _tcs.catalog = products;
-      } catch (e2) {
-        const list = document.getElementById('tcsPickerList');
-        if (list) list.innerHTML = `<div class="rd-picker-error">⚠️ 加载失败: ${escHtml(e2.message || String(e2))}</div>`;
-        return;
+  return ppOpen({
+    overlayId: 'tcsPickerOverlay',
+    filterId: 'tcsPickerFilter',
+    hintId: 'tcsPickerHint',
+    listId: 'tcsPickerList',
+    title: '📂 选择产品或规则库路径 · CVE 漏洞搜索',
+    filterPlaceholder: '筛选产品或路径…',
+    loadingHint: '按历史 CVE 规则包关联数据加载支持的产品…',
+    footerLeftHtml: '<span class="muted-12" id="tcsPickerSelInfo">勾选产品后会立即实时在线搜索，无需再点「完成」</span>',
+    footerButtonsHtml: '<button class="btn btn-outline btn-sm ml-auto" data-on-click="tcsPickerClear">清空</button>'
+      + '<button class="btn btn-primary btn-sm" data-on-click="tcsPickerApply">完成</button>',
+    errorExtra: '请稍后重试或改用手动搜索',
+    currentUrl: () => _tcs.source_url || '',
+    collapsibleProducts: true,
+    defaultExpanded: (p, name) => _tcs.products.indexOf(name) >= 0,
+    initOverlay: overlay => {
+      overlay._selProducts = _tcs.products.slice();
+      overlay._selUrl = _tcs.source_url;
+      overlay._selLabel = _tcs.source_label;
+    },
+    checkbox: {
+      checked: name => {
+        const el = document.getElementById('tcsPickerOverlay');
+        return !!(el && (el._selProducts || []).indexOf(name) >= 0);
+      },
+    },
+    load: async () => {
+      let products = _tcs.catalog;
+      let catalogMeta = null;
+      if (!products) {
+        try {
+          const r = await api('/cve/searchable-products');
+          if (r.code !== 0) throw new Error(r.message || '加载失败');
+          const d = r.data || {};
+          catalogMeta = d;
+          products = d.products || [];
+          _tcs.catalog = products;
+        } catch (e) {
+          // 接口不可用时回退：只列历史白名单内的启用产品
+          try {
+            const r = await api('/system/products');
+            if (r.code !== 0) throw new Error(r.message || '加载失败', { cause: e });
+            const d = r.data || {};
+            products = (Array.isArray(d) ? d : (d.products || []))
+              .filter(p => p.is_active && _CVE_WHITELIST.has(p.name))
+              .map(p => ({...p, cve_count: 0, rule_matches: 0}));
+            _tcs.catalog = products;
+          } catch (e2) {
+            throw new Error(e2.message || String(e2), { cause: e2 });
+          }
+        }
       }
-    }
-  }
-  const list = document.getElementById('tcsPickerList');
-  if (!list) return;
-  const hint = document.getElementById('tcsPickerHint');
-  if (hint) {
-    const meta = catalogMeta || {};
-    const totalSources = meta.total_sources || products.length;
-    const dbLinks = meta.db_cve_links;
-    hint.innerHTML = dbLinks === 0
-      ? `<b>实时在线查询 CVE 需指定具体产品</b>：勾选目标产品后会立即实时在线搜索。仅列出历史上有 CVE 规则库关联的 <b>${products.length}</b> 个产品（共 ${totalSources} 个启用产品）；当前实例数据库尚未采集 CVE 关联记录，搜索结果为空属正常。`
-      : `<b>实时在线查询 CVE 需指定具体产品</b>：勾选目标产品后会立即实时在线搜索，无需再点「完成」。仅列出有 CVE 规则包关联证据的 <b>${products.length}</b> 个产品（共 ${totalSources} 个启用产品）；数字为该产品在库中的规则包 CVE 命中数。`;
-  }
-  if (!products.length){
-    list.innerHTML = '<div class="rd-picker-error">⚠️ 当前没有支持 CVE 规则库搜索的启用产品</div>';
-    return;
-  }
-
-  // 与 IDPS / WAF picker 一致：每个产品一张卡片，展开后用 buildDataTreeHtml 渲染规则库路径树
-  const rdpKind = 'tcs_p';
-  list.innerHTML = products.map((p, idx) => {
-    let ptd = p.package_type_discovered;
-    if (typeof ptd === 'string') { try { ptd = JSON.parse(ptd); } catch (e) { ptd = {}; } }
-    const allPaths = (ptd && ptd.paths) || [];
-    // 兼容「规则升级包 / 规则库升级包 / 研判规则包 / 攻击识别规则包 / 规则升级」
-    const ruleLibPaths = allPaths.filter(pth => (pth.chain || []).some(seg => /规则(?:库)?(?:升级)?包|规则(?:库)?升级/.test(seg)));
-    const shown = (_tcs.pkg_kind === 'rule' && ruleLibPaths.length) ? ruleLibPaths : allPaths;
-    const cardId = `${rdpKind}_card_${idx}`;
-    const bodyId = cardId + '_body';
-    let treeHtml;
-    if (allPaths.length === 0) {
-      treeHtml = `<div class="muted-12 p8x12">该产品尚未完成包路径发现,请先到「产品」页执行「发现」</div>`;
-    } else if (shown.length === 0) {
-      treeHtml = `<div class="muted-12 p8x12">该产品下没有规则库路径 (共 ${allPaths.length} 条 path, 无匹配)</div>`;
-    } else {
-      treeHtml = buildDataTreeHtml({paths: shown}, {}, typeCN, {}, '', `${rdpKind}_${idx}`);
-    }
-    const cveBadge = p.cve_count
-      ? `<span class="rd-picker-count">${p.cve_count} CVE · ${shown.length} / ${allPaths.length} paths</span>`
-      : `<span class="rd-picker-count">历史支持 · ${shown.length} / ${allPaths.length} paths</span>`;
-    return `<div class="rd-picker-product tcs-prod-item" id="${cardId}" data-tcs-name="${escHtml(p.name)}">
-      <div class="rd-picker-prod-hd">
-        <span class="rd-picker-arrow">▶</span>
-        <label class="flex items-center gap8 pointer">
-          <input type="checkbox" class="tcs-picker-cb" data-tcs-name="${escHtml(p.name)}" ${overlay._selProducts.indexOf(p.name) !== -1 ? 'checked' : ''}>
-          <span>${escHtml(p.name)}</span>
-        </label>
-        ${cveBadge}
-      </div>
-      <div class="rd-picker-paths-wrap hidden" id="${bodyId}">${treeHtml}</div>
-    </div>`;
-  }).join('');
-
-  // 产品头点击展开/折叠（复用 IDPS / WAF 的 toolDiffToggleProduct）；勾选 checkbox 不触发折叠
-  list.querySelectorAll('.rd-picker-prod-hd').forEach(hd => {
-    hd.onclick = ev => { if (ev.target.closest('.tcs-picker-cb')) return; toolDiffToggleProduct(hd); };
-  });
-
-  // 同 IDPS / WAF picker：给每个树形叶节点加「✅ 选取」按钮
-  list.querySelectorAll('.tree-node[data-isleaf="1"]').forEach(leaf => {
-    if (leaf.querySelector('.rd-picker-select-btn')) return;
-    const url = leaf.getAttribute('data-url') || '';
-    const chainJson = leaf.getAttribute('data-chain') || '[]';
-    const btn = document.createElement('button');
-    btn.className = 'rd-picker-select-btn btn btn-xs btn-primary';
-    btn.textContent = '✅ 选取';
-    btn.onclick = ev => {
-      ev.stopPropagation();
-      let chainStr = '';
-      try { chainStr = JSON.parse(chainJson).join(' › '); } catch (e) {}
-      const item = leaf.closest('.tcs-prod-item');
-      tcsPickerSelectPath(url, chainStr, item ? item.getAttribute('data-tcs-name') : '');
-    };
-    leaf.appendChild(btn);
-  });
-  // 点叶节点文字同样视为选该路径
-  overlay.addEventListener('click', ev => {
-    if (ev.target.closest('.rd-picker-select-btn')) return;
-    const leafNode = ev.target.closest('.tree-node[data-isleaf="1"]');
-    if (!leafNode) return;
-    ev.preventDefault();
-    const url = leafNode.getAttribute('data-url') || '';
-    const chainJson = leafNode.getAttribute('data-chain') || '[]';
-    let chainStr = '';
-    try { chainStr = JSON.parse(chainJson).join(' › '); } catch (e) {}
-    const item = leafNode.closest('.tcs-prod-item');
-    tcsPickerSelectPath(url, chainStr, item ? item.getAttribute('data-tcs-name') : '');
-  });
-
-  const syncInfo = () => {
-    const info = document.getElementById('tcsPickerSelInfo');
-    if (info) info.textContent = overlay._liveText || `已选 ${overlay._selProducts.length} 个产品 · 勾选后立即实时在线搜索`;
-    list.querySelectorAll('.tcs-picker-cb').forEach(cb => {
-      cb.checked = overlay._selProducts.indexOf(cb.getAttribute('data-tcs-name')) >= 0;
-    });
-  };
-  syncInfo();
-  list.addEventListener('change', ev => {
-    const cb = ev.target.closest('.tcs-picker-cb');
-    if (!cb) return;
-    const name = cb.getAttribute('data-tcs-name');
-    if (cb.checked){ if (overlay._selProducts.indexOf(name) < 0) overlay._selProducts.push(name); }
-    else { overlay._selProducts = overlay._selProducts.filter(p => p !== name); }
-    // 勾选产品后即时同步范围并在线搜索（清除路径筛选，避免与产品范围冲突）
-    _tcs.products = overlay._selProducts.slice();
-    _tcs.source_url = '';
-    _tcs.source_label = '';
-    overlay._selUrl = '';
-    overlay._selLabel = '';
-    _tcs.page = 1;
-    _tcsRenderScope();
-    _tcsLiveSearch(overlay);
-  });
-  const filter = document.getElementById('tcsPickerFilter');
-  if (filter) filter.addEventListener('input', () => {
-    const kw = filter.value.trim().toLowerCase();
-    list.querySelectorAll('.tcs-prod-item').forEach(item => {
-      item.classList.toggle('hidden', !!kw && (item.getAttribute('data-tcs-name') || '').toLowerCase().indexOf(kw) < 0);
-    });
+      const meta = catalogMeta || {};
+      const totalSources = meta.total_sources || products.length;
+      const dbLinks = meta.db_cve_links;
+      let hintHtml;
+      if (!products.length) {
+        hintHtml = '按历史 CVE 规则包关联数据加载支持的产品…';
+      } else if (dbLinks === 0) {
+        hintHtml = `<b>实时在线查询 CVE 需指定具体产品</b>：勾选目标产品后会立即实时在线搜索。仅列出历史上有 CVE 规则库关联的 <b>${products.length}</b> 个产品（共 ${totalSources} 个启用产品）；当前实例数据库尚未采集 CVE 关联记录，搜索结果为空属正常。`;
+      } else {
+        hintHtml = `<b>实时在线查询 CVE 需指定具体产品</b>：勾选目标产品后会立即实时在线搜索，无需再点「完成」。仅列出有 CVE 规则包关联证据的 <b>${products.length}</b> 个产品（共 ${totalSources} 个启用产品）；数字为该产品在库中的规则包 CVE 命中数。`;
+      }
+      return {
+        products: products,
+        hintHtml: hintHtml,
+        emptyHtml: '当前没有支持 CVE 规则库搜索的启用产品',
+      };
+    },
+    // 规则包口径下优先只展示规则库路径；没有规则库路径时回退展示全部路径
+    pathsOf: p => {
+      const allPaths = ppPathsOf(p);
+      const rulePaths = allPaths.filter(ppIsRulePath);
+      return (_tcs.pkg_kind === 'rule' && rulePaths.length) ? rulePaths : allPaths;
+    },
+    emptyText: (p, prep) => prep.allCount === 0
+      ? '该产品尚未完成包路径发现,请先到「产品」页执行「发现」'
+      : `该产品下没有规则库路径 (共 ${prep.allCount} 条 path, 无匹配)`,
+    badgeHtml: (p, prep) => p.cve_count
+      ? `${p.cve_count} CVE · ${prep.shownCount} / ${prep.allCount} paths`
+      : `历史支持 · ${prep.shownCount} / ${prep.allCount} paths`,
+    onPick: (url, chainStr, prodName) => tcsPickerSelectPath(url, chainStr, prodName),
+    onProductCheck: (name, checked, overlay) => {
+      if (checked) {
+        if (overlay._selProducts.indexOf(name) < 0) overlay._selProducts.push(name);
+      } else {
+        overlay._selProducts = overlay._selProducts.filter(p => p !== name);
+      }
+      // 勾选产品后即时同步范围并在线搜索（清除路径筛选，避免与产品范围冲突）
+      _tcs.products = overlay._selProducts.slice();
+      _tcs.source_url = '';
+      _tcs.source_label = '';
+      overlay._selUrl = '';
+      overlay._selLabel = '';
+      _tcs.page = 1;
+      _tcsRenderScope();
+      _tcsLiveSearch(overlay);
+    },
   });
 }
 
@@ -1347,7 +1149,7 @@ function tcsPickerClear(){
   overlay._selUrl = '';
   overlay._selLabel = '';
   overlay._liveText = '';
-  overlay.querySelectorAll('.tcs-picker-cb').forEach(cb => { cb.checked = false; });
+  overlay.querySelectorAll('.pp-prod-cb').forEach(cb => { cb.checked = false; });
   _tcs.products = [];
   _tcs.source_url = '';
   _tcs.source_label = '';
@@ -2779,19 +2581,6 @@ async function rsasDownloadGuide(fmt){
   setTimeout(() => URL.revokeObjectURL(url), 10000);
   rdToast('下载指引已生成', 'success', 2500);
 }
-
-// RSAS 产品路径：优先用发现结果，老产品/手工维护的回退到 package_type.paths
-function _rsasProductPaths(p){
-  const parse = v => {
-    if (typeof v === 'string') { try { return JSON.parse(v); } catch (e) { return {}; } }
-    return v || {};
-  };
-  const disc = parse(p.package_type_discovered);
-  if (disc && Array.isArray(disc.paths) && disc.paths.length) return disc.paths;
-  const base = parse(p.package_type);
-  return (base && Array.isArray(base.paths)) ? base.paths : [];
-}
-
 
 function rsasSelectPathByUrl(url, chainStr){
   if (!url) { rdToast('该路径没有 URL，无法获取升级包', 'error'); return; }

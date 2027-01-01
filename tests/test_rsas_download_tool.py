@@ -37,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 JS_DIR = ROOT / 'src' / 'web' / 'static' / 'js'
 TOOLS = (JS_DIR / 'tools.js').read_text(encoding='utf-8')
 PICKER = (JS_DIR / 'rsas_picker.js').read_text(encoding='utf-8')
+SHARED_PICKER = (JS_DIR / 'path_picker.js').read_text(encoding='utf-8')
 ROUTES_INIT = (ROOT / 'src' / 'web' / 'routes' / '__init__.py').read_text(encoding='utf-8')
 
 
@@ -162,30 +163,32 @@ def test_rsas_tool_entry_and_picker_share_modal_shell():
     assert 'toolRsasDownloadOpen' in home
     assert 'RSAS / WVSS 漏洞库下载' in home
 
-    # picker 拆到独立文件 rsas_picker.js（tools.js 保持 3000 行以内）
-    picker = PICKER
-    assert 'rd-picker-modal rsas-pk-modal' in picker
+    # 弹层与层级树在共享 path_picker.js 中维护，RSAS 只保留专属配置（rsas_picker.js）
+    picker = SHARED_PICKER
+    assert 'class="rd-picker-modal pp-modal' in picker
     assert 'class="rd-picker-hd"' in picker
-    assert 'placeholder="筛选产品或路径…"' in picker
-    assert 'rsas-pk-group' in picker
-    assert 'rsas-pk-row' in picker
-    assert 'rsas-pk-ft' in picker                   # 底部操作栏
-    assert 'rsasSelectPathByUrl(url, chain.join' in picker
-    assert '_RSAS_WHITELIST' in picker
-    assert '/static/js/rsas_picker.js' in (ROOT / 'src' / 'web' / 'templates' / 'index.html').read_text(encoding='utf-8')
-    # 层级路径列表：产品 → 版本 / 系列分支逐级缩进，叶子行为升级包类型卡片
-    assert 'rsas-pk-tree' in picker and 'rsas-pk-branch' in picker and 'rsas-pk-sub' in picker
-    assert 'rsas-pk-bhd' in picker
+    assert '筛选产品或路径…' in picker
+    assert 'pp-group' in picker
+    assert 'pp-row' in picker
+    assert 'pp-ft' in picker                        # 底部操作栏
+    assert 'pp-tree' in picker and 'pp-branch' in picker and 'pp-bsub' in picker
+    assert 'pp-branch-hd' in picker and 'pp-prod-cb' in picker
+    html = (ROOT / 'src' / 'web' / 'templates' / 'index.html').read_text(encoding='utf-8')
+    assert '/static/js/path_picker.js' in html and '/static/js/rsas_picker.js' in html
     # 不再使用旧版多级路径树组件与旧按钮样式
     for legacy in ('buildDataTreeHtml', 'rd-picker-product', 'rd-picker-select-btn', '✅ 选取'):
         assert legacy not in picker
-    # 路径上下文精简 / 层级段拆分 / 路径树构建 / 叶子行渲染 / 归一 URL 辅助函数
-    helpers = PICKER[:PICKER.index('async function rsasOpenPicker')]
-    for needle in ('_rsasPathCtx', '_rsasMergeCtx', '_rsasCtxSegs', '_rsasCtxTree', '_rsasTreeHtml',
-                   '_rsasLeafMeta', '_rsasPathRowHtml', '_rsasFullUrl',
-                   '信息技术应用创新系列', 'data-search=', 'rsas-pk-row', 'rsas-pk-pick',
-                   'rsas-pk-cur', 'rsas-pk-branch', 'rsas-pk-sub'):
-        assert needle in helpers
+    # 路径上下文精简 / 多分支整理 / 路径树构建 / 叶子行渲染 / 归一 URL 辅助函数
+    helpers = SHARED_PICKER[:SHARED_PICKER.index('async function ppOpen')]
+    for needle in ('_ppPathCtx', '_ppCtxPaths', '_ppBuildTree', '_ppTreeHtml', '_ppRowHtml',
+                   '_ppLeafMeta', '_ppFullUrl', 'ppPathsOf', 'ppIsRulePath',
+                   '信息技术应用创新系列', 'data-search=', 'pp-row', 'pp-pick',
+                   'pp-cur', 'pp-branch', 'pp-bsub'):
+        assert needle in helpers, needle
+    # RSAS 配置：白名单、路径过滤、选中回调
+    for needle in ('ppOpen(', "overlayId: 'rsasPickerOverlay'", "filterId: 'rsasPickerFilter'",
+                   "_RSAS_PATH_LABEL_RE", "_RSAS_WHITELIST", 'rsasSelectPathByUrl', '_rsasPickerPaths'):
+        assert needle in PICKER, needle
 
 
 def test_rsas_download_ui_marks_kinds_and_copies_links():
@@ -218,7 +221,7 @@ def test_rsas_picker_only_shows_supported_rsas_wvss_paths():
     assert "_RSAS_WHITELIST = new Set(['远程安全评估系统(RSAS)', 'WEB应用漏洞扫描系统(WVSS)'])" in TOOLS
     assert 'RSASM' not in _section('// ── RSAS / WVSS 漏洞库下载', 'async function toolRsasDownloadOpen')
     assert '_RSAS_PATH_LABEL_RE' in picker
-    assert 'filterPaths' in picker
+    assert 'pathsOf:' in picker and '_rsasPickerPaths' in picker
     assert '系统插件 / Web 插件升级包' in picker
     assert 'V6.0 插件升级包与海光 HHA 插件升级包V6' in picker
     # 只展示插件升级包路径：WVSS 系统升级包 / 特殊升级包 / 定制包均不纳入白名单
@@ -245,7 +248,7 @@ def test_rsas_roadmap_ui_present():
 
 
 def test_rsas_guide_lists_order_urls_and_applicable_versions():
-    guide = _section('// ── 升级包下载指引', '// RSAS 产品路径')
+    guide = _section('// ── 升级包下载指引', 'function rsasSelectPathByUrl')
     for needle in (
         '_rsasGuideData', '_rsasGuideMarkdown', '_rsasGuideHtml',
         'rsasOpenGuide', 'rsasCopyGuide', 'rsasDownloadGuide',
@@ -653,7 +656,7 @@ def test_wvss_frontend_support():
     # WVSS 系统升级包的「当前版本」可以是基线版本（如 V6.0R04F00），先于升级包版本列出
     starts = _section('function _rsasStartVersions', 'function _rsasStartOptions')
     assert '设备当前版本（基线版本）' in TOOLS and '_rsasStartVersions' in starts
-    guide = _section('// ── 升级包下载指引', '// RSAS 产品路径')
+    guide = _section('// ── 升级包下载指引', 'function rsasSelectPathByUrl')
     for needle in ('_rsasGuideTitle', '_rsasGuideNotes', '_RSAS_WVSS_PLUGIN_PATH', 'isWvss', '累积升级',
                    'WVSS V6.0 插件升级包为累积升级', '海光 HHA 系列'):
         assert needle in guide
