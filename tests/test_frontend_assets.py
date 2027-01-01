@@ -24,7 +24,7 @@ from tests.frontend_source import INDEX_HTML, WEB, js_source, script_paths
 EXPECTED_ORDER = [
     'core.js', 'data.js', 'data_push.js', 'pages.js', 'history.js',
     'products.js', 'log_viewer.js', 'collection.js', 'events_center.js', 'observability.js',
-    'account.js', 'path_picker.js', 'rsas_picker.js', 'tools.js', 'bootstrap.js',
+    'account.js', 'path_picker.js', 'chain_picker.js', 'rsas_picker.js', 'tools.js', 'bootstrap.js',
 ]
 MAX_HTML_LINES = 80
 MAX_JS_LINES = 3000
@@ -295,13 +295,17 @@ def test_tree_children_not_force_hidden_by_css():
 
 def test_tree_child_container_ids_use_unique_counter():
     """容器 id 不能由节点名转义生成：中文名会被压成下划线，同层不同分支撞 id。"""
-    for name in ('products.js', 'pages.js'):
+    for name in ('products.js',):
         src = (WEB / 'static/js' / name).read_text(encoding='utf-8')
         assert "name.replace(/\\W/g, '_')" not in src, \
             f'{name} 仍在用节点名生成树容器 id，中文名会撞 id'
         assert re.search(
             r"childDivId\s*=\s*hasChildren\s*\?\s*\('(?:tcd|cst)_'\s*\+\s*sid\s*\+\s*'_'\s*\+\s*\(childUid\+\+\)",
             src), f'{name} 的树容器 id 应使用递增序号保证唯一'
+    # 订阅链选择器已迁到 chain_picker.js，树节点用 data-cp-chain 表达，不再生成 DOM 容器 id
+    pages_src = (WEB / 'static/js' / 'pages.js').read_text(encoding='utf-8')
+    assert "name.replace(/\\W/g, '_')" not in pages_src
+    assert 'buildChainSelectTree' not in pages_src
 
 
 def _node_binary():

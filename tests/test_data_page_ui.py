@@ -33,7 +33,8 @@ def test_data_page_has_manual_full_collect_button():
 def test_tree_path_labels_truncate_single_line():
     """长路径名（如「V6.0R04F04及以前（RSASNX3-X/...）」）不能把树行折成两行。"""
     source = js_source()
-    assert source.count('class="tree-name" data-tip="${escHtml(label)}"') >= 3
+    # 采集数据页 + 产品页两棵树；订阅「添加路径」已迁到 chain_picker.js，改用 .pp-* 层级树
+    assert source.count('class="tree-name" data-tip="${escHtml(label)}"') >= 2
     assert '<span class="tree-meta">' in source
     assert 'gray-muted-13-shrink' not in source
     assert '.tree-row-click{cursor:pointer;flex-wrap:nowrap}' in CSS

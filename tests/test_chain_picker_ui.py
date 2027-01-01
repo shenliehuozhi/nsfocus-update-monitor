@@ -1,0 +1,74 @@
+"""订阅规则「+ 添加路径」/ 客户「+ 添加产品」链路径选择器 UI 回归。
+
+选择器统一复用共享 product 路径选择器（path_picker.js）的弹层与 .pp-* 层级树视觉：
+产品分组 → 版本 / 系列分支 → 叶子路径行，支持筛选、多选、精确 / 含子级匹配。
+"""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+JS_DIR = ROOT / 'src' / 'web' / 'static' / 'js'
+CHAIN = (JS_DIR / 'chain_picker.js').read_text(encoding='utf-8')
+PAGES = (JS_DIR / 'pages.js').read_text(encoding='utf-8')
+CSS = (ROOT / 'src' / 'web' / 'static' / 'css' / 'app.css').read_text(encoding='utf-8')
+INDEX = (ROOT / 'src' / 'web' / 'templates' / 'index.html').read_text(encoding='utf-8')
+
+
+def test_chain_picker_loaded_after_shared_picker():
+    assert INDEX.index('/static/js/path_picker.js') < INDEX.index('/static/js/chain_picker.js')
+    assert INDEX.index('/static/js/chain_picker.js') < INDEX.index('/static/js/rsas_picker.js')
+
+
+def test_chain_picker_reuses_shared_modal_shell_and_tree():
+    for needle in (
+        'async function openChainSelectorModal',
+        "modal.className = 'rd-picker-overlay'",
+        'class="rd-picker-modal pp-modal pp-chain-modal"',
+        'class="rd-picker-hd"',
+        '选择订阅路径',
+        '筛选产品或路径…',
+        'class="pp-top"',
+        'pp-filter',
+        'pp-group', 'pp-gbody', 'pp-prod-arrow', 'pp-tree', 'pp-branch', 'pp-branch-hd',
+        'pp-bsub', 'pp-row', 'pp-ico', 'pp-url', 'pp-chain-right', 'pp-chain-sel', 'pp-chain-ft',
+        'cp-pick', 'cp-all-row', 'data-cp-chain=', 'data-cp-kind="leaf"', 'data-cp-kind="subtree"',
+        'data-cp-search=', '_cpCleanSegs', '_cpBuildProductTree', '_cpNodeHtml',
+        '_cpApplyFilter', '_cpApplyExpand', '_cpPick', '_cpSyncSelection',
+        'renderChainSelList', 'confirmChainSelection', 'removeChainCond',
+    ):
+        assert needle in CHAIN, needle
+    # 原始 chain 前缀语义与父子冲突检测保持不变
+    assert 'window._chainSelConfirm = opt.onConfirm || null;' in CHAIN
+    assert 'window._chainSelPlain = !!opt.plain;' in CHAIN
+    assert 'renderChainSelList(chains, window._chainSelPlain)' in CHAIN
+    assert 'if (cb) cb(chains);' in CHAIN
+    assert '可多选；选中路径即确定产品与当前版本，同一产品可添加多个版本' in CHAIN
+    assert 'JSON.stringify(chain.slice(0, existing.chain.length)) === existKey' in CHAIN
+    assert 'chainWarnBadge' in CHAIN and 'isChainStale' in CHAIN
+    assert 'Escape' in CHAIN and '_ppLeafMeta' in CHAIN
+
+
+def test_legacy_chain_tree_removed_from_pages():
+    for legacy in ('buildChainSelectTree', 'csTreeNodeClick', 'csTreeToggleById',
+                   'split-body', 'modal-card-860-col', 'tree-toggle'):
+        assert legacy not in CHAIN, legacy
+    assert 'function openChainSelectorModal' not in PAGES
+    assert 'buildChainSelectTree' not in PAGES
+    assert 'function openRuleChainSelector' in PAGES
+    assert 'openChainSelectorModal(chains)' in PAGES
+    assert "openChainSelectorModal([], {" in PAGES
+    assert 'plain:true' in PAGES and "title:'选择客户产品'" in PAGES
+
+
+def test_chain_picker_styles_reuse_pp_visuals():
+    for needle in (
+        '.pp-chain-modal{width:980px;max-width:96vw}',
+        '.pp-chain-body{display:flex;flex:1;min-height:0;overflow:hidden}',
+        '.pp-chain-left{flex:1;min-width:0;overflow-y:auto',
+        '.pp-chain-right{flex:0 0 300px',
+        '.cp-sel-item{',
+        '.pp-branch-hd.cp-opt{cursor:pointer',
+        '.pp-row.cp-opt.is-sel{border-color:var(--primary);background:var(--primary-light)}',
+        '.cp-pick-sel{display:none}',
+        '.cp-opt.is-sel .cp-pick-sel{display:inline}',
+    ):
+        assert needle in CSS, needle
