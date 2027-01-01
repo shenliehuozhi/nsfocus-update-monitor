@@ -911,6 +911,7 @@ let _dataSelectedVerHint = null; // version_branch hint for intermediate node fi
 let _dataSelectedPkgHint = null; // package_type hint for intermediate node filtering
 let _dataSelectedPathId = null; // path_id for exact chain match (avoids URL-collision false positives)
 let _dataSelectedNode = null; // the tree node the user clicked (for descendants URL collection)
+let _dataOnline = null; // 「在线读取」结果 {product, items, errors}；null = 本地采集数据视图
 
 function _gotoHistoryDays(days,cust){
   location.hash=`history?days=${days}&cust=${cust}`;
@@ -1550,6 +1551,9 @@ function dataTreeNodeClick(sid, chain, url, isLeaf, snapIds, node, verHint, pkgH
     return;
   }
 
+  // 切换选中节点时退出「在线读取」视图，回到本地采集数据
+  _dataOnline = null;
+
   // Set selection
   _dataSelectedSid = sid;
   _dataSelectedChain = chain;
@@ -1838,13 +1842,18 @@ function _renderDataCtx(total) {
     pathHtml = `<span class="data-ctx-path"><span class="data-ctx-all">${icon('database')} 全部产品</span></span>`;
   }
   const hasFilter = !!(_dataQuery || _dataFilters.urgency || _dataFilters.has_new || _dataFilters.has_rb || _dataFilters.empty);
-  let metaHtml = `<span class="data-ctx-count">${total} 个升级包</span>`;
+  let metaHtml = `<span class="data-ctx-count">${_dataOnline ? ((_dataOnline.items || []).length + ' 个升级包 · 在线') : (total + ' 个升级包')}</span>`;
   if (_dataSelectedSid) metaHtml += '<span class="data-ctx-tag">已选节点</span>';
   else if (!hasFilter && !_dataTreeQuery) metaHtml += '<span class="data-ctx-hint">在左侧选择产品 / 版本 / 包类型以缩小范围</span>';
   let actions = '';
   if (_dataSelectedSid && src) {
     const collectName = src.name || src.display_name || String(_dataSelectedSid);
     actions += `<button class="btn btn-xs btn-outline data-ctx-collect" data-on-click="dataCollectProduct" data-args='${_dataArgs(_dataSelectedSid, collectName)}' data-tip="立即采集当前产品（快速采集）">${icon('refresh')}采集此产品</button>`;
+    if (_dataOnline) {
+      actions += `<button class="btn btn-xs btn-primary data-ctx-online" data-on-click="dataOnlineBack" data-tip="返回本地采集数据视图">${icon('database')}返回本地数据</button>`;
+    } else {
+      actions += `<button class="btn btn-xs btn-outline data-ctx-online" data-on-click="dataOnlineRead" data-tip="直接在线读取绿盟站点全部升级包信息（名称 / 版本 / MD5 / 大小 / 描述 / 发布时间），不写入数据库">${icon('refresh')}在线读取</button>`;
+    }
     actions += `<button class="btn btn-xs btn-outline data-ctx-clear" data-on-click="dataClearFilter" data-tip="清除左侧选中节点，返回全部产品">清除选择</button>`;
   } else if (hasFilter || _dataTreeQuery) {
     actions += `<button class="btn btn-xs btn-outline data-ctx-clear" data-on-click="dataResetFilters" data-tip="清空搜索与所有筛选条件">重置筛选</button>`;
@@ -1854,7 +1863,64 @@ function _renderDataCtx(total) {
     <div class="data-ctx-actions">${actions}</div>`;
 }
 
+// ── 在线读取模式：直接展示绿盟站点上的全部升级包（不写库）──────────────
+function _dataFmtSize(n) {
+  const v = Number(n) || 0;
+  if (v >= 1073741824) return (v / 1073741824).toFixed(2) + ' GB';
+  if (v >= 1048576) return (v / 1048576).toFixed(2) + ' MB';
+  if (v >= 1024) return (v / 1024).toFixed(1) + ' KB';
+  return v + ' B';
+}
+
+async function dataOnlineRead() {
+  if (!_dataSelectedSid) { toast('请先在左侧选择一个产品', 'warn'); return; }
+  const src = _dataAll[_dataSelectedSid];
+  const name = src ? (src.display_name || src.name || String(_dataSelectedSid)) : String(_dataSelectedSid);
+  toast(`正在在线读取「${name}」的全部升级包信息，可能需要数十秒…`, 'info');
+  const r = await api('/latest/online-packages?source_id=' + encodeURIComponent(_dataSelectedSid));
+  if (r.code !== 0) { toast(r.message || '在线读取失败', 'error'); return; }
+  _dataOnline = r.data || {};
+  dataRenderRight();
+  const errN = (_dataOnline.errors || []).length;
+  toast(`在线读取完成：共 ${(_dataOnline.items || []).length} 个升级包${errN ? `，${errN} 个页面读取失败` : ''}`, errN ? 'warn' : 'success');
+}
+
+function dataOnlineBack() {
+  _dataOnline = null;
+  dataRenderRight();
+}
+
+function dataRenderOnline() {
+  const items = _dataOnline.items || [];
+  const errs = _dataOnline.errors || [];
+  _renderDataCtx(items.length);
+  const headHtml = `<div class="feed-hd online-hd">
+    <div class="feed-cell online-c-name">名称</div>
+    <div class="feed-cell online-c-ver">版本</div>
+    <div class="feed-cell online-c-md5">MD5</div>
+    <div class="feed-cell online-c-size">大小</div>
+    <div class="feed-cell online-c-desc">描述</div>
+    <div class="feed-cell online-c-time">发布时间</div>
+  </div>`;
+  const rowsHtml = items.length ? items.map((it, i) => {
+    const desc = String(it.description || '').replace(/\s+/g, ' ').trim();
+    const time = String(it.published_at || '').replace('T', ' ').slice(0, 16);
+    return `<div class="online-row" id="onr_${i}">
+      <div class="feed-cell online-c-name" data-tip="${escHtml(it.file_name)}">${escHtml(it.file_name)}</div>
+      <div class="feed-cell online-c-ver">${escHtml(it.version || '')}</div>
+      <div class="feed-cell online-c-md5" data-tip="${escHtml(it.md5 || '')}">${escHtml(it.md5 || '')}</div>
+      <div class="feed-cell online-c-size">${escHtml(it.size ? _dataFmtSize(it.size) : '')}</div>
+      <div class="feed-cell online-c-desc" data-tip="${escHtml(it.description || '')}">${escHtml(desc)}</div>
+      <div class="feed-cell online-c-time">${escHtml(time)}</div>
+    </div>`;
+  }).join('') : emptyStateHtml('search', '站点上没有读取到升级包', '列表页可能为空或站点会话已失效，检查会话后可重新在线读取', '<button class="btn btn-xs btn-outline" data-on-click="dataOnlineBack">返回本地数据</button>');
+  const errsHtml = errs.length ? `<div class="online-errors">${icon('alert')} ${errs.length} 个页面读取失败：${escHtml(errs[0])}${errs.length > 1 ? ` 等 ${errs.length} 项` : ''}</div>` : '';
+  document.getElementById('dataRight').innerHTML = `${errsHtml}<div class="online-list">${headHtml}${rowsHtml}</div>`;
+  document.getElementById('dataPager').innerHTML = '';
+}
+
 function dataRenderRight(sch, p, info) {
+  if (_dataOnline) { dataRenderOnline(); return; }
   const { rows, MAP } = dataBuildFeed();
   const totalPages = Math.max(1, Math.ceil(rows.length / FEED_PAGE_SIZE));
   if (_dataFeedPage > totalPages) _dataFeedPage = totalPages;
@@ -2471,6 +2537,7 @@ function dataClearFilter() {
   _dataSelectedVerHint = null;
   _dataSelectedPkgHint = null;
   _lastSelectedNode = null;
+  _dataOnline = null; // 清除选择同时退出在线读取视图
   document.querySelectorAll('.card-selected').forEach(el => el.classList.remove('card-selected'));
   document.querySelectorAll('.tree-node-selected').forEach(el => el.classList.remove('tree-node-selected'));
   _dataFeedPage = 1;

@@ -1029,6 +1029,70 @@ class NsfocusCollector(BaseCollector):
                     links.append((text, href))
         return links
 
+    # ── 在线读取（只读，不写库）──────────────────────────────────────────
+    def fetch_online_items(self, source_id: int, chain_prefix: list | None = None) -> dict:
+        """直接抓取已发现的升级包列表页，返回页面上全部升级包条目。
+
+        与 _collect_quick 的区别：纯只读 — 不查历史快照、不做 NEW/OLD 判定、
+        不写数据库、不触发通知。用于前端「在线读取」按钮实时查看绿盟站点上
+        的全部升级包（名称/版本/MD5/大小/描述/发布时间）。
+
+        chain_prefix: 可选，按选中节点的 chain 前缀过滤路径（如只读某版本分支）。
+
+        Returns: {'product': str, 'items': [UnifiedContentItem], 'errors': [str]}
+        """
+        import json as _json
+        from src.models import database as _db
+        src_rows = _db.query(
+            'SELECT name, display_name, package_type_discovered FROM content_sources WHERE id = ?',
+            (source_id,)
+        )
+        if not src_rows or not (src_rows[0].get('package_type_discovered') or '').strip():
+            return {'product': '', 'items': [], 'errors': ['该产品还没有已发现的路径，请先执行一次采集']}
+        product_name = src_rows[0].get('name') or src_rows[0].get('display_name') or str(source_id)
+        try:
+            paths = _json.loads(src_rows[0]['package_type_discovered']).get('paths', [])
+        except Exception:
+            paths = []
+        prefix = [str(s) for s in (chain_prefix or [])]
+        urls, seen = [], set()
+        for p in paths:
+            url = p.get('url')
+            if not url:
+                continue
+            chain = p.get('chain', [])
+            if prefix and [str(s) for s in chain[:len(prefix)]] != prefix:
+                continue
+            # 同一 URL 可能被多条 chain 共享（N 条 chain → 1 个列表页），只抓一次
+            if url in seen:
+                continue
+            seen.add(url)
+            urls.append((url, chain))
+        if not urls:
+            return {'product': product_name, 'items': [], 'errors': ['选中范围内没有已发现的列表页路径']}
+        items, errors = [], []
+        for url, chain in urls:
+            full_url = join_url(url)
+            try:
+                self._delay()
+                resp = self.session.get(full_url, timeout=TIMEOUT)
+                if self._hits_up_lic(resp):
+                    raise RedirectToLicenseError(f'跳转 /update/upLic（VM/License 模式）: {full_url}')
+                html = resp.text
+                if '/portal/' in resp.url or '/login' in resp.url.lower():
+                    raise SessionExpiredError('站点会话已失效，请先在系统中更新绿盟站点会话')
+                ver = chain[-2] if len(chain) >= 2 else ''
+                pkg = chain[-1] if chain else ''
+                items.extend(self._extract_table_items(
+                    html, source_id, product_name, ver, pkg,
+                    page_url=full_url, current_chain=chain))
+            except (SessionExpiredError, RedirectToLicenseError) as e:
+                errors.append(str(e))
+                break  # 会话失效，继续请求其余 URL 没有意义
+            except Exception as e:
+                errors.append(f'{url}: {e}')
+        return {'product': product_name, 'items': items, 'errors': errors}
+
     def _extract_table_items(self, html: str, source_id: int, product_name: str,
                              version_branch: str, package_type: str,
                              page_url: str = '', current_chain: list = None) -> list:

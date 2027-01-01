@@ -36,6 +36,24 @@ def test_branch_row_click_toggles_children():
     assert 'treeToggleById(kids.id, null);' in source
 
 
+def test_online_read_button_and_table():
+    """在线读取按钮：直接拉取绿盟站点全部升级包，按名称/版本/MD5/大小/描述/发布时间展示。"""
+    source = js_source()
+    assert 'function dataOnlineRead()' in source
+    assert 'function dataOnlineBack()' in source
+    assert 'function dataRenderOnline()' in source
+    assert 'function _dataFmtSize(n)' in source
+    assert "api('/latest/online-packages?source_id=' + encodeURIComponent(_dataSelectedSid))" in source
+    assert 'data-on-click="dataOnlineRead"' in source
+    assert 'data-on-click="dataOnlineBack"' in source
+    assert 'if (_dataOnline) { dataRenderOnline(); return; }' in source
+    assert '_dataOnline = null; // 清除选择同时退出在线读取视图' in source
+    for col in ('名称', '版本', 'MD5', '大小', '描述', '发布时间'):
+        assert f'>{col}</div>' in source, col
+    for needle in ('.online-list{', '.online-row{', '.online-c-md5{', '.online-c-size{', '.online-errors{'):
+        assert needle in CSS, needle
+
+
 def test_ellipsis_utilities_are_defined():
     assert '.ellipsis{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' in CSS
     assert '.min-w0{min-width:0}' in CSS

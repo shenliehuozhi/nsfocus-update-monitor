@@ -1464,6 +1464,66 @@ bp_latest = Blueprint('latest', __name__, url_prefix='/api/latest')
 _latest_snapshots_cache = DBStampCache()
 
 
+@bp_latest.route('/online-packages', methods=['GET'])
+@require_auth
+def online_packages():
+    """在线读取：直接抓取绿盟站点已发现的列表页，返回全部升级包信息（不写库）。
+
+    Query: source_id 必填；chain 可选（JSON 数组，按选中节点 chain 前缀过滤路径）。
+    返回字段：名称 file_name / 版本 version / MD5 / 大小 size / 描述 description /
+    发布时间 published_at / 包类型 package_type / 列表页 url。
+    """
+    import json as _json
+    from src.models.database import query as db_query
+    from src.models.user_session import get_active_sessions
+    from src.collectors.nsfocus import NsfocusCollector
+
+    source_id = request.args.get('source_id', type=int)
+    if not source_id:
+        return jsonify({'code': 1, 'message': '缺少 source_id'}), 400
+    chain_prefix = None
+    chain_raw = request.args.get('chain', '')
+    if chain_raw:
+        try:
+            arr = _json.loads(chain_raw)
+            if isinstance(arr, list) and arr:
+                chain_prefix = [str(s) for s in arr]
+        except Exception:
+            chain_prefix = None
+
+    sessions = get_active_sessions() or []
+    cookie = None
+    for s in sessions:
+        if s.get('purpose') == 'collect':
+            cookie = s['cookie_value']
+            break
+    if not cookie and sessions:
+        cookie = sessions[0]['cookie_value']
+    if not cookie:
+        return jsonify({'code': 1, 'message': '没有可用的绿盟站点会话，请先在会话管理中登录站点'})
+
+    collector = NsfocusCollector()
+    collector._set_cookie(cookie)
+    result = collector.fetch_online_items(source_id, chain_prefix)
+    items = []
+    for ti in result.get('items', []):
+        items.append({
+            'file_name': ti.file_name,
+            'version': ti.package_version or ti.version_branch or '',
+            'md5': ti.md5_hash or '',
+            'size': ti.file_size or 0,
+            'description': ti.description_raw or '',
+            'published_at': ti.published_at or '',
+            'package_type': ti.package_type or '',
+            'url': ti.source_url or '',
+        })
+    return jsonify({'code': 0, 'data': {
+        'product': result.get('product', ''),
+        'items': items,
+        'errors': result.get('errors', []),
+    }})
+
+
 def _latest_json_response(body, stamp):
     resp = current_app.response_class(body, content_type='application/json; charset=utf-8')
     etag = DBStampCache.etag(stamp)
