@@ -52,7 +52,8 @@ def test_left_tree_panel_collapse_drawer_and_search():
     assert '_dataSourceMatchesTreeQuery' in source
     assert 'data-on-input="dataTreeSearchDebounced"' in source
     assert 'data-left-collapsed' in source and 'data-left-open' in source
-    assert '.data-left{width:300px' in CSS
+    assert '.data-left{width:var(--data-left-width,300px)' in CSS
+    assert '_dataFitLeftWidth' in source and "style.setProperty('--data-left-width'" in source
     assert '.data-layout.data-left-collapsed .data-left{display:none}' in CSS
     assert 'transform:translateX(-105%)' in CSS
 

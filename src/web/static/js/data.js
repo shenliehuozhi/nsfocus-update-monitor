@@ -1349,7 +1349,42 @@ function _dataEnsureTree(cardBody) {
   const treeEl = cardBody.querySelector('[data-tree-sid]');
   if (!treeEl || treeEl.innerHTML) return;
   const sid = treeEl.getAttribute('data-tree-sid');
-  if (sid != null) treeEl.innerHTML = _dataTreeHtmlForSid(sid);
+  if (sid != null) {
+    treeEl.innerHTML = _dataTreeHtmlForSid(sid);
+    _dataFitLeftWidth();
+  }
+}
+
+// 左侧产品树宽度自适应：按当前可见的最长路径（含缩进与右侧徽标）自动撑开，
+// 上限为视口 42% / 620px，既不截断路径又为右侧表格留出足够空间。
+let _dataFitRaf = 0;
+function _dataFitLeftWidth(){
+  if (_dataFitRaf) return;
+  _dataFitRaf = requestAnimationFrame(() => {
+    _dataFitRaf = 0;
+    const layout = document.querySelector('.data-layout');
+    const panel = document.getElementById('dataLeft');
+    const body = document.getElementById('dataLeftBody');
+    if (!layout || !panel || !body) return;
+    if (window.innerWidth <= 900 || layout.classList.contains('data-left-collapsed')) return;
+    layout.style.setProperty('--data-left-width', '300px');
+    const panelW = panel.getBoundingClientRect().width;
+    let grow = 0;
+    body.querySelectorAll('.data-prod-hd, .tree-row').forEach(row => {
+      if (!row.offsetParent) return;
+      const name = row.querySelector('.tree-name, .data-prod-name');
+      if (!name) return;
+      const delta = name.scrollWidth - name.clientWidth;
+      if (delta > grow) grow = delta;
+    });
+    const max = Math.min(620, Math.round(window.innerWidth * 0.42));
+    const width = Math.max(300, Math.min(max, Math.ceil(panelW + grow)));
+    layout.style.setProperty('--data-left-width', width + 'px');
+  });
+}
+if (!window._dataFitBound && typeof window.addEventListener === 'function'){
+  window._dataFitBound = true;
+  window.addEventListener('resize', _dataFitLeftWidth);
 }
 
 function dataRenderLeft() {
@@ -1372,6 +1407,7 @@ function dataRenderLeft() {
 
   if (pageSlice.length === 0) {
     bodyEl.innerHTML = `<div class="data-left-empty">${emptyStateHtml('search', '没有匹配的产品', q ? '换个关键词，或重置筛选条件后重试' : '当前筛选条件下没有产品，可重置筛选查看全部', '<button class="btn btn-xs btn-outline" data-on-click="dataResetFilters">重置筛选</button>')}</div>`;
+    _dataFitLeftWidth();
     return;
   }
 
@@ -1399,6 +1435,7 @@ function dataRenderLeft() {
 
   bodyEl.innerHTML = html;
   if (_dataTreeQuery) _dataApplyTreeSearch();
+  _dataFitLeftWidth();
 }
 
 // 树内筛选：命中较少时自动展开并高亮匹配节点；命中过多只保留产品列表，避免批量建树卡顿
@@ -1434,6 +1471,7 @@ function _dataApplyTreeSearch() {
     });
   });
   if (firstHit) firstHit.scrollIntoView({ block: 'nearest' });
+  _dataFitLeftWidth();
 }
 
 // ── Tree toggle (inline onclick) ──
@@ -1466,6 +1504,7 @@ function treeToggleById(childrenId, arrowEl) {
   children.classList.toggle('hidden', !isHidden);
   if (arrow) arrow.innerHTML = isHidden ? '&#9660;' : '&#9658;';
   if (children._wasHidden === undefined) children._wasHidden = isHidden;
+  _dataFitLeftWidth();
 }
 
 // Card product toggle (body id string, not element reference)
@@ -1483,6 +1522,7 @@ function productCardToggle(bodyId) {
   if (!hd) return;
   var arrow = hd.querySelector('.tree-arrow');
   if (arrow) arrow.innerHTML = isOpen ? '&#9658;' : '&#9660;';
+  _dataFitLeftWidth();
 }
 
 let _lastSelectedNode = null; // track last clicked tree node for toggle-off

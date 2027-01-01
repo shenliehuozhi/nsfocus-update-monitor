@@ -58,16 +58,22 @@ def test_data_tree_uses_shared_pp_visuals_and_keeps_full_chain():
         'pp-dt-leaf',
         'class="cp-branch-lead"',
         'class="pp-ico ${meta.cls}"',
+        'const arrow = hasChildren',
         "data-on-click=\"treeToggleById\" data-stop data-args='${_dataArgs(childDivId, '$el')}'",
         'const chainJson = JSON.stringify(node.__chain || []).replace(/"/g, \'&quot;\');',
         "const childDivId = hasChildren ? ('tcd_' + sid + '_' + (childUid++)) : null;",
         'data-pathid="${escHtml(nodePathId)}"',
+        "leaf-hint-eol\" data-tip=\"疑似停更：已 ${days} 天未发布（预期约 ${expect} 天）\">${icon('alert')}",
+        "leaf-hint-overdue\" data-tip=\"超期：已 ${days} 天未发布（预期约 ${expect} 天）\">${icon('history')}",
+        "leaf-hint-empty\" data-tip=\"未采到数据：已观察 ${days} 天\">${icon('info')}",
     ):
         assert needle in PRODUCTS, needle
     for needle in (
         '.data-left .tree-node.pp-dt-branch{',
         '.data-left .tree-node.pp-dt-leaf{',
         '.data-left .tree-node.pp-dt-leaf .pp-ico{',
+        '.data-left .tree-node.pp-dt-branch .pp-bdot{display:none}',
+        '.data-left .tree-row .leaf-hint .ico{',
         '.data-left .tree-node.tree-node-selected{',
     ):
         assert needle in CSS, needle

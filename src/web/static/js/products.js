@@ -393,17 +393,17 @@ function attach(node) {
       const days = Math.round(h.days || 0);
       const expect = Math.round(h.expected_days || 0);
       if (h.state === 'suspected_eol') {
-        hintBadge = ` <span class="leaf-hint leaf-hint-eol" data-tip="疑似停更：已 ${days} 天未发布（预期约 ${expect} 天）">&#9940;</span>`;
+        hintBadge = ` <span class="leaf-hint leaf-hint-eol" data-tip="疑似停更：已 ${days} 天未发布（预期约 ${expect} 天）">${icon('alert')}</span>`;
       } else if (h.state === 'overdue') {
-        hintBadge = ` <span class="leaf-hint leaf-hint-overdue" data-tip="超期：已 ${days} 天未发布（预期约 ${expect} 天）">&#8987;</span>`;
+        hintBadge = ` <span class="leaf-hint leaf-hint-overdue" data-tip="超期：已 ${days} 天未发布（预期约 ${expect} 天）">${icon('history')}</span>`;
       } else if (h.state === 'never_collected') {
-        hintBadge = ` <span class="leaf-hint leaf-hint-empty" data-tip="未采到数据：已观察 ${days} 天">&#10067;</span>`;
+        hintBadge = ` <span class="leaf-hint leaf-hint-empty" data-tip="未采到数据：已观察 ${days} 天">${icon('info')}</span>`;
       }
     }
     // Arrow: toggle children visibility via data-action="treeToggle" (handled by event delegation)
     // Uses a generated children ID stored in data-target on the arrow
     const childDivId = hasChildren ? ('tcd_' + sid + '_' + (childUid++)) : null;
-    const arrow = hasChildren || isPkg
+    const arrow = hasChildren
       ? `<span class="tree-toggle" data-on-click="treeToggleById" data-stop data-args='${_dataArgs(childDivId, '$el')}'>&#9658;</span>`
       : `<span class="tree-indent"></span>`;
     // 完整原始路径层级不变，仅统一为共享路径选择器的 .pp-* 视觉（分支文件夹/圆点、叶子线性图标）
