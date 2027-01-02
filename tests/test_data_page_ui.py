@@ -43,7 +43,7 @@ def test_online_read_button_and_table():
     assert 'function dataOnlineBack()' in source
     assert 'function dataRenderOnline()' in source
     assert 'function _dataFmtSize(n)' in source
-    assert "api('/latest/online-packages?source_id=' + encodeURIComponent(_dataSelectedSid))" in source
+    assert "api('/latest/online-packages?source_id=' + encodeURIComponent(_dataSelectedSid) + chainQ)" in source
     assert 'data-on-click="dataOnlineRead"' in source
     assert 'data-on-click="dataOnlineBack"' in source
     assert 'if (_dataOnline) { dataRenderOnline(); return; }' in source
@@ -68,6 +68,36 @@ def test_online_md5_column_fits_full_hash():
     assert '.online-c-name{flex:1 1 160px;' in CSS
     assert '.online-c-desc{flex:1.4 1 200px;' in CSS
     assert '.online-c-md5{flex:0 0 150px;' not in CSS
+
+
+def test_online_read_leaf_only_with_hint():
+    """v35：「在线读取」按钮只出现在最末级节点；非最末级只做提示。"""
+    source = js_source()
+    assert '} else if (_dataSelectedIsLeaf) {' in source
+    assert 'data-on-click="dataOnlineRead"' in source
+    assert '在线读取仅支持最末级节点' in source
+    assert '在线读取只支持最末级节点（升级包列表）' in source
+    # 防御性兜底：非最末级调用时 toast 提示
+    assert "if (!_dataSelectedIsLeaf) { toast('在线读取仅支持最末级节点，请在左侧选择具体的升级包列表节点', 'warn'); return; }" in source
+
+
+def test_online_result_cached_per_node():
+    """v35：每个节点各自的在线结果缓存——切换路径后返回原节点仍显示，点「返回本地数据」才清除。"""
+    source = js_source()
+    assert 'let _dataOnlineCache = {};' in source
+    assert 'function _dataOnlineKey(sid, chain) {' in source
+    # 切换节点：从缓存恢复该节点的在线结果（不再直接清空）
+    assert '_dataOnline = _dataOnlineCache[_dataOnlineKey(sid, chain)] || null;' in source
+    # 读取成功后写入缓存（带 _key 归属）
+    assert '_dataOnline = Object.assign({}, r.data || {}, { _key: key });' in source
+    assert '_dataOnlineCache[key] = _dataOnline;' in source
+    # 只有点「返回本地数据」才删除该节点的缓存
+    assert 'delete _dataOnlineCache[_dataOnline._key];' in source
+    # 清除选择退出在线视图但保留缓存
+    assert '_dataOnline = null; // 清除选择同时退出在线读取视图（各节点在线缓存保留，点「返回本地数据」才清）' in source
+    # 按选中节点 chain 过滤读取（最末级只读自己的列表页）
+    assert "'&chain=' + encodeURIComponent(JSON.stringify(_dataSelectedChain || []))" in source
+    assert '_dataSelectedIsLeaf = isLeaf; // 最末级节点才提供「在线读取」入口' in source
 
 
 def test_ellipsis_utilities_are_defined():

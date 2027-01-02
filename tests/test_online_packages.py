@@ -19,7 +19,7 @@ def test_route_and_frontend_wiring():
     assert "get_active_sessions" in src
     assert "'download_id': ti.download_id or 0" in src
     data = open('src/web/static/js/data.js', encoding='utf-8').read()
-    assert "api('/latest/online-packages?source_id=' + encodeURIComponent(_dataSelectedSid))" in data
+    assert "api('/latest/online-packages?source_id=' + encodeURIComponent(_dataSelectedSid) + chainQ)" in data
     assert 'function dataOnlineRead()' in data
     assert 'function dataOnlineBack()' in data
     assert 'function dataRenderOnline()' in data

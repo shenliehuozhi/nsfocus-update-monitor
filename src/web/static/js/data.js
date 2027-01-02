@@ -911,7 +911,12 @@ let _dataSelectedVerHint = null; // version_branch hint for intermediate node fi
 let _dataSelectedPkgHint = null; // package_type hint for intermediate node filtering
 let _dataSelectedPathId = null; // path_id for exact chain match (avoids URL-collision false positives)
 let _dataSelectedNode = null; // the tree node the user clicked (for descendants URL collection)
-let _dataOnline = null; // 「在线读取」结果 {product, items, errors}；null = 本地采集数据视图
+let _dataSelectedIsLeaf = false; // 选中节点是否为最末级（升级包列表）节点：只有最末级才提供「在线读取」
+let _dataOnline = null; // 「在线读取」结果 {product, items, errors, _key}；null = 本地采集数据视图
+let _dataOnlineCache = {}; // 每个选中节点各自的在线读取结果（key: sid|chain）。切换路径后返回原节点仍显示；只有点「返回本地数据」才清除该节点的结果
+function _dataOnlineKey(sid, chain) {
+  return String(sid) + '|' + (chain || []).join('>');
+}
 
 function _gotoHistoryDays(days,cust){
   location.hash=`history?days=${days}&cust=${cust}`;
@@ -1551,14 +1556,16 @@ function dataTreeNodeClick(sid, chain, url, isLeaf, snapIds, node, verHint, pkgH
     return;
   }
 
-  // 切换选中节点时退出「在线读取」视图，回到本地采集数据
-  _dataOnline = null;
+  // 切换节点：各节点自己的在线读取结果保留在 _dataOnlineCache 里，
+  // 返回原节点（再次点选）仍显示其在线结果；只有点「返回本地数据」才清除。
+  _dataOnline = _dataOnlineCache[_dataOnlineKey(sid, chain)] || null;
 
   // Set selection
   _dataSelectedSid = sid;
   _dataSelectedChain = chain;
   _dataSelectedUrl = url || null;
   _dataSelectedNode = node; // 记下点击的 tree node,dataBuildFeed 从它收集 descendants URL
+  _dataSelectedIsLeaf = isLeaf; // 最末级节点才提供「在线读取」入口
   // Backend path_id takes precedence over ver/pkg hints (the latter are
   // guessed by propagateHints and break when several chains share one URL).
   // For leaf nodes path_id is exact; for intermediate nodes fall back to
@@ -1851,8 +1858,11 @@ function _renderDataCtx(total) {
     actions += `<button class="btn btn-xs btn-outline data-ctx-collect" data-on-click="dataCollectProduct" data-args='${_dataArgs(_dataSelectedSid, collectName)}' data-tip="立即采集当前产品（快速采集）">${icon('refresh')}采集此产品</button>`;
     if (_dataOnline) {
       actions += `<button class="btn btn-xs btn-primary data-ctx-online" data-on-click="dataOnlineBack" data-tip="返回本地采集数据视图">${icon('database')}返回本地数据</button>`;
+    } else if (_dataSelectedIsLeaf) {
+      actions += `<button class="btn btn-xs btn-outline data-ctx-online" data-on-click="dataOnlineRead" data-tip="在线读取当前节点在绿盟站点上的全部升级包信息（名称 / 版本 / MD5 / 大小 / 描述 / 发布时间），不写入数据库">${icon('refresh')}在线读取</button>`;
     } else {
-      actions += `<button class="btn btn-xs btn-outline data-ctx-online" data-on-click="dataOnlineRead" data-tip="直接在线读取绿盟站点全部升级包信息（名称 / 版本 / MD5 / 大小 / 描述 / 发布时间），不写入数据库">${icon('refresh')}在线读取</button>`;
+      // 非最末级节点：不提供按钮，只做提示（在线读取按单个升级包列表页粒度读取）
+      actions += `<span class="data-ctx-hint" data-tip="在线读取只支持最末级节点（升级包列表）：请在左侧展开并选择具体的升级包节点">在线读取仅支持最末级节点</span>`;
     }
     actions += `<button class="btn btn-xs btn-outline data-ctx-clear" data-on-click="dataClearFilter" data-tip="清除左侧选中节点，返回全部产品">清除选择</button>`;
   } else if (hasFilter || _dataTreeQuery) {
@@ -1874,18 +1884,26 @@ function _dataFmtSize(n) {
 
 async function dataOnlineRead() {
   if (!_dataSelectedSid) { toast('请先在左侧选择一个产品', 'warn'); return; }
+  if (!_dataSelectedIsLeaf) { toast('在线读取仅支持最末级节点，请在左侧选择具体的升级包列表节点', 'warn'); return; }
   const src = _dataAll[_dataSelectedSid];
   const name = src ? (src.display_name || src.name || String(_dataSelectedSid)) : String(_dataSelectedSid);
-  toast(`正在在线读取「${name}」的全部升级包信息，可能需要数十秒…`, 'info');
-  const r = await api('/latest/online-packages?source_id=' + encodeURIComponent(_dataSelectedSid));
+  toast(`正在在线读取「${name}」当前节点的升级包信息，可能需要数十秒…`, 'info');
+  // 按选中节点的 chain 前缀过滤路径：最末级节点只读它自己的列表页
+  const chainQ = '&chain=' + encodeURIComponent(JSON.stringify(_dataSelectedChain || []));
+  const r = await api('/latest/online-packages?source_id=' + encodeURIComponent(_dataSelectedSid) + chainQ);
   if (r.code !== 0) { toast(r.message || '在线读取失败', 'error'); return; }
-  _dataOnline = r.data || {};
+  const key = _dataOnlineKey(_dataSelectedSid, _dataSelectedChain);
+  _dataOnline = Object.assign({}, r.data || {}, { _key: key });
+  _dataOnlineCache[key] = _dataOnline;
+  const cacheKeys = Object.keys(_dataOnlineCache);
+  if (cacheKeys.length > 30) delete _dataOnlineCache[cacheKeys[0]]; // FIFO 上限，避免无限增长
   dataRenderRight();
   const errN = (_dataOnline.errors || []).length;
   toast(`在线读取完成：共 ${(_dataOnline.items || []).length} 个升级包${errN ? `，${errN} 个页面读取失败` : ''}`, errN ? 'warn' : 'success');
 }
 
 function dataOnlineBack() {
+  if (_dataOnline && _dataOnline._key) delete _dataOnlineCache[_dataOnline._key]; // 点「返回」才清除该节点的在线结果
   _dataOnline = null;
   dataRenderRight();
 }
@@ -2540,10 +2558,11 @@ function dataClearFilter() {
   _dataSelectedChain = null;
   _dataSelectedUrl = null;
   _dataSelectedNode = null;
+  _dataSelectedIsLeaf = false;
   _dataSelectedVerHint = null;
   _dataSelectedPkgHint = null;
   _lastSelectedNode = null;
-  _dataOnline = null; // 清除选择同时退出在线读取视图
+  _dataOnline = null; // 清除选择同时退出在线读取视图（各节点在线缓存保留，点「返回本地数据」才清）
   document.querySelectorAll('.card-selected').forEach(el => el.classList.remove('card-selected'));
   document.querySelectorAll('.tree-node-selected').forEach(el => el.classList.remove('tree-node-selected'));
   _dataFeedPage = 1;
