@@ -178,3 +178,33 @@ def test_no_redundant_discover_status_requests():
     assert 'window._lastNavProbe' in show
     assert '_navProbeNow-window._lastNavProbe>4000' in show
     assert '_collectRunning||window._pendingDiscResult' in show
+
+
+def test_nav_switch_renders_skeleton_before_async_pages():
+    """v41：切菜单必须立即刷新内容区为加载骨架。
+
+    8 个页面函数（sessions/channels/subscriptions/customers/history/settings/
+    products/logs）在首个 await 接口之后才写 DOM；不先渲染骨架的话，接口慢或
+    失败时旧页面会一直停留，看起来像「切了菜单没反应」。
+    """
+    show = CORE[CORE.index('function showPage('):CORE.index('function typeCN(')]
+    # 骨架在调用页面函数之前写入，且带可识别的 id 供错误兜底使用
+    assert 'id="pageSkeleton"' in show
+    sk = show.index('id="pageSkeleton"')
+    call = show.index('const p=pages[n]();')
+    assert sk < call
+    assert "document.getElementById('app').innerHTML" in show[:call]
+
+    # 渲染失败时骨架要被替换成错误卡片+重试入口，而不是永远「正在加载」
+    err = CORE[CORE.index('function _pageRenderError('):CORE.index('function typeCN(')]
+    assert "document.getElementById('pageSkeleton')" in err
+    assert "sk.removeAttribute('id')" in err
+    assert "data-on-click=\"_retryPage\"" in err
+    assert 'function _retryPage(p){showPage(p);}' in CORE
+
+
+def test_async_pages_render_skeleton_guard_keeps_stale_write_out():
+    """v41：骨架兜底不能破坏代际守卫——迟到的旧页面渲染仍不得覆盖新页面。"""
+    show = CORE[CORE.index('function showPage('):CORE.index('function typeCN(')]
+    # 骨架写入位置必须在 _navSeq++ 之后（代际已更新，旧渲染会被 navStale 拦截）
+    assert show.index('_navSeq++') < show.index('id="pageSkeleton"')

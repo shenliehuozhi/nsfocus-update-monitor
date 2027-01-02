@@ -690,6 +690,8 @@ async function dataPage() {
   _dataSelectedChain = null;
   _dataSelectedUrl = null;
   _dataSelectedNode = null;
+  _dataCmpMode = false; // 进入页面重置对比模式与勾选集
+  _dataCmpReset();
 
   // 立即渲染加载占位：四个接口返回前先给出明确反馈，避免点击后旧页面停留、看似卡住
   const _appEl = document.getElementById('app');
@@ -914,10 +916,6 @@ let _dataSelectedNode = null; // the tree node the user clicked (for descendants
 let _dataSelectedIsLeaf = false; // 选中节点是否为最末级（升级包列表）节点：只有最末级才提供「在线读取」
 let _dataOnline = null; // 「在线读取」结果 {product, items, errors, _key}；null = 本地采集数据视图
 let _dataOnlineCache = {}; // 每个选中节点各自的在线读取结果（key: sid|chain）。切换路径后返回原节点仍显示；只有点「返回本地数据」才清除该节点的结果
-function _dataOnlineKey(sid, chain) {
-  return String(sid) + '|' + (chain || []).join('>');
-}
-
 function _gotoHistoryDays(days,cust){
   location.hash=`history?days=${days}&cust=${cust}`;
   setTimeout(()=>showPage('history'),0);
@@ -1559,6 +1557,7 @@ function dataTreeNodeClick(sid, chain, url, isLeaf, snapIds, node, verHint, pkgH
   // 切换节点：各节点自己的在线读取结果保留在 _dataOnlineCache 里，
   // 返回原节点（再次点选）仍显示其在线结果；只有点「返回本地数据」才清除。
   _dataOnline = _dataOnlineCache[_dataOnlineKey(sid, chain)] || null;
+  _dataCmpReset();
 
   // Set selection
   _dataSelectedSid = sid;
@@ -1839,12 +1838,15 @@ function _renderDataCtx(total) {
   const treeBtn = `<button class="data-tree-toggle" data-on-click="dataToggleLeft" aria-expanded="${_dataTreeCollapsed ? 'false' : 'true'}" data-tip="展开 / 收起左侧产品树" aria-label="展开或收起产品树">${icon('folder')}<span>产品树</span></button>`;
   let pathHtml;
   if (_dataSelectedSid) {
+    // 叶子 node.chain 首段即产品名（树渲染时省略了顶层产品节点），面包屑已单列产品名，避免重复一段
+    const chainSegs = (chain.length && chain[0] === prodName) ? chain.slice(1) : chain;
     const segs = [`<span class="data-ctx-seg data-ctx-prod" data-tip="${escHtml(prodName)}">${escHtml(prodName)}</span>`];
-    chain.forEach(seg => {
+    chainSegs.forEach(seg => {
       segs.push('<span class="data-ctx-sep" aria-hidden="true">›</span>');
       segs.push(`<span class="data-ctx-seg" data-tip="${escHtml(seg)}">${escHtml(seg)}</span>`);
     });
-    pathHtml = `<span class="data-ctx-path">${segs.join('')}</span>`;
+    const fullPath = [prodName, ...chainSegs].join(' › ');
+    pathHtml = `<span class="data-ctx-path-wrap"><span class="data-ctx-path">${segs.join('')}</span>${_snapCopyBtn(fullPath, '当前路径', '复制当前路径')}</span>`;
   } else {
     pathHtml = `<span class="data-ctx-path"><span class="data-ctx-all">${icon('database')} 全部产品</span></span>`;
   }
@@ -1858,11 +1860,17 @@ function _renderDataCtx(total) {
     actions += `<button class="btn btn-xs btn-outline data-ctx-collect" data-on-click="dataCollectProduct" data-args='${_dataArgs(_dataSelectedSid, collectName)}' data-tip="立即采集当前产品（快速采集）">${icon('refresh')}采集此产品</button>`;
     if (_dataOnline) {
       actions += `<button class="btn btn-xs btn-primary data-ctx-online" data-on-click="dataOnlineBack" data-tip="返回本地采集数据视图">${icon('database')}返回本地数据</button>`;
+      // 在线读取视图下对比始终可用（列表就在眼前）
+      actions += `<button class="btn btn-xs btn-primary${_dataCmpMode ? ' cmp-mode-on' : ''} data-ctx-cmp" id="dataCmpModeBtn" data-on-click="dataCmpModeToggle" data-tip="进入对比模式：列表出现勾选框，最多选 8 个升级包并排对比描述信息">${icon('expand')}对比</button>`;
     } else if (_dataSelectedIsLeaf) {
       actions += `<button class="btn btn-xs btn-outline data-ctx-online" data-on-click="dataOnlineRead" data-tip="在线读取当前节点在绿盟站点上的全部升级包信息（名称 / 版本 / MD5 / 大小 / 描述 / 发布时间），不写入数据库">${icon('refresh')}在线读取</button>`;
+      // 实心主色：这是整排按钮里唯一的蓝色，扫一眼就能找到
+      actions += `<button class="btn btn-xs btn-primary${_dataCmpMode ? ' cmp-mode-on' : ''} data-ctx-cmp" id="dataCmpModeBtn" data-on-click="dataCmpModeToggle" data-tip="进入对比模式：列表出现勾选框，最多选 8 个升级包并排对比描述信息（在线读取 / 本地数据通用）">${icon('expand')}对比</button>`;
     } else {
       // 非最末级节点：按钮保留但禁用（功能可见、可发现），悬停说明原因
       actions += `<button class="btn btn-xs btn-outline btn-locked data-ctx-online" disabled data-on-click="dataOnlineRead" data-tip="在线读取只支持最末级节点（升级包列表）：请在左侧展开并选择具体的升级包节点">${icon('refresh')}在线读取</button>`;
+      // 与「在线读取」同款逻辑：非最末级节点灰显不可点
+      actions += `<button class="btn btn-xs btn-outline btn-locked data-ctx-cmp" id="dataCmpModeBtn" disabled data-on-click="dataCmpModeToggle" data-tip="对比只支持最末级节点（升级包列表）：请在左侧展开并选择具体的升级包节点">${icon('expand')}对比</button>`;
     }
     actions += `<button class="btn btn-xs btn-outline data-ctx-clear" data-on-click="dataClearFilter" data-tip="清除左侧选中节点，返回全部产品">清除选择</button>`;
   } else if (hasFilter || _dataTreeQuery) {
@@ -1895,6 +1903,7 @@ async function dataOnlineRead() {
   const key = _dataOnlineKey(_dataSelectedSid, _dataSelectedChain);
   _dataOnline = Object.assign({}, r.data || {}, { _key: key });
   _dataOnlineCache[key] = _dataOnline;
+  _dataCmpReset();
   const cacheKeys = Object.keys(_dataOnlineCache);
   if (cacheKeys.length > 30) delete _dataOnlineCache[cacheKeys[0]]; // FIFO 上限，避免无限增长
   dataRenderRight();
@@ -1906,6 +1915,7 @@ async function dataOnlineRead() {
 function dataOnlineBack() {
   if (_dataOnline && _dataOnline._key) delete _dataOnlineCache[_dataOnline._key]; // 点「返回」才清除该节点的在线结果
   _dataOnline = null;
+  _dataCmpReset();
   dataRenderRight();
 }
 
@@ -1913,7 +1923,11 @@ function dataRenderOnline() {
   const items = _dataOnline.items || [];
   const errs = _dataOnline.errors || [];
   _renderDataCtx(items.length);
+  const cmpCol = _dataCmpMode
+    ? '<div class="online-c-cmp"><input type="checkbox" class="online-cmp-cb" data-cmp-idx="-1" data-on-change="dataCmpAll" data-tip="全选前 4 个升级包加入对比"></div>'
+    : '';
   const headHtml = `<div class="feed-hd online-hd">
+    ${cmpCol}
     <div class="feed-cell online-c-name">名称</div>
     <div class="feed-cell online-c-ver">版本</div>
     <div class="feed-cell online-c-md5">MD5</div>
@@ -1930,6 +1944,7 @@ function dataRenderOnline() {
       ? `<a class="btn btn-xs feed-act feed-act-dl" href="${escHtml(dlHref)}" target="_blank" rel="noopener" download data-tip="从绿盟站点下载升级包文件">下载</a>`
       : '<span class="online-dl-none"></span>';
     return `<div class="online-row" id="onr_${i}" tabindex="0" role="button" aria-expanded="false" data-tip="点击查看完整详情">
+      ${_dataCmpMode ? `<div class="online-c-cmp"><input type="checkbox" class="online-cmp-cb" data-cmp-idx="${i}" data-on-change="dataCmpToggle" data-args='${_dataArgs(i)}' ${_dataCmpSel.has(i) ? 'checked' : ''} data-tip="勾选 2-4 个升级包可并排对比描述信息"></div>` : ''}
       <div class="feed-cell online-c-name" data-tip="${escHtml(it.file_name)}">${escHtml(it.file_name)}</div>
       <div class="feed-cell online-c-ver">${escHtml(it.version || '')}</div>
       <div class="feed-cell online-c-md5" data-tip="${escHtml(it.md5 || '')}">${escHtml(it.md5 || '')}</div>
@@ -1940,7 +1955,7 @@ function dataRenderOnline() {
     </div>`;
   }).join('') : emptyStateHtml('search', '站点上没有读取到升级包', '列表页可能为空或站点会话已失效，检查会话后可重新在线读取', '<button class="btn btn-xs btn-outline" data-on-click="dataOnlineBack">返回本地数据</button>');
   const errsHtml = errs.length ? `<div class="online-errors">${icon('alert')} ${errs.length} 个页面读取失败：${escHtml(errs[0])}${errs.length > 1 ? ` 等 ${errs.length} 项` : ''}</div>` : '';
-  document.getElementById('dataRight').innerHTML = `${errsHtml}<div class="online-list">${headHtml}${rowsHtml}</div>`;
+  document.getElementById('dataRight').innerHTML = `${errsHtml}${_dataCmpBarHtml()}<div class="online-list">${headHtml}${rowsHtml}</div>`;
   document.getElementById('dataPager').innerHTML = '';
   _bindDataRowToggle(); // 在线行同样支持单击展开/收起详情
 }
@@ -1965,15 +1980,16 @@ function dataRenderRight(sch, p, info) {
     return;
   }
 
-  let html = `<div class="feed-list">
+  let html = `${_dataCmpBarHtml()}<div class="feed-list">
 <div class="feed-hd">
+  ${_dataCmpMode ? '<div class="online-c-cmp"><input type="checkbox" class="online-cmp-cb" data-cmp-idx="-1" data-on-change="dataCmpAll" data-tip="全选本页前 4 个升级包加入对比"></div>' : ''}
   <div class="feed-cell feed-arrow-hd feed-arrow-w"></div>
   <div class="feed-cell feed-c-type">类型</div>
   <div class="feed-cell feed-c-urg" data-tip="紧急程度根据描述关键词判定：高危=高危/严重/远程代码执行/紧急，中危=漏洞/绕过，常规=其他">紧急度</div>
   <div class="feed-cell feed-c-st">状态</div>
   <div class="feed-cell feed-c-prod">产品</div>
-  <div class="feed-cell flex-1 min-w96 ellipsis">版本</div>
-  <div class="feed-cell flex-1 min-w140 ellipsis">文件</div>
+  <div class="feed-cell flex-1 min-w96 ellipsis feed-ver">版本</div>
+  <div class="feed-cell flex-1 min-w140 ellipsis feed-file">文件</div>
   <div class="feed-cell feed-c-time">发布时间</div>
   <div class="feed-cell feed-c-act">操作</div>
 </div>`;
@@ -1990,6 +2006,7 @@ function dataRenderRight(sch, p, info) {
     const rid = 'fr_' + r.id;
     const dlHref = r.download_id ? (vendorBase() + '/update/downloads/id/' + encodeURIComponent(String(r.download_id))) : '';
     html += `<div class="feed-row ${rowClass}" id="${rid}" data-sid="${escHtml(r._sid)}" data-id="${r.id}" data-snap-id="${r.id}" tabindex="0" aria-expanded="false">
+  ${_dataCmpMode ? `<div class="online-c-cmp"><input type="checkbox" class="online-cmp-cb" data-cmp-idx="${r.id}" data-cmp-sid="${escHtml(r._sid)}" data-on-change="dataCmpToggle" data-args='${_dataArgs(r.id, r._sid)}' ${_dataCmpSel.has(r.id) ? 'checked' : ''} data-tip="勾选 2-4 个升级包可并排对比描述信息"></div>` : ''}
   <div class="feed-cell feed-arrow feed-arrow-w" aria-hidden="true">&#9656;</div>
   <div class="feed-cell feed-c-type ellipsis"><span class="feed-type-tag" data-tip="${escHtml(typeLabel)}">${escHtml(typeLabel)}</span></div>
   <div class="feed-cell feed-c-urg">${urgencyCell}</div>
@@ -2471,6 +2488,8 @@ function dataRightGoto(sid, chainJson) {
   const src = _dataAll[sid];
   let verHint = null, pkgHint = null;
   let targetPathId = null;
+  let targetUrl = null;
+  let targetIsLeaf = false;
   if (src && targetChain && targetChain.length > 0) {
     const pt = src.package_type;
     if (pt && pt.paths) {
@@ -2480,6 +2499,10 @@ function dataRightGoto(sid, chainJson) {
         p.chain.every((seg, i) => seg === targetChain[i])
       );
       if (path && path.url) {
+        // Exact full-chain match == 左侧树的最末级（升级包列表）节点：
+        // 跳转等同于点选该叶子节点，必须同步 isLeaf/url 状态，否则「在线读取」仍按旧选中态灰显。
+        targetIsLeaf = true;
+        targetUrl = path.url;
         // Backend attaches path_id to each path in /latest/snapshots; use it
         // directly to locate the snapshot row that belongs to *this* chain.
         // Without this, NSFocus's multi-chain-shared-URL structure would resolve
@@ -2500,6 +2523,13 @@ function dataRightGoto(sid, chainJson) {
   _dataSelectedVerHint = verHint;
   _dataSelectedPkgHint = pkgHint;
   _dataSelectedPathId = targetPathId;
+  _dataSelectedUrl = targetUrl;
+  _dataSelectedIsLeaf = targetIsLeaf;
+  _dataSelectedNode = null;
+  _lastSelectedNode = null;
+  // 与点选树节点一致：切回该节点时恢复它自己的在线读取结果（若有缓存）
+  _dataOnline = _dataOnlineCache[_dataOnlineKey(sid, targetChain)] || null;
+  _dataCmpReset();
   _dataFeedPage = 1;
   // Do NOT call dataRenderLeft() — it rebuilds the DOM and wipes all expanded states.
   // Instead, directly manipulate the existing DOM: expand target card + tree path, then scroll.
@@ -2548,6 +2578,9 @@ function dataRightGoto(sid, chainJson) {
       document.querySelectorAll('.tree-node-selected').forEach(el => el.classList.remove('tree-node-selected'));
       targetNode.classList.add('tree-node-selected');
       targetNode.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      // 跳转后当前节点即该树节点：同步记录，保证再次点选同一节点时按「同节点保持选中」处理
+      _dataSelectedNode = targetNode;
+      _lastSelectedNode = targetNode;
       // Highlight the parent card
       document.querySelectorAll('.card-selected').forEach(el => el.classList.remove('card-selected'));
       var pc = targetNode.closest('.card');
@@ -2612,6 +2645,7 @@ function dataClearFilter() {
   _dataSelectedPkgHint = null;
   _lastSelectedNode = null;
   _dataOnline = null; // 清除选择同时退出在线读取视图（各节点在线缓存保留，点「返回本地数据」才清）
+  _dataCmpReset();
   document.querySelectorAll('.card-selected').forEach(el => el.classList.remove('card-selected'));
   document.querySelectorAll('.tree-node-selected').forEach(el => el.classList.remove('tree-node-selected'));
   _dataFeedPage = 1;

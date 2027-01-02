@@ -29,6 +29,7 @@ from src.core.rsas_packages import (
     normalize_download_url,
     normalize_package,
     plan_upgrade_route,
+    strip_arch_suffix,
     summarize_packages,
     version_key,
 )
@@ -726,3 +727,100 @@ def test_rsas_guide_export_pdf_font_fallback(monkeypatch):
     monkeypatch.setattr(pdfmetrics, 'getRegisteredFontNames', lambda: [])
     pdf = build_pdf({'chain': ['V6.0R02F01.4700'], 'routeRows': []})
     assert pdf.startswith(b'%PDF-') and b'/Font' in pdf
+
+
+# ── 6. 列表布局：描述列 / 全高表格 / 描述搜索（v47） ──────────
+
+def test_rsas_table_has_description_column():
+    """列表在「文件名 / MD5」与「大小」之间增加描述列，两行截断悬停看全文。"""
+    # 直接断言 RSAS 列表表头（文件里另有 IDPS/WAF Diff 的表格，不能用第一个 <thead> 切片）
+    assert '<th>文件名 / MD5</th><th>描述</th><th>大小</th>' in TOOLS
+    assert '<td class="rsas-desc" data-tip=' in TOOLS
+    assert 'escHtml(descShort) ||' in TOOLS
+    # 空表占位列数同步为 10 列
+    assert 'colspan="10"' in TOOLS
+    css = (ROOT / 'src' / 'web' / 'static' / 'css' / 'app.css').read_text(encoding='utf-8')
+    assert '.rsas-desc{font-size:12px' in css
+    assert '-webkit-line-clamp:2' in css
+
+def test_rsas_table_full_height_no_inner_scroll():
+    """表格容器不再限高 540px 内滚：自然撑开随页面滚动，消除表格下大片空白。"""
+    css = (ROOT / 'src' / 'web' / 'static' / 'css' / 'app.css').read_text(encoding='utf-8')
+    assert '.rsas-table-wrap{max-height:none;overflow:visible;margin-bottom:0}' in css
+    assert '.rsas-table-wrap{max-height:540px}' not in css
+
+def test_rsas_search_covers_full_description():
+    """搜索关键词匹配完整清洗描述（短版被截断的尾部靠完整版命中）。"""
+    filt = _section('function _rsasFiltered(){', 'function rsasRenderRows(){')
+    assert "p.description || ''" in filt
+    assert 'p.description_short || p.description_raw' in filt
+    assert '筛选版本号 / 文件名 / 基线 / 描述…' in TOOLS
+
+# ── 9. 上游笔误与架构后缀容错（飞腾 arm64 路径回归） ──────────
+def test_normalize_package_fixes_version_from_file_name():
+    """版本列 6.0.16.6 与文件名 V6.0R02F01.1606.arm_64 互不包含 → 以文件名为准。"""
+    raw = {
+        'package_version': '6.0.16.6',
+        'file_name': 'rsas-vulsys-V6.0R02F01.1606.arm_64.dat',
+        'md5_hash': 'x',
+        'file_size_raw': '1M',
+        'published_at': '2020-09-25 10:25:51',
+        'download_url': '/update/downloads/id/1',
+        'description_raw': '本升级包为增量升级包，适用基线：V6.0R02F01.1605',
+    }
+    p = normalize_package(raw, 'https://update.nsfocus.com/update/listRsasDetail/v/vulsys-arm64')
+    assert p['package_version'] == 'V6.0R02F01.1606.arm_64'
+    # 页面版本与文件名一致时保持不变
+    raw2 = {**raw, 'package_version': 'V6.0R02F01.4800',
+            'file_name': 'rsas-vulsys-V6.0R02F01.4800.dat'}
+    p2 = normalize_package(raw2, 'https://update.nsfocus.com/update/listRsasDetail/v/vulsys2')
+    assert p2['package_version'] == 'V6.0R02F01.4800'
+    # 非升级包文件不做文件名纠偏
+    raw3 = {**raw, 'file_name': 'tool.exe'}
+    p3 = normalize_package(raw3, 'https://update.nsfocus.com/update/listRsasDetail/v/vulsys-arm64')
+    assert p3['package_version'] == '6.0.16.6'
+
+
+def test_base_matches_and_version_key_strip_arch_suffix():
+    """版本比较 / 基线匹配对 .arm_64 等架构后缀容错。"""
+    assert strip_arch_suffix('V6.0R02F01.3609.arm_64') == 'V6.0R02F01.3609'
+    assert strip_arch_suffix('V6.0R02F01.3609_amd64') == 'V6.0R02F01.3609'
+    assert strip_arch_suffix('V6.0R02F01.3609') == 'V6.0R02F01.3609'
+    assert version_key('V6.0R02F01.3609.arm_64') == (6, 0, 2, 1, 3609)
+    # 精确基线：包版本带后缀也要能命中不带后缀的基线
+    assert base_matches('V6.0R02F01.3608', 'V6.0R02F01.3608.arm_64')
+    assert not base_matches('V6.0R02F01.3608', 'V6.0R02F01.3609.arm_64')
+    # 前缀通配基线：.35* 覆盖 .35xx 系列的带后缀版本
+    assert base_matches('V6.0R02F01.35*', 'V6.0R02F01.3507.arm_64')
+    assert not base_matches('V6.0R02F01.35*', 'V6.0R02F01.3600.arm_64')
+
+
+def test_build_roadmap_latest_ignores_mislabeled_legacy_version():
+    """混入笔误版本 6.0.16.6 的 arm64 列表，最新版本应为 .3609.arm_64 而非 6.0.16.6。"""
+    url = 'https://update.nsfocus.com/update/listRsasDetail/v/vulsys-arm64'
+
+    def _raw(ver, fname, base, at):
+        return {
+            'package_version': ver,
+            'file_name': fname,
+            'md5_hash': 'x',
+            'file_size_raw': '1M',
+            'published_at': at,
+            'download_url': '/update/downloads/id/1',
+            'description_raw': '本升级包为增量升级包，适用基线：' + base,
+        }
+
+    pkgs = [
+        normalize_package(_raw('6.0.16.6', 'rsas-vulsys-V6.0R02F01.1606.arm_64.dat',
+                              'V6.0R02F01.1605', '2020-09-25 10:25:51'), url),
+        normalize_package(_raw('V6.0R02F01.3600.arm_64', 'rsas-vulsys-V6.0R02F01.3600.arm_64.dat',
+                               'V6.0R02F01.35*', '2026-09-29 09:17:18'), url),
+        normalize_package(_raw('V6.0R02F01.3609.arm_64', 'rsas-vulsys-V6.0R02F01.3609.arm_64.dat',
+                               'V6.0R02F01.3608', '2026-12-31 13:50:06'), url),
+    ]
+    road = build_roadmap(pkgs)
+    assert road['latest'] == 'V6.0R02F01.3609.arm_64'
+    assert road['latest_published_at'] == '2026-12-31 13:50:06'
+    # 从合集包 .3600.arm_64 能规划到最新版本（基线不带后缀也要能衔接）
+    route = plan_upgrade_route('V6.0R02F01.3600.arm_64', road)
+    assert route and route[-1]['v'] == 'V6.0R02F01.3609.arm_64'

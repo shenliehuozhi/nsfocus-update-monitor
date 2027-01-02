@@ -266,9 +266,137 @@ def test_detail_copy_icons_and_lazy_load_feedback():
 
 def test_feed_columns_fit_type_and_time_without_truncation():
     """类型列够宽且超长可换行，发布时间列不再省略；窄屏按最小宽度收缩。"""
-    assert '.feed-c-type{flex:0 1 128px;width:128px;min-width:96px}' in CSS
+    assert '.feed-c-type{flex:0 1 118px;width:118px;min-width:88px;padding-right:10px}' in CSS
     assert '.feed-c-time{flex:0 0 102px;width:102px}' in CSS
+    # v41 列配比：产品/版本/文件按内容长度分配弹性空间，消除宽屏下版本列后的大片空白
+    assert '.feed-c-prod{flex:1.6 1 170px;width:170px;min-width:110px;padding-right:10px}' in CSS
+    assert '.feed-cell.feed-ver{flex:1 1 130px;padding-right:10px}' in CSS
+    assert '.feed-cell.feed-file{flex:2.4 1 260px;padding-right:10px}' in CSS
+    assert '.feed-row{min-height:38px;' in CSS
+    source = js_source()
+    assert '<div class="feed-cell flex-1 min-w96 ellipsis feed-ver">版本</div>' in source
+    assert '<div class="feed-cell flex-1 min-w140 ellipsis feed-file">文件</div>' in source
     tag_rule = CSS.split('.feed-type-tag{', 1)[1].split('}', 1)[0]
     assert 'white-space:normal' in tag_rule and 'overflow-wrap:anywhere' in tag_rule
     assert 'text-overflow:ellipsis' not in tag_rule
     assert '.feed-list .min-w140{min-width:110px}' in CSS
+
+
+def test_context_path_wraps_fully_and_can_be_copied():
+    """v40：上下文条路径不再逐段省略截断，允许换行完整展示，并可一键复制完整路径。"""
+    source = js_source()
+    assert "const chainSegs = (chain.length && chain[0] === prodName) ? chain.slice(1) : chain;" in source
+    assert "const fullPath = [prodName, ...chainSegs].join(' › ');" in source
+    assert "_snapCopyBtn(fullPath, '当前路径', '复制当前路径')" in source
+    assert '.data-ctx-path-wrap{display:inline-flex' in CSS
+    path_rule = CSS.split('.data-ctx-path{', 1)[1].split('}', 1)[0]
+    assert 'flex-wrap:wrap' in path_rule
+    assert 'overflow-x:auto' not in path_rule
+    seg_rule = CSS.split('.data-ctx-seg{', 1)[1].split('}', 1)[0]
+    assert 'text-overflow:ellipsis' not in seg_rule
+    assert 'nowrap' not in seg_rule
+    assert 'max-width:180px' not in seg_rule
+    assert 'max-width:110px' not in CSS
+
+
+def test_jump_to_path_syncs_leaf_state_for_online_read():
+    """v40：列表行「跳转」到路径后同步叶子节点状态，「在线读取」按钮可点击（不再灰显）。"""
+    source = js_source()
+    goto = source.split('function dataRightGoto(', 1)[1].split('function _fallbackCopy', 1)[0]
+    assert 'targetIsLeaf = true;' in goto
+    assert '_dataSelectedIsLeaf = targetIsLeaf;' in goto
+    assert '_dataSelectedUrl = targetUrl;' in goto
+    assert '_dataOnline = _dataOnlineCache[_dataOnlineKey(sid, targetChain)] || null;' in goto
+    assert '_dataSelectedNode = targetNode;' in goto
+    assert '_lastSelectedNode = targetNode;' in goto
+def test_compare_mode_toggle_and_both_views():
+    """v44：勾选框不常驻——点上下文条「对比」进入对比模式后才出现；与「在线读取」
+    同款叶子门槛：仅最末级节点（或在线读取视图）可点，非叶子灰显。在线/本地视图通用。"""
+    source = js_source()
+    # 工具栏对比按钮：进入/退出对比模式，激活态样式随模式切换
+    assert 'id="dataCmpModeBtn"' in source
+    # 「对比」按钮在上下文条按钮排（在线读取旁），不在顶部筛选栏
+    ctx = source.split('function _renderDataCtx(', 1)[1].split('// ── 在线读取模式', 1)[0]
+    assert ctx.count('id="dataCmpModeBtn"') == 3  # 在线视图 / 叶子 / 非叶子三分支各一个
+    assert 'data-meta' not in ctx
+    meta = source.split('<div class="data-meta">', 1)[1].split('</div>', 1)[0]
+    assert 'dataCmpModeBtn' not in meta
+    # 三分支：在线视图可点；叶子可点；非叶子灰显（btn-locked + disabled），悬停说明原因
+    assert 'data-ctx-cmp' in ctx
+    assert 'btn-locked data-ctx-cmp" id="dataCmpModeBtn" disabled' in ctx
+    # 可用分支用实心主色（btn-primary），是按钮排里唯一的蓝色，醒目易发现
+    assert ctx.count('btn btn-xs btn-primary${_dataCmpMode ? ') == 2
+    assert '对比只支持最末级节点（升级包列表）' in ctx
+    assert "btn.classList.toggle('cmp-mode-on', _dataCmpMode)" in source
+    assert 'function dataCmpModeToggle()' in source
+    # 两个视图的行勾选框都必须以 _dataCmpMode 为前提条件渲染，不常驻
+    online = source.split('function dataRenderOnline()', 1)[1].split('function dataCmpModeToggle', 1)[0]
+    assert online.count("_dataCmpMode ?") >= 2  # 表头 + 行
+    local = source.split('let html = `${_dataCmpBarHtml()}<div class="feed-list">', 1)[1].split('function dataCmpRefresh', 1)[0]
+    assert local.count('_dataCmpMode ?') >= 2  # 表头 + 行
+    assert 'data-cmp-sid="${escHtml(r._sid)}"' in local  # 本地勾选带 sid，弹窗按快照查详情
+    # 对比条仅对比模式下显示，少于 2 个禁用并排对比
+    bar = source.split('function _dataCmpBarHtml()', 1)[1].split('function dataCmpModeToggle', 1)[0]
+    assert 'if (!_dataCmpMode || !n)' in bar
+    assert "data-on-click=\"dataCmpOpen\"" in bar
+    assert "${n < 2 ? 'disabled' : ''}" in bar
+    # 对比模式切换要清空勾选集并关闭残留弹窗
+    toggle = source.split('function dataCmpModeToggle()', 1)[1].split('function dataCmpToggle', 1)[0]
+    assert '_dataCmpReset();' in toggle
+    # 函数级兜底守卫（与在线读取同门槛）
+    toggle_guard = source.split('function dataCmpModeToggle()', 1)[1].split('_dataCmpMode = !_dataCmpMode;', 1)[0]
+    assert 'if (!_dataSelectedIsLeaf && !_dataOnline)' in toggle_guard
+    assert "toast('对比只支持最末级节点（升级包列表），请在左侧选择具体的升级包节点', 'warn')" in toggle_guard
+    assert 'dataCmpClose();' in toggle
+    # 进入采集数据页重置对比模式
+    page = source.split('async function dataPage()', 1)[1].split('const t0 = performance.now()', 1)[0]
+    assert '_dataCmpMode = false;' in page
+    # 换结果（重读/换节点/跳转/返回本地/清除选择）清空勾选集
+    assert source.count('_dataCmpReset();') >= 5
+    # 上限 4 个 + 超限回同步复选框
+    assert 'const DATA_CMP_MAX = 8' in source
+    assert 'dataCmpRefresh(); // 把浏览器已自动勾上的复选框同步回真实集合' in source
+
+
+def test_compare_modal_supports_local_and_online_sources():
+    """v43b：对比弹窗双数据源——在线项直接渲染；本地项描述/MD5/大小并发懒加载补全。"""
+    source = js_source()
+    open_body = source.split('function dataCmpOpen()', 1)[1].split('function dataCmpClose', 1)[0]
+    assert 'if (_dataOnline)' in open_body
+    assert "api('/snapshot/' + snapId)" in open_body
+    assert 'd.description_raw' in open_body and 'd.md5_hash' in open_body and 'd.file_size' in open_body
+    assert "'加载失败'" in open_body  # 失败兜底文案
+    # 列模板：loading 占位与（无描述）兜底
+    col = source.split('function _dataCmpColHtml(', 1)[1].split('function dataCmpOpen', 1)[0]
+    assert "c.loading ? '加载中…' : (escHtml(c.desc) || '（无描述）')" in col
+    # 弹窗复用 modal-overlay（点遮罩/ESC 可关），列数随所选数量变化
+    assert "m.className = 'modal-overlay online-cmp-overlay'" in open_body
+    assert 'cmp-grid cmp-grid-auto' in open_body  # 自适应网格：放不下自动换行，无横向滚动
+    assert "'cmp-desc-' + snapId" in open_body
+    assert "data-on-click=\"dataCmpClose\"" in open_body
+
+
+def test_online_compare_css_layout():
+    """v45：对比条与并排列的布局样式（上限 8、自适应换行、MD5 完整、描述无内滚动）。"""
+    assert '.online-c-cmp{flex:0 0 34px' in CSS
+    assert '.online-cmp-bar{' in CSS
+    assert '.online-cmp-overlay{align-items:flex-start' in CSS
+    # 自适应网格：一行放得下就一行（1920 屏 8 列正好一行），放不下按 200px 列宽换行铺满
+    assert '.cmp-grid-auto{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}' in CSS
+    assert '.cmp-grid-2{grid-template-columns:1fr 1fr}' in CSS
+    # 弹窗加宽：8 个包在常规屏分两行铺满，不做左右滚动
+    assert '.online-cmp-box{max-width:96vw;width:min(1800px,96vw);max-height:92vh;display:flex;flex-direction:column}' in CSS
+    # MD5 完整显示：不截断省略，放不下自动折行
+    md5_rule = CSS.split('.cmp-col-md5 .detail-text{', 1)[1].split('}', 1)[0]
+    assert 'text-overflow:ellipsis' not in md5_rule
+    assert 'max-width' not in md5_rule
+    assert 'overflow-wrap:anywhere' in md5_rule
+    # 描述完整展开：列内不滚动，整窗只保留弹窗 body 一个滚动容器
+    assert '.cmp-desc-box{white-space:pre-wrap' in CSS
+    desc_rule = CSS.split('.cmp-desc-box{', 1)[1].split('}', 1)[0]
+    assert 'max-height' not in desc_rule
+    assert 'overflow-y' not in desc_rule
+    # 对比按钮激活态
+    assert '.cmp-mode-on{background:var(--primary-fade)' in CSS
+    # 对比条「并排对比」用实心主色白字，在浅蓝对比条上醒目
+    assert '.online-cmp-bar .btn-xs.btn-primary{background:var(--primary);color:#fff;border-color:var(--primary)}' in CSS

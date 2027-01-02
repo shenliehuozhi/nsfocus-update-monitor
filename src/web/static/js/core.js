@@ -478,8 +478,16 @@ addEventListener('resize', ddClose);
 function _pageRenderError(page,err){
   console.error(`[page] ${page} 渲染失败:`,err);
   if(_authExpired)return;
+  // v41: 切页骨架若仍挂在 DOM 上，说明页面主体从未渲染成功（接口慢/失败时
+  // 页面函数在首个 await 处中断）。原地换成错误卡片+重试入口，不要让骨架永远「正在加载」。
+  const sk=document.getElementById('pageSkeleton');
+  if(sk){
+    sk.innerHTML=`<div class="card-hd">${icon('alert')}页面加载失败</div><div class="card-bd"><div class="empty">${escHtml(String((err&&err.message)||err||'未知错误'))}</div><div class="ta-center mb12"><button class="btn btn-primary btn-sm" data-on-click="_retryPage" data-args='${_dataArgs(page)}'>↻ 重试</button></div></div>`;
+    sk.removeAttribute('id');
+  }
   toast(`页面加载失败：${(err&&err.message)||err}`,'error');
 }
+function _retryPage(p){showPage(p);}
 function showPage(n){
   // 全局 tooltip 挂在 body 上；行被切页移除时 mouseout 不会触发，需主动收起
   _hideTip();
@@ -491,6 +499,10 @@ function showPage(n){
   _currentPage=n;_navSeq++;
   const pages={sessions,channels,subscriptions,customers,data:dataPage,history,settings,products,logs,observability,tools:toolsPage};
   if(pages[n]){
+    // v41: 切页瞬间先渲染加载骨架。多数页面函数要先 await 接口才写 DOM，
+    // 不先给骨架的话，接口慢或失败时旧页面会一直停留，看起来像「切了菜单没反应」。
+    // 同步渲染的页面（仪表盘/工具/采集数据占位）会在同一帧内覆盖骨架，不会闪烁。
+    document.getElementById('app').innerHTML=`<div class="card" id="pageSkeleton"><div class="card-bd"><div class="empty">⏳ 正在加载…</div></div></div>`;
     try{
       const p=pages[n]();
       if(p&&typeof p.catch==='function')p.catch(e=>_pageRenderError(n,e));

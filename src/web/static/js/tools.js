@@ -1348,7 +1348,7 @@ function rsasRender(){
     <div id="rsasListView" class="${_rsas.view === 'list' ? '' : 'hidden'}">
       <div class="rsas-filter-row rsas-filter-card">
         <div class="rsas-kind-chips" id="rsasKindChips">${chips}</div>
-        <input type="search" id="rsasSearch" class="rsas-search" placeholder="筛选版本号 / 文件名 / 基线…" value="${escHtml(_rsas.kw)}" data-on-input="rsasOnSearch" data-args='${_dataArgs('$value')}'>
+        <input type="search" id="rsasSearch" class="rsas-search" placeholder="筛选版本号 / 文件名 / 基线 / 描述…" value="${escHtml(_rsas.kw)}" data-on-input="rsasOnSearch" data-args='${_dataArgs('$value')}'>
       </div>
       <div class="rsas-actionbar">
         <label class="flex items-center gap8 fs12 pointer"><input type="checkbox" id="rsasSelAll" data-on-change="rsasToggleAll" data-args='${_dataArgs('$checked')}'> 全选当前筛选</label>
@@ -1362,7 +1362,7 @@ function rsasRender(){
         <table class="rd-table rsas-table">
           <thead><tr>
             <th></th><th>类型</th><th>版本号</th><th>适用基线</th>
-            <th>文件名 / MD5</th><th>大小</th><th>发布时间 (CST)</th>
+            <th>文件名 / MD5</th><th>描述</th><th>大小</th><th>发布时间 (CST)</th>
             <th>下载链接</th><th>操作</th>
           </tr></thead>
           <tbody id="rsasTbody"></tbody>
@@ -1390,8 +1390,14 @@ function rsasSwitchView(view){
 }
 
 // ── 升级路线图：里程碑时间线 + 按当前版本生成升级步骤 ─────────
+// 飞腾(arm64) 等路径的版本带架构后缀（V6.0R02F01.3609.arm_64），而适用基线
+// 是不带后缀的精确版本；与后端 strip_arch_suffix 保持一致，比较/匹配前先归一。
+function _rsasStripArch(v){
+  return String(v || '').trim().replace(/[._-](?:arm|amd|x86|aarch)[._-]?64$/i, '');
+}
+
 function _rsasVKey(v){
-  const m = String(v || '').match(/\d+/g) || [];
+  const m = _rsasStripArch(v).match(/\d+/g) || [];
   return m.map(Number);
 }
 
@@ -1415,8 +1421,8 @@ function _rsasBaseMatch(base, ver){
     const parts = base.split('~');
     return _rsasVCmp(ver, parts[0]) >= 0 && _rsasVCmp(ver, parts[1]) <= 0;
   }
-  if (base.charAt(base.length - 1) === '*') return ver.indexOf(base.slice(0, -1)) === 0;
-  return base === ver;
+  if (base.charAt(base.length - 1) === '*') return _rsasStripArch(ver).indexOf(base.slice(0, -1)) === 0;
+  return _rsasStripArch(base) === _rsasStripArch(ver);
 }
 
 function _rsasPkgByVersion(v){
@@ -1976,7 +1982,8 @@ function _rsasFiltered(){
   d.packages.forEach((p, idx) => {
     if (_rsas.filter !== 'all' && (p.kind || 'other') !== _rsas.filter) return;
     if (kw) {
-      const hay = [p.package_version, p.file_name, p.base_version, p.kind_label, p.package_type, p.description_short || p.description_raw].join(' ').toLowerCase();
+      // 描述同时匹配完整清洗版与短版：短版被截断的尾部关键词靠完整版命中
+      const hay = [p.package_version, p.file_name, p.base_version, p.kind_label, p.package_type, p.description || '', p.description_short || p.description_raw].join(' ').toLowerCase();
       if (hay.indexOf(kw) < 0) return;
     }
     out.push({p, idx});
@@ -1989,7 +1996,7 @@ function rsasRenderRows(){
   if (!tbody) return;
   const rows = _rsasFiltered();
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="9" class="ta-center p30 text-muted">当前筛选条件下没有升级包</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="10" class="ta-center p30 text-muted">当前筛选条件下没有升级包</td></tr>';
     rsasUpdateSelUI();
     return;
   }
@@ -1999,6 +2006,7 @@ function rsasRenderRows(){
     const dl = p.download_url || '';
     const linkShort = dl ? dl.replace(/^https?:\/\/[^/]+/, '') : '—';
     const descTip = escHtml((p.description || p.description_short || p.description_raw || p.file_name || '').replace(/\s+/g, ' ').slice(0, 240));
+    const descShort = (p.description_short || p.description || p.description_raw || '').replace(/\s+/g, ' ').trim();
     const rowType = (_rsas.data && _rsas.data.path_type) || p.path_type || p.package_type || '';
     const kindTip = p.kind_inferred ? '按升级包描述推断为增量包' : '';
     return `<tr class="${checked ? 'rsas-row-sel' : ''}" data-idx="${idx}">
@@ -2007,6 +2015,7 @@ function rsasRenderRows(){
       <td class="font-mono fs12">${escHtml(p.package_version || '—')}</td>
       <td class="font-mono fs12 muted-12">${escHtml(p.base_version || '—')}</td>
       <td><div class="rsas-fn" data-tip="${descTip}">${escHtml(p.file_name)}</div><div class="rsas-md5">MD5: ${escHtml(p.md5_hash || '—')}</div></td>
+      <td class="rsas-desc" data-tip="${descTip}">${escHtml(descShort) || '<span class="text-muted">—</span>'}</td>
       <td class="fs12">${escHtml(p.file_size_raw || '—')}</td>
       <td class="fs12">${escHtml(p.published_at || '—')}</td>
       <td>${dl ? `<a class="rsas-link" href="${escHtml(dl)}" data-tip="${escHtml(dl)}">${escHtml(linkShort)}</a><button class="btn btn-xs btn-outline rsas-copy-btn" data-on-click="rsasCopyLink" data-args='${_dataArgs(dl)}' data-tip="复制下载链接">${icon('copy')}</button>` : '<span class="text-muted">—</span>'}</td>

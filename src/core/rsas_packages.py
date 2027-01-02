@@ -214,6 +214,30 @@ def infer_sequential_bases(packages: list) -> list:
     return packages
 
 
+# 上游页面偶发版本列笔误：如飞腾(arm64) 系统插件升级包路径中，某包版本列写
+# 「6.0.16.6」而文件名是 rsas-vulsys-V6.0R02F01.1606.arm_64.dat。两个版本互不
+# 包含时以文件名内嵌版本为准，避免污染版本排序与「最新版本」判定。
+_FILE_VER_RE = re.compile(
+    r'-(?P<ver>V\d[0-9A-Za-z.]*)'
+    r'(?P<arch>[._-](?:arm|amd|x86|aarch)[._-]?64)?'
+    r'\.dat$', re.I)
+
+
+def _fix_version_from_file(version: str, file_name: str) -> str:
+    """版本列与文件名内嵌版本互不包含（上游笔误）时，以文件名版本为准。"""
+    if not (file_name or '').lower().endswith('.dat'):
+        return version
+    m = _FILE_VER_RE.search(file_name)
+    if not m:
+        return version
+    fv = m.group('ver') + (m.group('arch') or '')
+    if not version:
+        return fv
+    if version == fv or version in fv or fv in version:
+        return version
+    return fv
+
+
 def normalize_package(raw: dict, page_url: str = '', path_type: str = '', product: str = '') -> dict:
     """把 parse_rule_packages_from_html 返回的单条数据补齐类型/基线/绝对链接/描述。
 
@@ -244,7 +268,7 @@ def normalize_package(raw: dict, page_url: str = '', path_type: str = '', produc
         if base in (version, '>=' + version):
             base = ''
     else:
-        version = (raw.get('package_version') or '').strip()
+        version = _fix_version_from_file((raw.get('package_version') or '').strip(), file_name)
         base = extract_base_version(desc)
     return {
         'package_version': version,
@@ -294,9 +318,19 @@ def summarize_packages(packages: list) -> dict:
 # 合集包的基线是通配写法（如 V6.0R02F01.45*），表示可覆盖该系列下的任意版本；
 # 增量包的基线是精确版本号（如 V6.0R02F01.4717），表示必须从该版本起升级。
 
+# 飞腾(arm64) 等路径的升级包版本带架构后缀（V6.0R02F01.3609.arm_64），
+# 而适用基线是不带后缀的精确版本（V6.0R02F01.3608）；比较/匹配前先归一。
+_ARCH_SUFFIX_RE = re.compile(r'[._-](?:arm|amd|x86|aarch)[._-]?64$', re.I)
+
+
+def strip_arch_suffix(version: str) -> str:
+    """去掉版本号末尾的架构后缀（.arm_64 / _amd64 / .x86-64 等）。"""
+    return _ARCH_SUFFIX_RE.sub('', (version or '').strip())
+
+
 def version_key(version: str) -> tuple:
     """版本号自然排序键：V6.0R02F01.4718 → (6, 0, 2, 1, 4718)。"""
-    return tuple(int(x) for x in re.findall(r'\d+', version or ''))
+    return tuple(int(x) for x in re.findall(r'\d+', strip_arch_suffix(version)))
 
 
 def base_matches(base: str, version: str) -> bool:
@@ -318,8 +352,8 @@ def base_matches(base: str, version: str) -> bool:
         k = version_key(version)
         return version_key(lo) <= k <= version_key(hi)
     if base.endswith('*'):
-        return version.startswith(base[:-1])
-    return base == version
+        return strip_arch_suffix(version).startswith(base[:-1])
+    return strip_arch_suffix(base) == strip_arch_suffix(version)
 
 
 def _roadmap_node(p: dict) -> dict:
