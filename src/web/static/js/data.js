@@ -1862,7 +1862,7 @@ function _renderDataCtx(total) {
       actions += `<button class="btn btn-xs btn-outline data-ctx-online" data-on-click="dataOnlineRead" data-tip="在线读取当前节点在绿盟站点上的全部升级包信息（名称 / 版本 / MD5 / 大小 / 描述 / 发布时间），不写入数据库">${icon('refresh')}在线读取</button>`;
     } else {
       // 非最末级节点：按钮保留但禁用（功能可见、可发现），悬停说明原因
-      actions += `<button class="btn btn-xs btn-outline btn-locked" disabled data-on-click="dataOnlineRead" data-tip="在线读取只支持最末级节点（升级包列表）：请在左侧展开并选择具体的升级包节点">${icon('refresh')}在线读取</button>`;
+      actions += `<button class="btn btn-xs btn-outline btn-locked data-ctx-online" disabled data-on-click="dataOnlineRead" data-tip="在线读取只支持最末级节点（升级包列表）：请在左侧展开并选择具体的升级包节点">${icon('refresh')}在线读取</button>`;
     }
     actions += `<button class="btn btn-xs btn-outline data-ctx-clear" data-on-click="dataClearFilter" data-tip="清除左侧选中节点，返回全部产品">清除选择</button>`;
   } else if (hasFilter || _dataTreeQuery) {
