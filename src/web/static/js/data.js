@@ -2057,7 +2057,7 @@ function dataHighlightPathMatches() {
   if (!isExact) return;
   // 用与右侧已渲染的 feed-row DOM 一致的方式判定
   const rows = dr.querySelectorAll('.feed-row[data-snap-id]');
-  let firstMatch = null;
+  const matched = [];
   rows.forEach(row => {
     const sid = row.dataset.sid;
     const srcObj = _dataAll[sid];
@@ -2077,13 +2077,14 @@ function dataHighlightPathMatches() {
       if (_dataSelectedVerHint && (snap.version_branch || '') !== _dataSelectedVerHint) match = false;
       if (_dataSelectedPkgHint && (snap.package_type || '') !== _dataSelectedPkgHint) match = false;
     }
-    if (match) {
-      row.classList.add('feed-row-selected');
-      if (!firstMatch) firstMatch = row;
-    }
+    if (match) matched.push(row);
   });
-  // 滚动到第一个匹配行
-  if (firstMatch) firstMatch.scrollIntoView({behavior: 'smooth', block: 'start', inline: 'nearest'});
+  // 全部行都匹配时高亮没有信息量（如选中最末级节点：列表本就只含该路径的包，
+  // 整表变蓝反而像出了问题）——此时不高亮也不滚动；仅部分匹配才标蓝+滚动定位。
+  if (matched.length && matched.length < rows.length) {
+    matched.forEach(row => row.classList.add('feed-row-selected'));
+    matched[0].scrollIntoView({behavior: 'smooth', block: 'start', inline: 'nearest'});
+  }
 }
 
 function dataFeedGoPage(p) {

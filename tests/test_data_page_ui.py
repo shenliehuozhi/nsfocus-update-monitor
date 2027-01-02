@@ -62,6 +62,15 @@ def test_online_rows_have_download_button():
     assert '.online-c-dl{flex:0 0 64px;' in CSS
 
 
+def test_path_highlight_skipped_when_all_rows_match():
+    """v37：选中最末级节点时列表全部行都匹配该路径 → 不加 feed-row-selected，整表不再变蓝。"""
+    source = js_source()
+    assert 'const matched = [];' in source
+    assert 'if (matched.length && matched.length < rows.length) {' in source
+    assert "matched.forEach(row => row.classList.add('feed-row-selected'));" in source
+    assert 'let firstMatch = null;' not in source
+
+
 def test_online_md5_column_fits_full_hash():
     """MD5 列放宽到 232px 完整显示 32 位哈希，不留大片空白（v34 用户反馈）。"""
     assert '.online-c-md5{flex:0 0 232px;' in CSS
