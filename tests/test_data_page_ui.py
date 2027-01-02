@@ -62,6 +62,14 @@ def test_online_rows_have_download_button():
     assert '.online-c-dl{flex:0 0 64px;' in CSS
 
 
+def test_online_md5_column_fits_full_hash():
+    """MD5 列放宽到 232px 完整显示 32 位哈希，不留大片空白（v34 用户反馈）。"""
+    assert '.online-c-md5{flex:0 0 232px;' in CSS
+    assert '.online-c-name{flex:1 1 160px;' in CSS
+    assert '.online-c-desc{flex:1.4 1 200px;' in CSS
+    assert '.online-c-md5{flex:0 0 150px;' not in CSS
+
+
 def test_ellipsis_utilities_are_defined():
     assert '.ellipsis{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' in CSS
     assert '.min-w0{min-width:0}' in CSS

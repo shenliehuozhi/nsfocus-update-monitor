@@ -2554,11 +2554,11 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .online-row:hover{background:var(--primary-fade)}
 .online-row:last-child{border-bottom:none}
 .online-row .feed-cell{padding:4px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.online-c-name{flex:1.2 1 180px;min-width:150px}
+.online-c-name{flex:1 1 160px;min-width:150px}
 .online-c-ver{flex:0 0 120px}
-.online-c-md5{flex:0 0 150px;font-family:'SF Mono','Consolas',monospace;font-size:11px}
+.online-c-md5{flex:0 0 232px;font-family:'SF Mono','Consolas',monospace;font-size:11px}
 .online-c-size{flex:0 0 72px;text-align:right}
-.online-c-desc{flex:1.6 1 220px;color:var(--muted)}
+.online-c-desc{flex:1.4 1 200px;color:var(--muted)}
 .online-c-time{flex:0 0 130px}
 .online-c-dl{flex:0 0 64px;display:flex;align-items:center;justify-content:center}
 .online-dl-none{display:inline-block}
