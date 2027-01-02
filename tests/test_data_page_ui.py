@@ -71,12 +71,12 @@ def test_online_md5_column_fits_full_hash():
 
 
 def test_online_read_leaf_only_with_hint():
-    """v35：「在线读取」按钮只出现在最末级节点；非最末级只做提示。"""
+    """v35/v36：「在线读取」按钮任何选中节点都可见；非最末级禁用（btn-locked）并悬停说明。"""
     source = js_source()
     assert '} else if (_dataSelectedIsLeaf) {' in source
     assert 'data-on-click="dataOnlineRead"' in source
-    assert '在线读取仅支持最末级节点' in source
-    assert '在线读取只支持最末级节点（升级包列表）' in source
+    # 非最末级：同一按钮禁用呈现，悬停提示原因（不隐藏，保持功能可发现）
+    assert '<button class="btn btn-xs btn-outline btn-locked" disabled data-on-click="dataOnlineRead" data-tip="在线读取只支持最末级节点（升级包列表）：请在左侧展开并选择具体的升级包节点">' in source
     # 防御性兜底：非最末级调用时 toast 提示
     assert "if (!_dataSelectedIsLeaf) { toast('在线读取仅支持最末级节点，请在左侧选择具体的升级包列表节点', 'warn'); return; }" in source
 
