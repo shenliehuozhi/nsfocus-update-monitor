@@ -1929,7 +1929,7 @@ function dataRenderOnline() {
     const dlBtn = dlHref
       ? `<a class="btn btn-xs feed-act feed-act-dl" href="${escHtml(dlHref)}" target="_blank" rel="noopener" download data-tip="从绿盟站点下载升级包文件">下载</a>`
       : '<span class="online-dl-none"></span>';
-    return `<div class="online-row" id="onr_${i}">
+    return `<div class="online-row" id="onr_${i}" tabindex="0" role="button" aria-expanded="false" data-tip="点击查看完整详情">
       <div class="feed-cell online-c-name" data-tip="${escHtml(it.file_name)}">${escHtml(it.file_name)}</div>
       <div class="feed-cell online-c-ver">${escHtml(it.version || '')}</div>
       <div class="feed-cell online-c-md5" data-tip="${escHtml(it.md5 || '')}">${escHtml(it.md5 || '')}</div>
@@ -1942,6 +1942,7 @@ function dataRenderOnline() {
   const errsHtml = errs.length ? `<div class="online-errors">${icon('alert')} ${errs.length} 个页面读取失败：${escHtml(errs[0])}${errs.length > 1 ? ` 等 ${errs.length} 项` : ''}</div>` : '';
   document.getElementById('dataRight').innerHTML = `${errsHtml}<div class="online-list">${headHtml}${rowsHtml}</div>`;
   document.getElementById('dataPager').innerHTML = '';
+  _bindDataRowToggle(); // 在线行同样支持单击展开/收起详情
 }
 
 function dataRenderRight(sch, p, info) {
@@ -2143,19 +2144,65 @@ function _bindDataRowToggle() {
     const t = e.target;
     if (!t || !t.closest) return;
     if (t.closest('button,a,input,select,textarea,label')) return;
-    const row = t.closest('.feed-row');
+    const row = t.closest('.feed-row') || t.closest('.online-row');
     if (!row || !dr.contains(row)) return;
     const sel = window.getSelection && window.getSelection();
     if (sel && String(sel).trim()) return; // 拖选文本时不误触
-    dataRightToggleRow(row.id);
+    if (row.classList.contains('online-row')) dataOnlineToggleRow(row.id);
+    else dataRightToggleRow(row.id);
   };
   dr.onkeydown = function(e) {
     if (e.key !== 'Enter' && e.key !== ' ') return;
-    const row = e.target && e.target.closest ? e.target.closest('.feed-row') : null;
+    const row = e.target && e.target.closest ? (e.target.closest('.feed-row') || e.target.closest('.online-row')) : null;
     if (!row || e.target !== row) return; // 仅整行获得焦点时响应，不干扰行内按钮
     e.preventDefault();
-    dataRightToggleRow(row.id);
+    if (row.classList.contains('online-row')) dataOnlineToggleRow(row.id);
+    else dataRightToggleRow(row.id);
   };
+}
+
+// 在线读取行单击展开/收起详情：与本地 feed 行同一 .feed-detail 视觉，
+// 描述完整展示（pre-wrap 保留换行），数据直接来自 _dataOnline.items 无需请求。
+function dataOnlineToggleRow(rowId) {
+  const rowEl = typeof rowId === 'string' ? document.getElementById(rowId) : rowId;
+  if (!rowEl) return;
+  const wasOpen = rowEl.classList.contains('feed-expanded');
+  // 关闭任何已展开详情（本地/在线通用，防残留）
+  const openDetail = document.querySelector('.feed-detail');
+  if (openDetail) {
+    const prevRow = openDetail.previousElementSibling;
+    if (prevRow && (prevRow.classList.contains('feed-row') || prevRow.classList.contains('online-row'))) {
+      prevRow.classList.remove('feed-expanded');
+      prevRow.setAttribute('aria-expanded', 'false');
+    }
+    openDetail.remove();
+  }
+  if (wasOpen) {
+    rowEl.classList.remove('feed-expanded');
+    rowEl.setAttribute('aria-expanded', 'false');
+    return;
+  }
+  const idx = parseInt(String(rowId).replace('onr_', ''), 10);
+  const it = (_dataOnline && _dataOnline.items && _dataOnline.items[idx]) || null;
+  if (!it) return;
+  const desc = String(it.description || '').trim();
+  const time = String(it.published_at || '').replace('T', ' ').slice(0, 16);
+  const size = it.size ? _dataFmtSize(it.size) : '';
+  const dlUrl = it.download_id ? (vendorBase() + '/update/downloads/id/' + encodeURIComponent(String(it.download_id))) : '';
+  rowEl.classList.add('feed-expanded');
+  rowEl.setAttribute('aria-expanded', 'true');
+  const detailHtml = `<div class="feed-detail" id="online-detail-${idx}">
+  <div class="detail-inner">
+    <span class="data-detail-k">文件名</span><span class="fs125 detail-val"><span class="detail-text">${escHtml(it.file_name || '')}</span>${it.file_name ? _snapCopyBtn(it.file_name, '文件名', '复制文件名') : ''}</span>
+    <span class="data-detail-k">版本</span><span class="fs125">${escHtml(it.version || '')}</span>
+    <span class="data-detail-k">MD5</span><span class="fs125 detail-val"><span class="detail-text">${escHtml(it.md5 || '')}</span>${it.md5 ? _snapCopyBtn(it.md5, 'MD5', '复制MD5') : ''}</span>
+    <span class="data-detail-k">文件大小</span><span class="fs125">${escHtml(size)}</span>
+    <span class="data-detail-k">发布时间</span><span class="fs125">${escHtml(time)}</span>
+    ${dlUrl ? `<span class="data-detail-k">下载地址</span><span class="fs125 detail-val"><a class="text-success" href="${escHtml(dlUrl)}" target="_blank" rel="noopener" download>${escHtml(dlUrl)}</a>${_snapCopyBtn(dlUrl, '下载链接', '复制下载链接')}</span>` : ''}
+    ${desc ? `<span class="data-detail-k">描述</span><span class="diff-box">${escHtml(desc)}</span>` : ''}
+</div>
+</div>`;
+  rowEl.insertAdjacentHTML('afterend', detailHtml);
 }
 
 function dataRightToggleRow(rowId) {

@@ -62,6 +62,24 @@ def test_online_rows_have_download_button():
     assert '.online-c-dl{flex:0 0 64px;' in CSS
 
 
+def test_online_row_click_expands_detail():
+    """v39：在线读取行单击展开完整详情（描述 pre-wrap 全量展示），与本地 feed 行同一 .feed-detail 视觉。"""
+    source = js_source()
+    assert 'function dataOnlineToggleRow(rowId)' in source
+    # 委托处理同时覆盖 .feed-row 与 .online-row
+    assert "const row = t.closest('.feed-row') || t.closest('.online-row');" in source
+    assert "if (row.classList.contains('online-row')) dataOnlineToggleRow(row.id);" in source
+    # 在线视图渲染时绑定行点击
+    assert '_bindDataRowToggle(); // 在线行同样支持单击展开/收起详情' in source
+    # 行可键盘触达 + aria 状态
+    assert 'tabindex="0" role="button" aria-expanded="false"' in source
+    # 展开态样式与本地一致；行可点击
+    assert '.online-row.feed-expanded,.online-row.feed-expanded:hover{background:#f1f5f9;box-shadow:inset 0 0 0 1px var(--border)}' in CSS
+    assert '.online-row{display:flex;align-items:center;min-height:36px;border-bottom:1px solid var(--gray-border);background:#fff;font-size:12px;transition:background .12s ease;cursor:pointer}' in CSS
+    # 详情里描述用 diff-box 全量展示（escHtml 原文，含换行）
+    assert "desc ? `<span class=\"data-detail-k\">描述</span><span class=\"diff-box\">${escHtml(desc)}</span>` : ''" in source
+
+
 def test_path_highlight_skipped_when_all_rows_match():
     """v37：选中最末级节点时列表全部行都匹配该路径 → 不加 feed-row-selected，整表不再变蓝。"""
     source = js_source()
