@@ -1043,27 +1043,24 @@ class NsfocusCollector(BaseCollector):
         """
         import json as _json
         from src.models import database as _db
+        # 路径来源与左侧目录树保持单一一致：content_sources.package_type.paths。
+        # 所有写入 discovered 新字段的代码路径都会同步双写 package_type
+        # （scheduler.py:1700 / system_routes.py:1703,1925），因此 package_type
+        # 永远是完整权威的一份，无需再查新字段。
         src_rows = _db.query(
-            'SELECT name, display_name, package_type_discovered, package_type '
-            'FROM content_sources WHERE id = ?', (source_id,)
+            'SELECT name, display_name, package_type FROM content_sources WHERE id = ?',
+            (source_id,)
         )
         if not src_rows:
             return {'product': '', 'items': [], 'errors': ['产品不存在']}
         product_name = src_rows[0].get('name') or src_rows[0].get('display_name') or str(source_id)
-        # 路径来源双兼容（与 release_watch / rsas_routes 一致）：优先
-        # package_type_discovered（新版发现扫描写入）；部分老产品（RSAS/DMS/DSG
-        # 等）从未重跑发现扫描，完整路径还在旧 package_type 字段里，同样可用。
         paths = []
-        for col in ('package_type_discovered', 'package_type'):
-            raw = src_rows[0].get(col) or ''
-            if not raw.strip():
-                continue
+        raw = src_rows[0].get('package_type') or ''
+        if raw.strip():
             try:
                 paths = _json.loads(raw).get('paths', []) or []
             except Exception:
                 paths = []
-            if paths:
-                break
         if not paths:
             return {'product': product_name, 'items': [], 'errors': ['该产品还没有已发现的路径，请先执行一次采集']}
         prefix = [str(s) for s in (chain_prefix or [])]

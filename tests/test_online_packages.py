@@ -33,14 +33,8 @@ def test_route_and_frontend_wiring():
 
 
 def _paths_row(paths):
+    """路径来源与左侧目录树单一一致：package_type.paths。"""
     return [{'name': '产品A', 'display_name': '产品A',
-             'package_type_discovered': json.dumps(paths)}]
-
-
-def _legacy_row(paths, discovered=''):
-    """老产品行：package_type_discovered 为空，完整路径在旧 package_type 字段。"""
-    return [{'name': '产品A', 'display_name': '产品A',
-             'package_type_discovered': discovered,
              'package_type': json.dumps(paths)}]
 
 
@@ -94,36 +88,27 @@ def test_fetch_online_items_chain_prefix_filter(monkeypatch):
 
 def test_fetch_online_items_no_discovered_paths(monkeypatch):
     monkeypatch.setattr('src.models.database.query', lambda q, p: [
-        {'name': '产品A', 'display_name': '', 'package_type_discovered': ''}])
+        {'name': '产品A', 'display_name': '', 'package_type': ''}])
     c = NsfocusCollector()
     r = c.fetch_online_items(7)
     assert r['items'] == [] and r['errors'] == ['该产品还没有已发现的路径，请先执行一次采集']
 
 
-def test_fetch_online_items_fallback_to_legacy_package_type(monkeypatch):
-    """RSAS/DMS/DSG 等老产品：package_type_discovered 为空，回退旧 package_type。"""
+def test_fetch_online_items_single_source_package_type(monkeypatch):
+    """路径来源与左侧目录树单一一致：只读 package_type.paths，
+    不再查 package_type_discovered（所有写入点都同步双写该字段）。"""
     paths = {'paths': [{'url': '/update/x/a', 'chain': ['产品A', 'V6', '标准列表']}]}
     monkeypatch.setattr('src.models.database.query',
-                        lambda q, p: _legacy_row(paths))
+                        lambda q, p: _paths_row(paths))
     c = _mk_collector(monkeypatch, {'/update/x/a': '<table></table>'})
     r = c.fetch_online_items(7)
     assert r['errors'] == []
     assert len(r['items']) == 1 and r['items'][0].package_type == '标准列表'
-
-
-def test_fetch_online_items_discovered_wins_over_legacy(monkeypatch):
-    """两字段都有 paths 时优先 package_type_discovered，不重复抓取。"""
-    disc = {'paths': [{'url': '/update/new/a', 'chain': ['产品A', 'V6', '标准列表']}]}
-    legacy = {'paths': [{'url': '/update/old/a', 'chain': ['产品A', 'V6', '标准列表']}]}
-    monkeypatch.setattr('src.models.database.query', lambda q, p: [
-        {'name': '产品A', 'display_name': '产品A',
-         'package_type_discovered': json.dumps(disc),
-         'package_type': json.dumps(legacy)}])
-    c = _mk_collector(monkeypatch, {'/update/new/a': '<table></table>'})
-    r = c.fetch_online_items(7)
-    assert r['errors'] == []
-    assert len(r['items']) == 1
-    assert r['items'][0].source_url.endswith('/update/new/a')
+    # SQL 只查 package_type 一列，保证与目录树同源
+    src = open('src/collectors/nsfocus.py', encoding='utf-8').read()
+    seg = src[src.index('def fetch_online_items'):src.index('def _extract_table_items')]
+    assert 'package_type_discovered' not in seg, '在线读取不应再依赖 discovered 字段'
+    assert "SELECT name, display_name, package_type FROM content_sources" in seg
 
 
 def test_fetch_online_items_session_error_stops(monkeypatch):
