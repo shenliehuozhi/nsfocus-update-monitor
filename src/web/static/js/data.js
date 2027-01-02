@@ -1899,7 +1899,8 @@ async function dataOnlineRead() {
   if (cacheKeys.length > 30) delete _dataOnlineCache[cacheKeys[0]]; // FIFO 上限，避免无限增长
   dataRenderRight();
   const errN = (_dataOnline.errors || []).length;
-  toast(`在线读取完成：共 ${(_dataOnline.items || []).length} 个升级包${errN ? `，${errN} 个页面读取失败` : ''}`, errN ? 'warn' : 'success');
+  const cachedN = _dataOnline.cached_pages || 0;
+  toast(`在线读取完成：共 ${(_dataOnline.items || []).length} 个升级包${errN ? `，${errN} 个页面读取失败` : ''}${cachedN ? `，${cachedN} 个页面内容无变化已复用缓存` : ''}`, errN ? 'warn' : 'success');
 }
 
 function dataOnlineBack() {

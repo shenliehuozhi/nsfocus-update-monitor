@@ -1030,6 +1030,14 @@ class NsfocusCollector(BaseCollector):
         return links
 
     # ── 在线读取（只读，不写库）──────────────────────────────────────────
+    # 在线读取解析结果缓存（类级共享，跨请求/跨实例生效）：
+    # key = 'source_id|url|chain...'，value = {'hash': 页面SHA1, 'items': 解析结果}。
+    # 页面 HTML 与上次完全一致时直接复用解析结果，不重复解析（用户：
+    # 来回切换/再次刷新时，页面无变化则不用再解析全部内容）。
+    # 会话失效/错误页不缓存；FIFO 上限防止无限增长。
+    _ONLINE_PARSE_CACHE = {}
+    _ONLINE_PARSE_CACHE_MAX = 800
+
     def fetch_online_items(self, source_id: int, chain_prefix: list | None = None) -> dict:
         """直接抓取已发现的升级包列表页，返回页面上全部升级包条目。
 
@@ -1080,8 +1088,11 @@ class NsfocusCollector(BaseCollector):
         if not urls:
             return {'product': product_name, 'items': [], 'errors': ['选中范围内没有已发现的列表页路径']}
         items, errors = [], []
+        cached_pages = 0
         for url, chain in urls:
             full_url = join_url(url)
+            # 缓存键包含 chain：同一 URL 被不同 chain 共享时 ver/pkg 标签不同
+            cache_key = f'{source_id}|{url}|{"|".join(str(s) for s in chain)}'
             try:
                 self._delay()
                 resp = self.session.get(full_url, timeout=TIMEOUT)
@@ -1090,17 +1101,29 @@ class NsfocusCollector(BaseCollector):
                 html = resp.text
                 if '/portal/' in resp.url or '/login' in resp.url.lower():
                     raise SessionExpiredError('站点会话已失效，请先在系统中更新绿盟站点会话')
+                html_hash = hashlib.sha1(html.encode('utf-8', 'ignore')).hexdigest()
+                hit = self._ONLINE_PARSE_CACHE.get(cache_key)
+                if hit and hit['hash'] == html_hash:
+                    # 页面内容与上次完全一致 → 复用上次解析结果，跳过解析
+                    items.extend(hit['items'])
+                    cached_pages += 1
+                    continue
                 ver = chain[-2] if len(chain) >= 2 else ''
                 pkg = chain[-1] if chain else ''
-                items.extend(self._extract_table_items(
+                parsed = self._extract_table_items(
                     html, source_id, product_name, ver, pkg,
-                    page_url=full_url, current_chain=chain))
+                    page_url=full_url, current_chain=chain)
+                items.extend(parsed)
+                cache_store = self._ONLINE_PARSE_CACHE
+                if len(cache_store) >= self._ONLINE_PARSE_CACHE_MAX and cache_key not in cache_store:
+                    cache_store.pop(next(iter(cache_store)))
+                cache_store[cache_key] = {'hash': html_hash, 'items': parsed}
             except (SessionExpiredError, RedirectToLicenseError) as e:
                 errors.append(str(e))
                 break  # 会话失效，继续请求其余 URL 没有意义
             except Exception as e:
                 errors.append(f'{url}: {e}')
-        return {'product': product_name, 'items': items, 'errors': errors}
+        return {'product': product_name, 'items': items, 'errors': errors, 'cached_pages': cached_pages}
 
     def _extract_table_items(self, html: str, source_id: int, product_name: str,
                              version_branch: str, package_type: str,

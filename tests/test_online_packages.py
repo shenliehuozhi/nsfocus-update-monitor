@@ -7,8 +7,18 @@
 import json
 from types import SimpleNamespace
 
+import pytest
+
 import src.collectors.nsfocus as nsfocus_mod
 from src.collectors.nsfocus import NsfocusCollector
+
+
+@pytest.fixture(autouse=True)
+def _clear_online_parse_cache():
+    """每个用例前清空类级解析缓存，避免跨用例串扰。"""
+    NsfocusCollector._ONLINE_PARSE_CACHE.clear()
+    yield
+    NsfocusCollector._ONLINE_PARSE_CACHE.clear()
 
 
 def test_route_and_frontend_wiring():
@@ -125,3 +135,87 @@ def test_fetch_online_items_session_error_stops(monkeypatch):
     r = c.fetch_online_items(7)
     assert r['items'] == []
     assert any('会话' in e for e in r['errors'])
+
+
+def _mk_counting_collector(monkeypatch, pages, extract_calls):
+    """同 _mk_collector，但统计 _extract_table_items 调用次数到 extract_calls 列表。"""
+    c = NsfocusCollector()
+    monkeypatch.setattr(c, '_delay', lambda *a, **k: None)
+
+    def fake_get(url, timeout=None):
+        assert url in pages, 'unexpected url: ' + url
+        return SimpleNamespace(text=pages[url], url=url, history=[], status_code=200)
+
+    monkeypatch.setattr(c.session, 'get', fake_get)
+
+    def fake_extract(html, sid, prod, ver, pkg, page_url='', current_chain=None):
+        extract_calls.append(url_of(page_url))
+        return [SimpleNamespace(
+            file_name=f'{ver}-{pkg}.bin', version_branch=ver, package_version='',
+            md5_hash='a' * 32, file_size=123, description_raw='desc',
+            published_at='2026-12-31T05:00:00', package_type=pkg, source_url=page_url)]
+
+    def url_of(page_url):
+        for u in pages:
+            if page_url.endswith(u):
+                return u
+        return page_url
+
+    monkeypatch.setattr(c, '_extract_table_items', fake_extract)
+    monkeypatch.setattr(nsfocus_mod, 'join_url', lambda u: u)
+    return c
+
+
+def test_fetch_online_items_html_cache_reuse(monkeypatch):
+    """页面 HTML 与上次完全一致 → 复用解析结果不重复解析，cached_pages 透出。"""
+    paths = {'paths': [
+        {'url': '/update/x/a', 'chain': ['产品A', 'V6', '标准列表']},
+        {'url': '/update/x/b', 'chain': ['产品A', 'V6', '信创列表']},
+    ]}
+    monkeypatch.setattr('src.models.database.query', lambda q, p: _paths_row(paths))
+    pages = {'/update/x/a': '<table>v1</table>', '/update/x/b': '<table>v1</table>'}
+    calls = []
+    c = _mk_counting_collector(monkeypatch, pages, calls)
+    r1 = c.fetch_online_items(7)
+    assert r1['errors'] == [] and r1['cached_pages'] == 0
+    assert len(r1['items']) == 2 and len(calls) == 2
+    # 第二次读取：HTML 无变化 → 零解析、全部命中缓存
+    r2 = c.fetch_online_items(7)
+    assert r2['errors'] == [] and r2['cached_pages'] == 2
+    assert len(r2['items']) == 2 and len(calls) == 2, '页面无变化时不应再次解析'
+    # 前端/路由接线：cached_pages 透出 + toast 提示
+    src = open('src/web/routes/api_routes.py', encoding='utf-8').read()
+    assert "'cached_pages': result.get('cached_pages', 0)," in src
+    data = open('src/web/static/js/data.js', encoding='utf-8').read()
+    assert 'cached_pages' in data and '内容无变化已复用缓存' in data
+
+
+def test_fetch_online_items_html_change_reparse(monkeypatch):
+    """页面内容变化（如新增升级包）→ 重新解析并刷新缓存。"""
+    paths = {'paths': [{'url': '/update/x/a', 'chain': ['产品A', 'V6', '标准列表']}]}
+    monkeypatch.setattr('src.models.database.query', lambda q, p: _paths_row(paths))
+    pages = {'/update/x/a': '<table>v1</table>'}
+    calls = []
+    c = _mk_counting_collector(monkeypatch, pages, calls)
+    r1 = c.fetch_online_items(7)
+    assert r1['cached_pages'] == 0 and len(calls) == 1
+    pages['/update/x/a'] = '<table>v2 新增了升级包</table>'
+    r2 = c.fetch_online_items(7)
+    assert r2['cached_pages'] == 0 and len(calls) == 2, '页面变化应重新解析'
+    assert r2['items'] and r2['items'][0].source_url.endswith('/update/x/a')
+
+
+def test_fetch_online_items_cache_not_shared_across_chains(monkeypatch):
+    """同 URL 不同 chain（ver/pkg 标签不同）→ 各自缓存，不串标签。"""
+    paths = {'paths': [{'url': '/update/x/a', 'chain': ['产品A', 'V6', '标准列表']}]}
+    monkeypatch.setattr('src.models.database.query', lambda q, p: _paths_row(paths))
+    pages = {'/update/x/a': '<table>v1</table>'}
+    calls = []
+    c = _mk_counting_collector(monkeypatch, pages, calls)
+    r1 = c.fetch_online_items(7, ['产品A', 'V6'])
+    assert r1['items'][0].package_type == '标准列表'
+    paths2 = {'paths': [{'url': '/update/x/a', 'chain': ['产品A', 'V6', '共享URL的另一chain']}]}
+    monkeypatch.setattr('src.models.database.query', lambda q, p: _paths_row(paths2))
+    r2 = c.fetch_online_items(7, ['产品A', 'V6'])
+    assert r2['cached_pages'] == 0, 'chain 不同应重新解析'
+    assert r2['items'][0].package_type == '共享URL的另一chain'

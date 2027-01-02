@@ -1522,6 +1522,7 @@ def online_packages():
         'product': result.get('product', ''),
         'items': items,
         'errors': result.get('errors', []),
+        'cached_pages': result.get('cached_pages', 0),
     }})
 
 
